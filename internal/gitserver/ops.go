@@ -1,0 +1,603 @@
+package gitserver
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// TreeEntry represents a single file (blob) or directory (tree) in a Git tree.
+type TreeEntry struct {
+	Mode string `json:"mode"`
+	Type string `json:"type"` // "blob" or "tree"
+	SHA  string `json:"sha"`
+	Size int64  `json:"size"`
+	Name string `json:"name"`
+	Path string `json:"path"`
+}
+
+// CommitInfo represents metadata for a single Git commit.
+type CommitInfo struct {
+	SHA         string    `json:"sha"`
+	ShortSHA    string    `json:"shortSha"`
+	AuthorName  string    `json:"authorName"`
+	AuthorEmail string    `json:"authorEmail"`
+	Subject     string    `json:"subject"`
+	Body        string    `json:"body"`
+	CommittedAt time.Time `json:"committedAt"`
+}
+
+// MergeTreeResult holds the outcome of `git merge-tree --write-tree`.
+type MergeTreeResult struct {
+	TreeSHA         string   `json:"treeSha"`
+	HasConflicts    bool     `json:"hasConflicts"`
+	ConflictFiles   []string `json:"conflictFiles,omitempty"`
+	ConflictDetails string   `json:"conflictDetails,omitempty"`
+}
+
+// ObjectSizeInfo holds size metadata for a Git object inspected during pre-receive checks.
+type ObjectSizeInfo struct {
+	SHA  string `json:"sha"`
+	Type string `json:"type"`
+	Size int64  `json:"size"`
+	Path string `json:"path"`
+}
+
+// ZeroSHA is the 40-character all-zero Git object ID representing creation or deletion.
+const ZeroSHA = "0000000000000000000000000000000000000000"
+
+// IsZeroSHA returns true if sha is empty or all zeros.
+func IsZeroSHA(sha string) bool {
+	trimmed := strings.TrimSpace(sha)
+	return trimmed == "" || trimmed == ZeroSHA
+}
+
+// InitBareRepo initializes a bare Git repository at repoDir if it does not already exist.
+func InitBareRepo(ctx context.Context, repoDir, defaultBranch string) error {
+	if defaultBranch == "" {
+		defaultBranch = "refs/heads/main"
+	} else if !strings.HasPrefix(defaultBranch, "refs/heads/") {
+		defaultBranch = "refs/heads/" + defaultBranch
+	}
+
+	if err := os.MkdirAll(repoDir, 0o755); err != nil {
+		return fmt.Errorf("mkdir repoDir: %w", err)
+	}
+
+	headPath := filepath.Join(repoDir, "HEAD")
+	if _, err := os.Stat(headPath); os.IsNotExist(err) {
+		if _, err := runGit(ctx, repoDir, nil, "init", "--bare"); err != nil {
+			return fmt.Errorf("git init --bare: %w", err)
+		}
+	}
+
+	// Ensure HEAD points to defaultBranch.
+	headContent := fmt.Sprintf("ref: %s\n", defaultBranch)
+	if err := atomicWriteFile(headPath, []byte(headContent), 0o644); err != nil {
+		return fmt.Errorf("write HEAD: %w", err)
+	}
+	return nil
+}
+
+// ShowRefs returns a map of refName -> 40-char SHA for all refs in the bare repository.
+func ShowRefs(ctx context.Context, repoDir string) (map[string]string, error) {
+	refs := make(map[string]string)
+	out, err := runGit(ctx, repoDir, nil, "show-ref")
+	if err != nil {
+		// git show-ref exits with code 1 when a repository has no refs yet.
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) && exitErr.ExitCode() == 1 && strings.TrimSpace(out) == "" {
+			return refs, nil
+		}
+		return nil, fmt.Errorf("git show-ref: %w", err)
+	}
+
+	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		parts := strings.Fields(line)
+		if len(parts) >= 2 {
+			refs[parts[1]] = parts[0]
+		}
+	}
+	return refs, nil
+}
+
+// ResolveRef resolves a branch name, tag, or commit-ish to a 40-character commit SHA.
+func ResolveRef(ctx context.Context, repoDir, ref string) (string, error) {
+	out, err := runGit(ctx, repoDir, nil, "rev-parse", "--verify", ref+"^{commit}")
+	if err != nil {
+		return "", fmt.Errorf("resolve ref %q: %w", ref, err)
+	}
+	return strings.TrimSpace(out), nil
+}
+
+// WritePackedRefs writes the authoritative refs map to `<repoDir>/packed-refs` and updates `HEAD`.
+// It also removes loose ref files under `refs/heads` and `refs/tags` so `packed-refs` is never shadowed.
+func WritePackedRefs(repoDir string, refs map[string]string, defaultBranch string) error {
+	if defaultBranch == "" {
+		defaultBranch = "refs/heads/main"
+	} else if !strings.HasPrefix(defaultBranch, "refs/heads/") {
+		defaultBranch = "refs/heads/" + defaultBranch
+	}
+
+	var buf bytes.Buffer
+	buf.WriteString("# pack-refs with: peeled fully-peeled sorted\n")
+
+	keys := make([]string, 0, len(refs))
+	for k := range refs {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+
+	for _, refName := range keys {
+		sha := strings.TrimSpace(refs[refName])
+		if IsZeroSHA(sha) || !strings.HasPrefix(refName, "refs/") {
+			continue
+		}
+		buf.WriteString(fmt.Sprintf("%s %s\n", sha, refName))
+	}
+
+	// Remove loose refs under refs/heads and refs/tags so packed-refs is authoritative.
+	_ = os.RemoveAll(filepath.Join(repoDir, "refs", "heads"))
+	_ = os.RemoveAll(filepath.Join(repoDir, "refs", "tags"))
+	_ = os.MkdirAll(filepath.Join(repoDir, "refs", "heads"), 0o755)
+	_ = os.MkdirAll(filepath.Join(repoDir, "refs", "tags"), 0o755)
+
+	packedRefsPath := filepath.Join(repoDir, "packed-refs")
+	if err := atomicWriteFile(packedRefsPath, buf.Bytes(), 0o644); err != nil {
+		return fmt.Errorf("write packed-refs: %w", err)
+	}
+
+	headPath := filepath.Join(repoDir, "HEAD")
+	headContent := fmt.Sprintf("ref: %s\n", defaultBranch)
+	if err := atomicWriteFile(headPath, []byte(headContent), 0o644); err != nil {
+		return fmt.Errorf("write HEAD: %w", err)
+	}
+	return nil
+}
+
+// HasLooseObjects returns true if the bare repo currently has any unpacked loose objects in `objects/00..ff`.
+func HasLooseObjects(repoDir string) (bool, error) {
+	objDir := filepath.Join(repoDir, "objects")
+	entries, err := os.ReadDir(objDir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return false, nil
+		}
+		return false, err
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() || len(entry.Name()) != 2 {
+			continue
+		}
+		subEntries, err := os.ReadDir(filepath.Join(objDir, entry.Name()))
+		if err == nil && len(subEntries) > 0 {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// RepackIncremental packs only loose objects into a new packfile without modifying existing packs.
+func RepackIncremental(ctx context.Context, repoDir string) error {
+	hasLoose, err := HasLooseObjects(repoDir)
+	if err != nil {
+		return err
+	}
+	if !hasLoose {
+		return nil
+	}
+	_, err = runGit(ctx, repoDir, nil, "repack", "-d")
+	if err != nil {
+		return fmt.Errorf("git repack -d: %w", err)
+	}
+	_, _ = runGit(ctx, repoDir, nil, "prune-packed")
+	return nil
+}
+
+// RepackAll consolidates all existing packfiles and loose objects into a single consolidated packfile.
+func RepackAll(ctx context.Context, repoDir string) error {
+	_, err := runGit(ctx, repoDir, nil, "repack", "-a", "-d")
+	if err != nil {
+		return fmt.Errorf("git repack -ad: %w", err)
+	}
+	_, _ = runGit(ctx, repoDir, nil, "prune-packed")
+	return nil
+}
+
+// ListPackBases returns the sorted list of pack base names (e.g. "pack-1a2b3c...") present in `<repoDir>/objects/pack`.
+func ListPackBases(repoDir string) ([]string, error) {
+	packDir := filepath.Join(repoDir, "objects", "pack")
+	entries, err := os.ReadDir(packDir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("read pack dir: %w", err)
+	}
+
+	hasPack := make(map[string]bool)
+	hasIdx := make(map[string]bool)
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		name := e.Name()
+		if strings.HasPrefix(name, "pack-") && strings.HasSuffix(name, ".pack") {
+			base := strings.TrimSuffix(name, ".pack")
+			hasPack[base] = true
+		} else if strings.HasPrefix(name, "pack-") && strings.HasSuffix(name, ".idx") {
+			base := strings.TrimSuffix(name, ".idx")
+			hasIdx[base] = true
+		}
+	}
+
+	var bases []string
+	for base := range hasPack {
+		if hasIdx[base] {
+			bases = append(bases, base)
+		}
+	}
+	sort.Strings(bases)
+	return bases, nil
+}
+
+// ListTree lists the immediate entries inside `treePath` at `ref`.
+func ListTree(ctx context.Context, repoDir, ref, treePath string) ([]TreeEntry, error) {
+	cleanPath := strings.Trim(treePath, "/")
+	target := ref
+	if cleanPath != "" {
+		target = fmt.Sprintf("%s:%s", ref, cleanPath)
+	}
+
+	out, err := runGit(ctx, repoDir, nil, "ls-tree", "-l", target)
+	if err != nil {
+		return nil, fmt.Errorf("git ls-tree %s: %w", target, err)
+	}
+
+	var entries []TreeEntry
+	for _, line := range strings.Split(out, "\n") {
+		line = strings.TrimSuffix(line, "\r")
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		// Format: "<mode> <type> <object> <size>\t<file>"
+		tabIdx := strings.IndexByte(line, '\t')
+		if tabIdx < 0 {
+			continue
+		}
+		meta := strings.Fields(line[:tabIdx])
+		name := line[tabIdx+1:]
+		if len(meta) < 4 {
+			continue
+		}
+		var size int64
+		if meta[3] != "-" {
+			size, _ = strconv.ParseInt(meta[3], 10, 64)
+		}
+		entryPath := name
+		if cleanPath != "" {
+			entryPath = cleanPath + "/" + name
+		}
+		entries = append(entries, TreeEntry{
+			Mode: meta[0],
+			Type: meta[1],
+			SHA:  meta[2],
+			Size: size,
+			Name: name,
+			Path: entryPath,
+		})
+	}
+
+	// Sort directories ("tree") first, then files ("blob") alphabetically.
+	sort.Slice(entries, func(i, j int) bool {
+		if entries[i].Type != entries[j].Type {
+			return entries[i].Type == "tree"
+		}
+		return entries[i].Name < entries[j].Name
+	})
+	return entries, nil
+}
+
+// ReadBlob reads the raw contents of a file at `ref:filePath`.
+func ReadBlob(ctx context.Context, repoDir, ref, filePath string) ([]byte, error) {
+	cleanPath := strings.TrimPrefix(filePath, "/")
+	spec := fmt.Sprintf("%s:%s", ref, cleanPath)
+	cmd := exec.CommandContext(ctx, "git", "-C", repoDir, "show", spec)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return nil, fmt.Errorf("git show %s: %w (%s)", spec, err, strings.TrimSpace(stderr.String()))
+	}
+	return stdout.Bytes(), nil
+}
+
+// CommitLog returns commits for `revRange` (e.g., "refs/heads/main" or "refs/heads/main..refs/heads/feat").
+func CommitLog(ctx context.Context, repoDir, revRange string, maxCount int) ([]CommitInfo, error) {
+	if maxCount <= 0 {
+		maxCount = 50
+	}
+	format := "%H%x00%h%x00%an%x00%ae%x00%ct%x00%s%x00%b%x1e"
+	out, err := runGit(ctx, repoDir, nil, "log", fmt.Sprintf("-n%d", maxCount), "--format="+format, revRange)
+	if err != nil {
+		return nil, fmt.Errorf("git log %s: %w", revRange, err)
+	}
+
+	records := strings.Split(out, "\x1e")
+	var commits []CommitInfo
+	for _, rec := range records {
+		rec = strings.TrimSpace(rec)
+		if rec == "" {
+			continue
+		}
+		fields := strings.Split(rec, "\x00")
+		if len(fields) < 6 {
+			continue
+		}
+		ts, _ := strconv.ParseInt(fields[4], 10, 64)
+		var body string
+		if len(fields) >= 7 {
+			body = strings.TrimSpace(fields[6])
+		}
+		commits = append(commits, CommitInfo{
+			SHA:         fields[0],
+			ShortSHA:    fields[1],
+			AuthorName:  fields[2],
+			AuthorEmail: fields[3],
+			CommittedAt: time.Unix(ts, 0).UTC(),
+			Subject:     fields[5],
+			Body:        body,
+		})
+	}
+	return commits, nil
+}
+
+// DiffUnified returns the unified diff between `baseRef` and `headRef`.
+// If threeDot is true, it compares `baseRef...headRef` (changes since merge-base).
+func DiffUnified(ctx context.Context, repoDir, baseRef, headRef string, threeDot bool) (string, error) {
+	sep := ".."
+	if threeDot {
+		sep = "..."
+	}
+	out, err := runGit(ctx, repoDir, nil, "diff", "--no-color", baseRef+sep+headRef)
+	if err != nil {
+		return "", fmt.Errorf("git diff %s%s%s: %w", baseRef, sep, headRef, err)
+	}
+	return out, nil
+}
+
+// DiffNameOnly returns the list of file paths modified between `baseRef` and `headRef`.
+func DiffNameOnly(ctx context.Context, repoDir, baseRef, headRef string, threeDot bool) ([]string, error) {
+	sep := ".."
+	if threeDot {
+		sep = "..."
+	}
+	out, err := runGit(ctx, repoDir, nil, "diff", "--name-only", baseRef+sep+headRef)
+	if err != nil {
+		return nil, fmt.Errorf("git diff --name-only %s%s%s: %w", baseRef, sep, headRef, err)
+	}
+	var files []string
+	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
+		line = strings.TrimSpace(line)
+		if line != "" {
+			files = append(files, line)
+		}
+	}
+	return files, nil
+}
+
+// MergeBase finds the best common ancestor commit SHA between two refs.
+func MergeBase(ctx context.Context, repoDir, ref1, ref2 string) (string, error) {
+	out, err := runGit(ctx, repoDir, nil, "merge-base", ref1, ref2)
+	if err != nil {
+		return "", fmt.Errorf("git merge-base %s %s: %w", ref1, ref2, err)
+	}
+	return strings.TrimSpace(out), nil
+}
+
+// IsAncestor returns true if `ancestorSHA` is an ancestor of `descendantSHA` (i.e. fast-forward).
+func IsAncestor(ctx context.Context, repoDir, ancestorSHA, descendantSHA string) (bool, error) {
+	_, err := runGit(ctx, repoDir, nil, "merge-base", "--is-ancestor", ancestorSHA, descendantSHA)
+	if err != nil {
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) && exitErr.ExitCode() == 1 {
+			return false, nil
+		}
+		return false, fmt.Errorf("git merge-base --is-ancestor: %w", err)
+	}
+	return true, nil
+}
+
+// MergeTree runs a 3-way merge in a bare repository using `git merge-tree --write-tree`.
+func MergeTree(ctx context.Context, repoDir, targetRef, sourceRef string) (*MergeTreeResult, error) {
+	cmd := exec.CommandContext(ctx, "git", "-C", repoDir, "merge-tree", "--write-tree", targetRef, sourceRef)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	err := cmd.Run()
+
+	outStr := strings.TrimSpace(stdout.String())
+	lines := strings.Split(outStr, "\n")
+
+	if err == nil {
+		treeSHA := ""
+		if len(lines) > 0 {
+			treeSHA = strings.TrimSpace(lines[0])
+		}
+		return &MergeTreeResult{
+			TreeSHA:      treeSHA,
+			HasConflicts: false,
+		}, nil
+	}
+
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) && exitErr.ExitCode() == 1 {
+		// Exit code 1 indicates merge conflicts.
+		var conflictFiles []string
+		for _, line := range lines[1:] {
+			line = strings.TrimSpace(line)
+			if strings.HasPrefix(line, "CONFLICT ") {
+				conflictFiles = append(conflictFiles, line)
+			}
+		}
+		return &MergeTreeResult{
+			TreeSHA:         strings.TrimSpace(lines[0]),
+			HasConflicts:    true,
+			ConflictFiles:   conflictFiles,
+			ConflictDetails: outStr,
+		}, nil
+	}
+
+	return nil, fmt.Errorf("git merge-tree --write-tree %s %s: %w (%s)", targetRef, sourceRef, err, strings.TrimSpace(stderr.String()))
+}
+
+// CommitTree creates a new commit object from `treeSHA` and `parentSHAs` in a bare repository.
+func CommitTree(ctx context.Context, repoDir, treeSHA string, parentSHAs []string, authorName, authorEmail, message string) (string, error) {
+	if authorName == "" {
+		authorName = authorEmail
+	}
+	args := []string{"commit-tree", treeSHA}
+	for _, p := range parentSHAs {
+		if !IsZeroSHA(p) {
+			args = append(args, "-p", p)
+		}
+	}
+	args = append(args, "-m", message)
+
+	env := []string{
+		"GIT_AUTHOR_NAME=" + authorName,
+		"GIT_AUTHOR_EMAIL=" + authorEmail,
+		"GIT_COMMITTER_NAME=" + authorName,
+		"GIT_COMMITTER_EMAIL=" + authorEmail,
+	}
+	out, err := runGit(ctx, repoDir, env, args...)
+	if err != nil {
+		return "", fmt.Errorf("git commit-tree: %w", err)
+	}
+	return strings.TrimSpace(out), nil
+}
+
+// UpdateRef updates `refName` to `newSHA` in the local bare repository.
+func UpdateRef(ctx context.Context, repoDir, refName, newSHA string) error {
+	_, err := runGit(ctx, repoDir, nil, "update-ref", refName, newSHA)
+	if err != nil {
+		return fmt.Errorf("git update-ref %s %s: %w", refName, newSHA, err)
+	}
+	return nil
+}
+
+// DeleteRef deletes `refName` from the local bare repository.
+func DeleteRef(ctx context.Context, repoDir, refName string) error {
+	_, err := runGit(ctx, repoDir, nil, "update-ref", "-d", refName)
+	if err != nil {
+		return fmt.Errorf("git update-ref -d %s: %w", refName, err)
+	}
+	return nil
+}
+
+// ListNewBlobsWithSizes inspects all newly introduced blobs in `oldSHA..newSHA` (or reachable from `newSHA` if `oldSHA` is zero).
+func ListNewBlobsWithSizes(ctx context.Context, repoDir, oldSHA, newSHA string) ([]ObjectSizeInfo, error) {
+	if IsZeroSHA(newSHA) {
+		return nil, nil
+	}
+	revSpec := newSHA
+	if !IsZeroSHA(oldSHA) {
+		revSpec = oldSHA + ".." + newSHA
+	}
+
+	revOut, err := runGit(ctx, repoDir, nil, "rev-list", "--objects", revSpec)
+	if err != nil {
+		return nil, fmt.Errorf("git rev-list --objects %s: %w", revSpec, err)
+	}
+	if strings.TrimSpace(revOut) == "" {
+		return nil, nil
+	}
+
+	cmd := exec.CommandContext(ctx, "git", "-C", repoDir, "cat-file", "--batch-check=%(objectname) %(objecttype) %(objectsize) %(rest)")
+	cmd.Stdin = strings.NewReader(revOut)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return nil, fmt.Errorf("git cat-file --batch-check: %w (%s)", err, strings.TrimSpace(stderr.String()))
+	}
+
+	var blobs []ObjectSizeInfo
+	for _, line := range strings.Split(strings.TrimSpace(stdout.String()), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		parts := strings.SplitN(line, " ", 4)
+		if len(parts) < 3 || parts[1] != "blob" {
+			continue
+		}
+		sz, _ := strconv.ParseInt(parts[2], 10, 64)
+		var path string
+		if len(parts) == 4 {
+			path = parts[3]
+		}
+		blobs = append(blobs, ObjectSizeInfo{
+			SHA:  parts[0],
+			Type: parts[1],
+			Size: sz,
+			Path: path,
+		})
+	}
+	return blobs, nil
+}
+
+func runGit(ctx context.Context, repoDir string, extraEnv []string, args ...string) (string, error) {
+	fullArgs := append([]string{"-C", repoDir}, args...)
+	cmd := exec.CommandContext(ctx, "git", fullArgs...)
+	if len(extraEnv) > 0 {
+		cmd.Env = append(os.Environ(), extraEnv...)
+	}
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return stdout.String(), fmt.Errorf("%w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	return stdout.String(), nil
+}
+
+func atomicWriteFile(destPath string, data []byte, perm os.FileMode) error {
+	dir := filepath.Dir(destPath)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	tmpFile, err := os.CreateTemp(dir, ".tmp-*")
+	if err != nil {
+		return err
+	}
+	tmpName := tmpFile.Name()
+	defer func() {
+		_ = os.Remove(tmpName)
+	}()
+
+	if _, err := tmpFile.Write(data); err != nil {
+		_ = tmpFile.Close()
+		return err
+	}
+	if err := tmpFile.Chmod(perm); err != nil {
+		_ = tmpFile.Close()
+		return err
+	}
+	if err := tmpFile.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmpName, destPath)
+}
