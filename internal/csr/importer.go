@@ -1,0 +1,299 @@
+package csr
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"os/exec"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/gabrielhodoroaga/git-cloud-server/internal/gitserver"
+	"github.com/gabrielhodoroaga/git-cloud-server/internal/store"
+	"golang.org/x/oauth2/google"
+)
+
+// TokenProvider returns a short-lived GCP OAuth2 Bearer access token for authenticating with
+// `sourcerepo.googleapis.com` and `source.developers.google.com`.
+type TokenProvider func(ctx context.Context) (string, error)
+
+// DefaultGCPTokenProvider fetches an OAuth2 access token from Google Application Default Credentials
+// (such as the attached Cloud Run Service Account via the GCP Metadata Server).
+func DefaultGCPTokenProvider(ctx context.Context) (string, error) {
+	creds, err := google.FindDefaultCredentials(ctx, "https://www.googleapis.com/auth/cloud-platform")
+	if err != nil {
+		return "", fmt.Errorf("find google default credentials: %w", err)
+	}
+	tok, err := creds.TokenSource.Token()
+	if err != nil {
+		return "", fmt.Errorf("fetch google oauth2 token: %w", err)
+	}
+	return tok.AccessToken, nil
+}
+
+// RemoteURLResolver resolves the Git clone/push URL for a given GCP project and CSR repository name.
+type RemoteURLResolver func(gcpProject, csrRepoName string) string
+
+// DefaultCSRRemoteURLResolver returns the canonical Cloud Source Repositories HTTPS URL.
+func DefaultCSRRemoteURLResolver(gcpProject, csrRepoName string) string {
+	return fmt.Sprintf("https://source.developers.google.com/p/%s/r/%s", gcpProject, csrRepoName)
+}
+
+// CSRRepoInfo describes a repository discovered in Google Cloud Source Repositories.
+type CSRRepoInfo struct {
+	FullName               string `json:"fullName"` // e.g. "projects/my-proj/repos/my-repo"
+	GCPProject             string `json:"gcpProject"`
+	Name                   string `json:"name"` // e.g. "my-repo"
+	URL                    string `json:"url"`
+	SizeBytes              int64  `json:"sizeBytes"`
+	AlreadyImported        bool   `json:"alreadyImported"`
+	ImportedRepoID         string `json:"importedRepoId,omitempty"`
+	CSRWriteThroughMirror  bool   `json:"csrWriteThroughMirror"`
+}
+
+// ImportRequest specifies parameters for importing a repository from Cloud Source Repositories.
+type ImportRequest struct {
+	GCPProject               string `json:"gcpProject"`
+	CSRRepoName              string `json:"csrRepoName"`
+	Owner                    string `json:"owner"`
+	OwnerEmail               string `json:"ownerEmail"`
+	TargetRepoName           string `json:"targetRepoName"`
+	Description              string `json:"description"`
+	Visibility               string `json:"visibility"`
+	EnableWriteThroughMirror bool   `json:"enableWriteThroughMirror"`
+}
+
+// Service manages Cloud Source Repositories discovery, 1-click bare imports into GCS + Firestore,
+// and Pattern A write-through mirroring from `git-cloud-server` to CSR.
+type Service struct {
+	meta          store.MetadataStore
+	syncMgr       *store.SyncManager
+	httpClient    *http.Client
+	apiBaseURL    string
+	tokenProvider TokenProvider
+	urlResolver   RemoteURLResolver
+}
+
+// NewService creates a new CSR integration service and wires the AfterFlushHook on `syncMgr`
+// for automatic Pattern A write-through mirroring.
+func NewService(meta store.MetadataStore, syncMgr *store.SyncManager, tokenProvider TokenProvider, urlResolver RemoteURLResolver) *Service {
+	if tokenProvider == nil {
+		tokenProvider = DefaultGCPTokenProvider
+	}
+	if urlResolver == nil {
+		urlResolver = DefaultCSRRemoteURLResolver
+	}
+	svc := &Service{
+		meta:          meta,
+		syncMgr:       syncMgr,
+		httpClient:    &http.Client{Timeout: 30 * time.Second},
+		apiBaseURL:    "https://sourcerepo.googleapis.com",
+		tokenProvider: tokenProvider,
+		urlResolver:   urlResolver,
+	}
+	if syncMgr != nil {
+		syncMgr.SetAfterFlushHook(svc.handleAfterFlush)
+	}
+	return svc
+}
+
+// SetAPIBaseURL overrides the Cloud Source Repositories REST API base URL (used in tests).
+func (s *Service) SetAPIBaseURL(baseURL string, client *http.Client) {
+	s.apiBaseURL = strings.TrimRight(baseURL, "/")
+	if client != nil {
+		s.httpClient = client
+	}
+}
+
+type csrListResponse struct {
+	Repos []struct {
+		Name string      `json:"name"`
+		URL  string      `json:"url"`
+		Size json.Number `json:"size"`
+	} `json:"repos"`
+}
+
+// ListProjectRepos queries `GET /v1/projects/{gcpProject}/repos` on `sourcerepo.googleapis.com`
+// and annotates each repository with its current import/mirror status in `git-cloud-server`.
+func (s *Service) ListProjectRepos(ctx context.Context, gcpProject string) ([]CSRRepoInfo, error) {
+	gcpProject = strings.TrimSpace(gcpProject)
+	if gcpProject == "" {
+		return nil, fmt.Errorf("gcpProject is required")
+	}
+
+	token, err := s.tokenProvider(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	endpoint := fmt.Sprintf("%s/v1/projects/%s/repos", s.apiBaseURL, gcpProject)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, err
+	}
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+
+	resp, err := s.httpClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("query sourcerepo.googleapis.com: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("sourcerepo api returned %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+
+	var parsed csrListResponse
+	if err := json.Unmarshal(body, &parsed); err != nil {
+		return nil, fmt.Errorf("decode sourcerepo response: %w", err)
+	}
+
+	// Cross-reference against existing repositories in MetadataStore.
+	existingRepos, _ := s.meta.ListRepositories(ctx, "")
+	byCSRKey := make(map[string]*store.Repository)
+	for _, r := range existingRepos {
+		if r.CSRProject != "" && r.CSRRepoName != "" {
+			byCSRKey[r.CSRProject+"/"+r.CSRRepoName] = r
+		}
+	}
+
+	var out []CSRRepoInfo
+	prefix := fmt.Sprintf("projects/%s/repos/", gcpProject)
+	for _, item := range parsed.Repos {
+		shortName := strings.TrimPrefix(item.Name, prefix)
+		var sizeBytes int64
+		if item.Size != "" {
+			sizeBytes, _ = strconv.ParseInt(string(item.Size), 10, 64)
+		}
+		info := CSRRepoInfo{
+			FullName:   item.Name,
+			GCPProject: gcpProject,
+			Name:       shortName,
+			URL:        item.URL,
+			SizeBytes:  sizeBytes,
+		}
+		if info.URL == "" {
+			info.URL = s.urlResolver(gcpProject, shortName)
+		}
+		if linked, ok := byCSRKey[gcpProject+"/"+shortName]; ok {
+			info.AlreadyImported = true
+			info.ImportedRepoID = linked.ID
+			info.CSRWriteThroughMirror = linked.CSRWriteThroughMirror
+		}
+		out = append(out, info)
+	}
+	return out, nil
+}
+
+// ImportRepository clones all branches and tags from a Cloud Source Repository into `/tmp`,
+// consolidates its objects into a single `.pack` + `.idx` pair (`git repack -ad`),
+// uploads them to GCS, and commits all refs and CSR metadata to Firestore.
+func (s *Service) ImportRepository(ctx context.Context, req ImportRequest) (*store.Repository, error) {
+	req.GCPProject = strings.TrimSpace(req.GCPProject)
+	req.CSRRepoName = strings.TrimSpace(req.CSRRepoName)
+	if req.GCPProject == "" || req.CSRRepoName == "" {
+		return nil, fmt.Errorf("gcpProject and csrRepoName are required")
+	}
+
+	targetName := strings.TrimSpace(req.TargetRepoName)
+	if targetName == "" {
+		targetName = strings.ReplaceAll(req.CSRRepoName, "/", "-")
+	}
+	owner := strings.TrimSpace(req.Owner)
+	if owner == "" {
+		owner = req.GCPProject
+	}
+	visibility := strings.TrimSpace(req.Visibility)
+	if visibility == "" {
+		visibility = store.VisibilityPrivate
+	}
+	desc := strings.TrimSpace(req.Description)
+	if desc == "" {
+		desc = fmt.Sprintf("Imported from Cloud Source Repositories (%s/%s)", req.GCPProject, req.CSRRepoName)
+	}
+
+	repoID := store.RepoID(owner, targetName)
+	repo, err := s.meta.GetRepository(ctx, repoID)
+	if err != nil {
+		if err != store.ErrNotFound {
+			return nil, err
+		}
+		repo = &store.Repository{
+			ID:                    repoID,
+			Owner:                 owner,
+			OwnerEmail:            req.OwnerEmail,
+			Name:                  targetName,
+			Description:           desc,
+			Visibility:            visibility,
+			DefaultBranch:         "refs/heads/main",
+			CSRProject:            req.GCPProject,
+			CSRRepoName:           req.CSRRepoName,
+			CSRWriteThroughMirror: false,
+		}
+		if err := s.meta.CreateRepository(ctx, repo); err != nil {
+			return nil, fmt.Errorf("create target repository %s: %w", repoID, err)
+		}
+	}
+
+	token, err := s.tokenProvider(ctx)
+	if err != nil {
+		return nil, err
+	}
+	sourceURL := s.urlResolver(req.GCPProject, req.CSRRepoName)
+
+	// Temporarily suppress write-through mirror during the initial import flush itself.
+	updatedRepo, err := s.syncMgr.WithWriteLockAndFlush(ctx, repoID, req.OwnerEmail, func(repoDir string, _ *store.Repository) error {
+		if err := gitFetchAllFromCSR(ctx, repoDir, sourceURL, token); err != nil {
+			return err
+		}
+		// Consolidate all imported objects into a single clean packfile (`git repack -ad`).
+		if err := gitserver.RepackAll(ctx, repoDir); err != nil {
+			return err
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("import csr repo %s/%s: %w", req.GCPProject, req.CSRRepoName, err)
+	}
+
+	updatedRepo.CSRProject = req.GCPProject
+	updatedRepo.CSRRepoName = req.CSRRepoName
+	updatedRepo.CSRWriteThroughMirror = req.EnableWriteThroughMirror
+	updatedRepo.CSRLastSyncedAt = time.Now().UTC()
+	updatedRepo.CSRLastSyncStatus = "imported"
+	if err := s.meta.UpdateRepository(ctx, updatedRepo); err != nil {
+		return nil, err
+	}
+	return updatedRepo, nil
+}
+
+func gitFetchAllFromCSR(ctx context.Context, repoDir, sourceURL, bearerToken string) error {
+	var args []string
+	if strings.TrimSpace(bearerToken) != "" {
+		args = append(args, "-c", "http.extraHeader=Authorization: Bearer "+strings.TrimSpace(bearerToken))
+	}
+	args = append(args, "-C", repoDir, "fetch", "--prune", "--no-tags", sourceURL,
+		"+refs/heads/*:refs/heads/*",
+		"+refs/tags/*:refs/tags/*",
+	)
+	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("git fetch from csr (%s): %w (%s)", sourceURL, err, strings.TrimSpace(stderr.String()))
+	}
+	return nil
+}
