@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"cloud.google.com/go/storage"
-	"github.com/gabrielhodoroaga/git-cloud-server/internal/gitserver"
 )
 
 // GCSObjectStorage implements ObjectStorage using the official Google Cloud Storage Go SDK (no FUSE).
@@ -245,7 +244,7 @@ func (s *SyncManager) HydrateRepo(ctx context.Context, repoID string) (string, *
 	// Enforce LRU cache budget before downloading new packs.
 	s.evictLRUIfNeeded(repoID)
 
-	if err := gitserver.InitBareRepo(ctx, repoDir, repo.DefaultBranch); err != nil {
+	if err := initBareRepo(ctx, repoDir, repo.DefaultBranch); err != nil {
 		release()
 		return "", nil, nil, err
 	}
@@ -261,7 +260,7 @@ func (s *SyncManager) HydrateRepo(ctx context.Context, repoID string) (string, *
 		return "", nil, nil, fmt.Errorf("get refs for %s: %w", repoID, err)
 	}
 
-	if err := gitserver.WritePackedRefs(repoDir, refs, repo.DefaultBranch); err != nil {
+	if err := writePackedRefs(repoDir, refs, repo.DefaultBranch); err != nil {
 		release()
 		return "", nil, nil, err
 	}
@@ -329,26 +328,26 @@ func (s *SyncManager) FlushHydratedRepo(ctx context.Context, repoID, holder, upd
 
 	// Decide between incremental repack (`git repack -d`) and full compaction (`git repack -ad`).
 	compacted := false
-	hasLoose, err := gitserver.HasLooseObjects(repoDir)
+	hasLoose, err := hasLooseObjects(repoDir)
 	if err != nil {
 		_ = s.meta.ReleaseWriteLease(ctx, repoID, holder)
 		return nil, err
 	}
 
 	if len(repo.Packs)+1 >= s.compactionThreshold && (hasLoose || len(repo.Packs) >= s.compactionThreshold) {
-		if err := gitserver.RepackAll(ctx, repoDir); err != nil {
+		if err := repackAll(ctx, repoDir); err != nil {
 			_ = s.meta.ReleaseWriteLease(ctx, repoID, holder)
 			return nil, err
 		}
 		compacted = true
 	} else if hasLoose {
-		if err := gitserver.RepackIncremental(ctx, repoDir); err != nil {
+		if err := repackIncremental(ctx, repoDir); err != nil {
 			_ = s.meta.ReleaseWriteLease(ctx, repoID, holder)
 			return nil, err
 		}
 	}
 
-	currentPacks, err := gitserver.ListPackBases(repoDir)
+	currentPacks, err := listPackBases(repoDir)
 	if err != nil {
 		_ = s.meta.ReleaseWriteLease(ctx, repoID, holder)
 		return nil, err
@@ -366,7 +365,7 @@ func (s *SyncManager) FlushHydratedRepo(ctx context.Context, repoID, holder, upd
 	}
 
 	// Read current refs from the bare repo.
-	currentRefs, err := gitserver.ShowRefs(ctx, repoDir)
+	currentRefs, err := showRefs(ctx, repoDir)
 	if err != nil {
 		_ = s.meta.ReleaseWriteLease(ctx, repoID, holder)
 		return nil, err
@@ -398,7 +397,7 @@ func (s *SyncManager) FlushHydratedRepo(ctx context.Context, repoID, holder, upd
 	}
 
 	// Rewrite packed-refs cleanly so local repo is canonical.
-	_ = gitserver.WritePackedRefs(repoDir, currentRefs, updatedRepo.DefaultBranch)
+	_ = writePackedRefs(repoDir, currentRefs, updatedRepo.DefaultBranch)
 
 	// If compaction consolidated old packs, delete superseded packs from GCS after Firestore commit succeeded.
 	if compacted {

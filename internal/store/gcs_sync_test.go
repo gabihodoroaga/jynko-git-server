@@ -10,8 +10,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/gabrielhodoroaga/git-cloud-server/internal/gitserver"
 )
 
 func TestSyncManagerHydrateFlushAndCompaction(t *testing.T) {
@@ -120,12 +118,12 @@ func TestSyncManagerHydrateFlushAndCompaction(t *testing.T) {
 	// Verify all 3 files and commit history exist in the cold-hydrated bare repo on instance 2!
 	for i := 1; i <= 3; i++ {
 		name := fmt.Sprintf("file%d.txt", i)
-		data, err := gitserver.ReadBlob(ctx, hydratedDir, "refs/heads/main", name)
+		data, err := runStoreGit(ctx, hydratedDir, "show", "refs/heads/main:"+name)
 		if err != nil {
-			t.Fatalf("ReadBlob(%s) on cold-hydrated repo failed: %v", name, err)
+			t.Fatalf("git show(%s) on cold-hydrated repo failed: %v", name, err)
 		}
-		if strings.TrimSpace(string(data)) != fmt.Sprintf("commit %d", i) {
-			t.Fatalf("unexpected content for %s: %q", name, string(data))
+		if strings.TrimSpace(data) != fmt.Sprintf("commit %d", i) {
+			t.Fatalf("unexpected content for %s: %q", name, data)
 		}
 	}
 
