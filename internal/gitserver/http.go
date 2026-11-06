@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -169,8 +170,20 @@ func (h *HTTPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	updatedRepo, err := h.syncMgr.FlushHydratedRepo(r.Context(), repoID, holder, userEmail, leaseGen, nil)
 	abort()
 	if err != nil {
+		slog.ErrorContext(r.Context(), "failed to flush pushed objects to storage",
+			slog.String("repoId", repoID),
+			slog.String("pusherEmail", userEmail),
+			slog.Any("error", err),
+		)
 		return
 	}
+
+	slog.InfoContext(r.Context(), "git push flushed successfully",
+		slog.String("repoId", repoID),
+		slog.String("pusherEmail", userEmail),
+		slog.Int64("generation", updatedRepo.Generation),
+		slog.Int("updatedRefs", len(changedUpdates)),
+	)
 
 	if h.postReceiveFn != nil {
 		h.postReceiveFn(updatedRepo, repoDir, userEmail, changedUpdates)
@@ -251,6 +264,11 @@ exit 0
 						hookErr = h.preReceiveFn(WithGitEnv(watchCtx, hookEnv), repoID, repoDir, pusherEmail, updates)
 					}
 					if hookErr != nil {
+						slog.WarnContext(watchCtx, "pre-receive hook rejected git push",
+							slog.String("repoId", repoID),
+							slog.String("pusherEmail", pusherEmail),
+							slog.String("reason", hookErr.Error()),
+						)
 						_ = os.WriteFile(respMsg, []byte(hookErr.Error()+"\n"), 0o644)
 						_ = atomicWriteFile(respCode, []byte("1"), 0o644)
 					} else {

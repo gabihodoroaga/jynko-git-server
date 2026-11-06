@@ -1,0 +1,233 @@
+import { Component, OnInit, inject, signal } from '@angular/core';
+import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
+import { ActivatedRoute, Router } from '@angular/router';
+import { ApiService } from '../../../core/services/api.service';
+import { BranchItem, CommitInfo, DiffResult } from '../../../core/models/api.models';
+
+@Component({
+  selector: 'app-compare',
+  standalone: true,
+  imports: [CommonModule, FormsModule],
+  template: `
+    <div class="space-y-5">
+      <!-- Base & Head Branch Selector -->
+      <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-xs flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h2 class="text-base font-semibold text-slate-900">Compare Branches &amp; Open Pull Request</h2>
+          <p class="text-xs text-slate-500">Select target (base) and source (head) branches to inspect commits and unified diffs</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 text-xs">
+          <span class="text-slate-500 font-medium">Base:</span>
+          <select [ngModel]="baseBranch()" (ngModelChange)="onChangeBranches($event, headBranch())"
+                  class="px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-300 text-slate-900 code-font font-medium">
+            @for (b of branches(); track b.refName) {
+              <option [value]="b.name">{{ b.name }}</option>
+            }
+          </select>
+          <span class="text-slate-400 font-bold">←</span>
+          <span class="text-slate-500 font-medium">Compare (Head):</span>
+          <select [ngModel]="headBranch()" (ngModelChange)="onChangeBranches(baseBranch(), $event)"
+                  class="px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-300 text-slate-900 code-font font-medium">
+            @for (b of branches(); track b.refName) {
+              <option [value]="b.name">{{ b.name }}</option>
+            }
+          </select>
+        </div>
+      </div>
+
+      @if (baseBranch() === headBranch()) {
+        <div class="bg-white border border-slate-200 rounded-xl p-8 text-center text-sm text-slate-500">
+          Choose two different branches above to compare commits and file diffs.
+        </div>
+      } @else {
+        <!-- Create Pull Request Form Card -->
+        <div class="bg-white border border-slate-200 rounded-xl p-5 shadow-xs space-y-4">
+          <div class="flex items-center justify-between">
+            <h3 class="text-sm font-semibold text-slate-900">
+              Open Pull Request: <code class="code-font text-sky-700">{{ headBranch() }}</code> → <code class="code-font text-sky-700">{{ baseBranch() }}</code>
+            </h3>
+            <span class="text-xs text-slate-500">{{ commits().length }} commit(s) ahead</span>
+          </div>
+
+          @if (prError()) {
+            <div class="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700">
+              {{ prError() }}
+            </div>
+          }
+
+          <form (ngSubmit)="createPullRequest()" class="space-y-3 text-sm">
+            <div>
+              <input type="text" name="title" [(ngModel)]="prTitle" required
+                     placeholder="Pull Request title (e.g. feat: add new endpoint)"
+                     class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900 text-sm focus:outline-none focus:border-sky-500" />
+            </div>
+            <div>
+              <textarea name="description" [(ngModel)]="prDescription" rows="3"
+                        placeholder="Describe the changes in this pull request..."
+                        class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900 text-sm focus:outline-none focus:border-sky-500"></textarea>
+            </div>
+            <div class="flex justify-end">
+              <button type="submit" [disabled]="creatingPR() || commits().length === 0"
+                      class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-semibold transition cursor-pointer">
+                {{ creatingPR() ? 'Creating Pull Request...' : 'Create Pull Request' }}
+              </button>
+            </div>
+          </form>
+        </div>
+
+        <!-- Commits Included -->
+        <div class="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
+          <div class="px-4 py-2.5 bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-700">
+            Commits ({{ commits().length }})
+          </div>
+          <div class="divide-y divide-slate-200">
+            @for (c of commits(); track c.sha) {
+              <div class="px-4 py-2.5 flex items-center justify-between text-xs">
+                <div>
+                  <span class="font-medium text-slate-900">{{ c.subject }}</span>
+                  <span class="text-slate-500 ml-2">by {{ c.authorName }}</span>
+                </div>
+                <code class="code-font px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200">{{ c.shortSha }}</code>
+              </div>
+            }
+          </div>
+        </div>
+
+        <!-- Unified Diff Viewer -->
+        @if (diff(); as d) {
+          <div class="space-y-4">
+            <div class="flex items-center justify-between text-xs text-slate-600 px-1">
+              <span class="font-semibold text-slate-800">
+                Files Changed ({{ d.totalFiles }} files:
+                <span class="text-emerald-600">+{{ d.totalAdditions }}</span> /
+                <span class="text-rose-600">-{{ d.totalDeletions }}</span>)
+              </span>
+            </div>
+
+            @for (file of d.files; track file.displayPath) {
+              <div class="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
+                <div class="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between text-xs">
+                  <span class="code-font font-semibold text-slate-900">{{ file.displayPath }}</span>
+                  <div class="space-x-2 code-font">
+                    <span class="text-emerald-600 font-medium">+{{ file.additions }}</span>
+                    <span class="text-rose-600 font-medium">-{{ file.deletions }}</span>
+                  </div>
+                </div>
+                <div class="overflow-x-auto">
+                  <table class="w-full text-left border-collapse code-font text-xs">
+                    <tbody>
+                      @for (hunk of file.hunks; track hunk.header) {
+                        <tr class="bg-sky-50/70 text-sky-800 border-y border-slate-200">
+                          <td colspan="3" class="py-1 px-3">{{ hunk.header }}</td>
+                        </tr>
+                        @for (line of hunk.lines; track line.anchorId) {
+                          <tr [class]="line.type === 'add' ? 'bg-emerald-50/70 text-emerald-950' : (line.type === 'del' ? 'bg-rose-50/70 text-rose-950' : 'text-slate-800')">
+                            <td class="w-10 py-0.5 px-2 text-right select-none text-slate-400 border-r border-slate-200">{{ line.oldLine || '' }}</td>
+                            <td class="w-10 py-0.5 px-2 text-right select-none text-slate-400 border-r border-slate-200">{{ line.newLine || '' }}</td>
+                            <td class="py-0.5 px-3 whitespace-pre"><span class="select-none text-slate-400 mr-2">{{ line.prefix }}</span>{{ line.content }}</td>
+                          </tr>
+                        }
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            }
+          </div>
+        }
+      }
+    </div>
+  `
+})
+export class CompareComponent implements OnInit {
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+  private readonly api = inject(ApiService);
+
+  readonly owner = signal<string>('');
+  readonly repoName = signal<string>('');
+  readonly baseBranch = signal<string>('main');
+  readonly headBranch = signal<string>('main');
+  readonly branches = signal<BranchItem[]>([]);
+  readonly commits = signal<CommitInfo[]>([]);
+  readonly diff = signal<DiffResult | null>(null);
+
+  prTitle = '';
+  prDescription = '';
+  readonly creatingPR = signal<boolean>(false);
+  readonly prError = signal<string>('');
+
+  ngOnInit(): void {
+    this.route.parent?.paramMap.subscribe((params) => {
+      this.owner.set(params.get('owner') || '');
+      this.repoName.set(params.get('repo') || '');
+      this.loadComparison();
+    });
+    this.route.queryParamMap.subscribe((q) => {
+      const b = q.get('base') || '';
+      const h = q.get('head') || '';
+      if (b) {
+        this.baseBranch.set(b);
+      }
+      if (h) {
+        this.headBranch.set(h);
+      }
+      this.loadComparison();
+    });
+  }
+
+  loadComparison(): void {
+    const owner = this.owner();
+    const repo = this.repoName();
+    if (!owner || !repo) {
+      return;
+    }
+    this.api.compareBranches(owner, repo, this.baseBranch(), this.headBranch()).subscribe({
+      next: (res) => {
+        this.baseBranch.set(res.base);
+        this.headBranch.set(res.head);
+        this.branches.set(res.branches || []);
+        this.commits.set(res.commits || []);
+        this.diff.set(res.diff || null);
+        if (!this.prTitle && res.commits?.length > 0) {
+          this.prTitle = res.commits[0].subject;
+        }
+      }
+    });
+  }
+
+  onChangeBranches(base: string, head: string): void {
+    this.baseBranch.set(base);
+    this.headBranch.set(head);
+    this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { base, head }
+    });
+  }
+
+  createPullRequest(): void {
+    if (!this.prTitle.trim()) {
+      return;
+    }
+    this.creatingPR.set(true);
+    this.prError.set('');
+    this.api
+      .createPull(this.owner(), this.repoName(), {
+        title: this.prTitle.trim(),
+        description: this.prDescription.trim(),
+        sourceBranch: this.headBranch(),
+        targetBranch: this.baseBranch()
+      })
+      .subscribe({
+        next: (created) => {
+          this.creatingPR.set(false);
+          this.router.navigate(['/r', this.owner(), this.repoName(), 'pulls', created.number]);
+        },
+        error: (err) => {
+          this.creatingPR.set(false);
+          this.prError.set(err?.error?.error || 'Failed to create pull request');
+        }
+      });
+  }
+}

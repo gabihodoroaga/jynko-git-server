@@ -1,0 +1,75 @@
+:root {
+  color-scheme: light;
+  accent-color: #0284c7;
+}
+
+.code-font {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+}
+
+/* Native <dialog> animations & backdrop */
+dialog[open] {
+  animation: dialog-fade-in 150ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+dialog::backdrop {
+  background: rgb(15 23 42 / 0.45);
+  backdrop-filter: blur(2px);
+}
+
+@keyframes dialog-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* Diff line hover-only inline comment button */
+.diff-line-row .inline-comment-btn {
+  opacity: 0;
+  transition: opacity 120ms ease-in-out;
+}
+
+.diff-line-row:hover .inline-comment-btn,
+.diff-line-row:focus-within .inline-comment-btn {
+  opacity: 1;
+}
+
+/* Responsive table wrapper using CSS Container Queries */
+.table-scroll-container {
+  container-type: inline-size;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+@container (max-width: 560px) {
+  .responsive-data-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+  .responsive-data-table tr {
+    display: block;
+    padding: 0.5rem 0;
+    border-bottom: 1px solid #e2e8f0;
+  }
+  .responsive-data-table td {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.375rem 1rem;
+  }
+  .responsive-data-table td::before {
+    content: attr(data-label);
+    font-weight: 600;
+    font-size: 0.75rem;
+    color: #64748b;
+  }
+}

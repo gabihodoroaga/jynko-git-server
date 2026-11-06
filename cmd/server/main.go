@@ -3,22 +3,23 @@ package main
 import (
 	"context"
 	"errors"
-	"log"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
 	"time"
 
+	"github.com/gabihodoroaga/jinko-git-server/internal/api"
 	"github.com/gabihodoroaga/jinko-git-server/internal/auth"
 	"github.com/gabihodoroaga/jinko-git-server/internal/config"
 	"github.com/gabihodoroaga/jinko-git-server/internal/csr"
 	"github.com/gabihodoroaga/jinko-git-server/internal/gitserver"
 	"github.com/gabihodoroaga/jinko-git-server/internal/governance"
+	"github.com/gabihodoroaga/jinko-git-server/internal/logging"
 	"github.com/gabihodoroaga/jinko-git-server/internal/mcp"
 	"github.com/gabihodoroaga/jinko-git-server/internal/pr"
 	"github.com/gabihodoroaga/jinko-git-server/internal/store"
-	"github.com/gabihodoroaga/jinko-git-server/internal/web"
 )
 
 func main() {
@@ -26,6 +27,7 @@ func main() {
 	defer stop()
 
 	cfg := config.LoadFromEnv()
+	logging.InitDefault(cfg.GCPProjectID, logging.ParseLevel(cfg.LogLevel))
 
 	var (
 		metaStore store.MetadataStore
@@ -39,31 +41,51 @@ func main() {
 	}()
 
 	if cfg.UseInMemoryStore {
-		log.Printf("[init] using in-memory MetadataStore (local/dev mode)")
-		metaStore = store.NewMemoryStore()
-	} else {
-		log.Printf("[init] connecting to Cloud Firestore (project=%s db=%s)", cfg.GCPProjectID, cfg.FirestoreDatabase)
-		fsStore, err := store.NewFirestoreStore(ctx, cfg.GCPProjectID, cfg.FirestoreDatabase)
+		slog.InfoContext(ctx, "using file-backed in-memory MetadataStore (local/dev mode)",
+			slog.String("metadataFile", cfg.LocalMetadataFile),
+		)
+		memStore, err := store.NewFileBackedMemoryStore(cfg.LocalMetadataFile)
 		if err != nil {
-			log.Fatalf("failed to initialize FirestoreStore: %v", err)
+			slog.ErrorContext(ctx, "failed to initialize FileBackedMemoryStore", slog.Any("error", err))
+			os.Exit(1)
+		}
+		metaStore = memStore
+	} else {
+		slog.InfoContext(ctx, "connecting to Cloud Firestore",
+			slog.String("gcpProjectId", cfg.GCPProjectID),
+			slog.String("database", cfg.FirestoreDatabase),
+			slog.String("projectPrefix", cfg.ProjectPrefix),
+			slog.String("envPrefix", cfg.EnvPrefix),
+			slog.String("rootCollection", cfg.RootCollection("repositories")),
+		)
+		fsStore, err := store.NewFirestoreStore(ctx, cfg.GCPProjectID, cfg.FirestoreDatabase, cfg.ProjectPrefix, cfg.EnvPrefix)
+		if err != nil {
+			slog.ErrorContext(ctx, "failed to initialize FirestoreStore", slog.Any("error", err))
+			os.Exit(1)
 		}
 		metaStore = fsStore
 		closers = append(closers, fsStore.Close)
 	}
 
 	if cfg.GCSBucket != "" && !cfg.UseInMemoryStore {
-		log.Printf("[init] connecting to Google Cloud Storage bucket gs://%s", cfg.GCSBucket)
+		slog.InfoContext(ctx, "connecting to Google Cloud Storage bucket",
+			slog.String("bucket", cfg.GCSBucket),
+		)
 		gcsStore, err := store.NewGCSObjectStorage(ctx, cfg.GCSBucket)
 		if err != nil {
-			log.Fatalf("failed to initialize GCSObjectStorage: %v", err)
+			slog.ErrorContext(ctx, "failed to initialize GCSObjectStorage", slog.Any("error", err))
+			os.Exit(1)
 		}
 		objStore = gcsStore
 		closers = append(closers, gcsStore.Close)
 	} else {
-		log.Printf("[init] using local packfile object storage at %s", cfg.LocalGCSDir)
+		slog.InfoContext(ctx, "using local packfile object storage",
+			slog.String("localGcsDir", cfg.LocalGCSDir),
+		)
 		localObj, err := store.NewLocalObjectStorage(cfg.LocalGCSDir)
 		if err != nil {
-			log.Fatalf("failed to initialize LocalObjectStorage: %v", err)
+			slog.ErrorContext(ctx, "failed to initialize LocalObjectStorage", slog.Any("error", err))
+			os.Exit(1)
 		}
 		objStore = localObj
 	}
@@ -77,7 +99,8 @@ func main() {
 		cfg.WriteLeaseDuration,
 	)
 	if err != nil {
-		log.Fatalf("failed to initialize SyncManager: %v", err)
+		slog.ErrorContext(ctx, "failed to initialize SyncManager", slog.Any("error", err))
+		os.Exit(1)
 	}
 
 	authn := auth.NewAuthenticator(cfg.IAPAudience, cfg.AllowDevAuth, cfg.DevUserEmail, nil)
@@ -87,7 +110,8 @@ func main() {
 
 	gitHandler, err := gitserver.NewHTTPHandler(metaStore, syncMgr, authn, cfg.TmpReposDir)
 	if err != nil {
-		log.Fatalf("failed to initialize Smart HTTP Git handler: %v", err)
+		slog.ErrorContext(ctx, "failed to initialize Smart HTTP Git handler", slog.Any("error", err))
+		os.Exit(1)
 	}
 	closers = append(closers, gitHandler.Close)
 
@@ -104,36 +128,40 @@ func main() {
 	})
 
 	mcpServer := mcp.NewServer(metaStore, syncMgr, prSvc, csrSvc, authn)
-	webHandler, err := web.NewHandler(metaStore, syncMgr, prSvc, csrSvc, govEngine, authn)
-	if err != nil {
-		log.Fatalf("failed to initialize Web UI handler: %v", err)
-	}
-
-	rootMux := http.NewServeMux()
-	rootMux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"status":"ok"}`))
+	apiServer := api.NewServer(api.RouterConfig{
+		GCPProjectID: cfg.GCPProjectID,
+		Meta:         metaStore,
+		SyncMgr:      syncMgr,
+		PRSvc:        prSvc,
+		CSRSvc:       csrSvc,
+		GovEngine:    govEngine,
+		Authn:        authn,
+		GitHandler:   gitHandler,
+		MCPServer:    mcpServer,
+		SPADistDir:   cfg.SPADistDir,
 	})
-	rootMux.Handle("/git/", gitHandler)
-	rootMux.Handle("/mcp", mcpServer)
-	rootMux.Handle("/mcp/", mcpServer)
-	rootMux.Handle("/", webHandler)
 
 	srv := &http.Server{
 		Addr:              ":" + cfg.Port,
-		Handler:           rootMux,
+		Handler:           apiServer,
 		ReadHeaderTimeout: 15 * time.Second,
 	}
 
 	go func() {
-		log.Printf("[git-cloud-server] listening on :%s (tmpReposDir=%s, allowDevAuth=%v)", cfg.Port, cfg.TmpReposDir, cfg.AllowDevAuth)
+		slog.InfoContext(ctx, "jinko-git-server listening",
+			slog.String("port", cfg.Port),
+			slog.String("tmpReposDir", cfg.TmpReposDir),
+			slog.Bool("allowDevAuth", cfg.AllowDevAuth),
+			slog.String("spaDistDir", cfg.SPADistDir),
+		)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			log.Fatalf("HTTP server error: %v", err)
+			slog.ErrorContext(ctx, "HTTP server terminated with error", slog.Any("error", err))
+			os.Exit(1)
 		}
 	}()
 
 	<-ctx.Done()
-	log.Printf("[git-cloud-server] shutting down...")
+	slog.InfoContext(context.Background(), "jinko-git-server shutting down")
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	_ = srv.Shutdown(shutdownCtx)

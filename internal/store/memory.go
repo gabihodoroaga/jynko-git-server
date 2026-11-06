@@ -2,16 +2,34 @@ package store
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 )
 
-// MemoryStore is a concurrency-safe, in-memory implementation of MetadataStore for testing and local dev.
+type memorySnapshot struct {
+	Repos             map[string]*Repository               `json:"repos"`
+	Refs              map[string]map[string]*Ref           `json:"refs"`
+	Collaborators     map[string]map[string]*Collaborator  `json:"collaborators"`
+	BranchProtections map[string]map[string]*BranchProtection `json:"branchProtections"`
+	HooksConfigs      map[string]*HooksConfig              `json:"hooksConfigs"`
+	Webhooks          map[string]map[string]*Webhook       `json:"webhooks"`
+	PullRequests      map[string]map[int]*PullRequest      `json:"pullRequests"`
+	PRReviews         map[string]map[int]map[string]*PRReview `json:"prReviews"`
+	PRComments        map[string]map[int][]*PRComment      `json:"prComments"`
+}
+
+// MemoryStore is a concurrency-safe, in-memory implementation of MetadataStore for testing and local dev,
+// with optional automatic JSON file persistence across restarts.
 type MemoryStore struct {
 	mu                sync.RWMutex
+	filePath          string
 	repos             map[string]*Repository
 	refs              map[string]map[string]*Ref              // repoID -> refName -> Ref
 	collaborators     map[string]map[string]*Collaborator     // repoID -> email -> Collaborator
@@ -23,7 +41,7 @@ type MemoryStore struct {
 	prComments        map[string]map[int][]*PRComment         // repoID -> number -> []PRComment
 }
 
-// NewMemoryStore creates an initialized MemoryStore.
+// NewMemoryStore creates an initialized in-memory MemoryStore.
 func NewMemoryStore() *MemoryStore {
 	return &MemoryStore{
 		repos:             make(map[string]*Repository),
@@ -35,6 +53,86 @@ func NewMemoryStore() *MemoryStore {
 		pullRequests:      make(map[string]map[int]*PullRequest),
 		prReviews:         make(map[string]map[int]map[string]*PRReview),
 		prComments:        make(map[string]map[int][]*PRComment),
+	}
+}
+
+// NewFileBackedMemoryStore creates a MemoryStore that loads its initial state from `filePath` (if it exists)
+// and atomically saves all mutations back to `filePath` so local development survives server restarts.
+func NewFileBackedMemoryStore(filePath string) (*MemoryStore, error) {
+	m := NewMemoryStore()
+	m.filePath = strings.TrimSpace(filePath)
+	if m.filePath == "" {
+		return m, nil
+	}
+	if err := os.MkdirAll(filepath.Dir(m.filePath), 0o755); err != nil {
+		return nil, fmt.Errorf("create metadata store dir: %w", err)
+	}
+	raw, err := os.ReadFile(m.filePath)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return m, nil
+		}
+		return nil, fmt.Errorf("read metadata snapshot %s: %w", m.filePath, err)
+	}
+	if len(strings.TrimSpace(string(raw))) == 0 {
+		return m, nil
+	}
+	var snap memorySnapshot
+	if err := json.Unmarshal(raw, &snap); err != nil {
+		return nil, fmt.Errorf("parse metadata snapshot %s: %w", m.filePath, err)
+	}
+	if snap.Repos != nil {
+		m.repos = snap.Repos
+	}
+	if snap.Refs != nil {
+		m.refs = snap.Refs
+	}
+	if snap.Collaborators != nil {
+		m.collaborators = snap.Collaborators
+	}
+	if snap.BranchProtections != nil {
+		m.branchProtections = snap.BranchProtections
+	}
+	if snap.HooksConfigs != nil {
+		m.hooksConfigs = snap.HooksConfigs
+	}
+	if snap.Webhooks != nil {
+		m.webhooks = snap.Webhooks
+	}
+	if snap.PullRequests != nil {
+		m.pullRequests = snap.PullRequests
+	}
+	if snap.PRReviews != nil {
+		m.prReviews = snap.PRReviews
+	}
+	if snap.PRComments != nil {
+		m.prComments = snap.PRComments
+	}
+	return m, nil
+}
+
+func (m *MemoryStore) persistLocked() {
+	if m.filePath == "" {
+		return
+	}
+	snap := memorySnapshot{
+		Repos:             m.repos,
+		Refs:              m.refs,
+		Collaborators:     m.collaborators,
+		BranchProtections: m.branchProtections,
+		HooksConfigs:      m.hooksConfigs,
+		Webhooks:          m.webhooks,
+		PullRequests:      m.pullRequests,
+		PRReviews:         m.prReviews,
+		PRComments:        m.prComments,
+	}
+	data, err := json.MarshalIndent(snap, "", "  ")
+	if err != nil {
+		return
+	}
+	tmpPath := m.filePath + ".tmp"
+	if err := os.WriteFile(tmpPath, data, 0o644); err == nil {
+		_ = os.Rename(tmpPath, m.filePath)
 	}
 }
 
@@ -90,6 +188,7 @@ func (m *MemoryStore) CreateRepository(_ context.Context, repo *Repository) erro
 			AddedAt: repo.CreatedAt,
 		}
 	}
+	m.persistLocked()
 	return nil
 }
 
@@ -113,6 +212,7 @@ func (m *MemoryStore) UpdateRepository(_ context.Context, repo *Repository) erro
 	}
 	repo.UpdatedAt = time.Now().UTC()
 	m.repos[repo.ID] = cloneRepo(repo)
+	m.persistLocked()
 	return nil
 }
 
@@ -210,6 +310,7 @@ func (m *MemoryStore) CommitRepoFlush(_ context.Context, repoID, holder string, 
 		}
 	}
 	m.refs[repoID] = newRefsMap
+	m.persistLocked()
 	return cloneRepo(r), nil
 }
 
@@ -260,6 +361,7 @@ func (m *MemoryStore) SetCollaborator(_ context.Context, repoID string, collab *
 		cp.AddedAt = time.Now().UTC()
 	}
 	m.collaborators[repoID][email] = &cp
+	m.persistLocked()
 	return nil
 }
 
@@ -269,6 +371,7 @@ func (m *MemoryStore) RemoveCollaborator(_ context.Context, repoID, email string
 
 	if collabs, ok := m.collaborators[repoID]; ok {
 		delete(collabs, strings.ToLower(strings.TrimSpace(email)))
+		m.persistLocked()
 	}
 	return nil
 }
@@ -319,6 +422,7 @@ func (m *MemoryStore) UpsertBranchProtection(_ context.Context, repoID string, b
 	}
 	cp := *bp
 	m.branchProtections[repoID][cp.ID] = &cp
+	m.persistLocked()
 	return nil
 }
 
@@ -328,6 +432,7 @@ func (m *MemoryStore) DeleteBranchProtection(_ context.Context, repoID, protecti
 
 	if bps, ok := m.branchProtections[repoID]; ok {
 		delete(bps, protectionID)
+		m.persistLocked()
 	}
 	return nil
 }
@@ -364,6 +469,7 @@ func (m *MemoryStore) SaveHooksConfig(_ context.Context, repoID string, cfg *Hoo
 
 	cp := *cfg
 	m.hooksConfigs[repoID] = &cp
+	m.persistLocked()
 	return nil
 }
 
@@ -380,6 +486,7 @@ func (m *MemoryStore) CreateWebhook(_ context.Context, repoID string, hook *Webh
 	cp := *hook
 	cp.Events = append([]string(nil), hook.Events...)
 	m.webhooks[repoID][cp.ID] = &cp
+	m.persistLocked()
 	return nil
 }
 
@@ -389,6 +496,7 @@ func (m *MemoryStore) DeleteWebhook(_ context.Context, repoID, webhookID string)
 
 	if whs, ok := m.webhooks[repoID]; ok {
 		delete(whs, webhookID)
+		m.persistLocked()
 	}
 	return nil
 }
@@ -417,6 +525,7 @@ func (m *MemoryStore) UpdateWebhookDelivery(_ context.Context, repoID, webhookID
 		if wh, ok := whs[webhookID]; ok {
 			wh.LastStatusCode = statusCode
 			wh.LastDeliveryAt = deliveredAt
+			m.persistLocked()
 		}
 	}
 	return nil
@@ -450,6 +559,7 @@ func (m *MemoryStore) CreatePullRequest(_ context.Context, repoID string, pr *Pu
 	cp.UpdatedAt = now
 	cp.RequiredCodeOwnerGroups = append([]string(nil), pr.RequiredCodeOwnerGroups...)
 	m.pullRequests[repoID][nextNum] = &cp
+	m.persistLocked()
 	out := cp
 	return &out, nil
 }
@@ -486,6 +596,7 @@ func (m *MemoryStore) UpdatePullRequest(_ context.Context, repoID string, pr *Pu
 	cp.UpdatedAt = time.Now().UTC()
 	cp.RequiredCodeOwnerGroups = append([]string(nil), pr.RequiredCodeOwnerGroups...)
 	prs[pr.Number] = &cp
+	m.persistLocked()
 	return nil
 }
 
@@ -523,6 +634,7 @@ func (m *MemoryStore) UpsertPRReview(_ context.Context, repoID string, number in
 	cp.ReviewerEmail = email
 	cp.UpdatedAt = time.Now().UTC()
 	m.prReviews[repoID][number][email] = &cp
+	m.persistLocked()
 	return nil
 }
 
@@ -558,6 +670,7 @@ func (m *MemoryStore) AddPRComment(_ context.Context, repoID string, number int,
 		cp.CreatedAt = time.Now().UTC()
 	}
 	m.prComments[repoID][number] = append(m.prComments[repoID][number], &cp)
+	m.persistLocked()
 	return nil
 }
 

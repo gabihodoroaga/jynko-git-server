@@ -59,7 +59,8 @@ var hunkHeaderRegex = regexp.MustCompile(`^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+)
 // ParseUnifiedDiff parses the output of `git diff --no-color` into structured FileDiff, DiffHunk, and DiffLine objects.
 func ParseUnifiedDiff(rawDiff string) *DiffResult {
 	res := &DiffResult{
-		Raw: rawDiff,
+		Files: []FileDiff{},
+		Raw:   rawDiff,
 	}
 	if strings.TrimSpace(rawDiff) == "" {
 		return res
@@ -244,8 +245,11 @@ func ParseUnifiedDiff(rawDiff string) *DiffResult {
 // AttachCommentsToDiff attaches inline diff comments (those with `FilePath != ""` and `Line > 0`)
 // to their corresponding DiffLine in `diff`, and returns the remaining general conversation comments.
 func AttachCommentsToDiff(diff *DiffResult, comments []*store.PRComment) []*store.PRComment {
-	var general []*store.PRComment
+	general := []*store.PRComment{}
 	if diff == nil {
+		if comments == nil {
+			return general
+		}
 		return comments
 	}
 

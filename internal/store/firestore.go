@@ -16,12 +16,37 @@ import (
 )
 
 // FirestoreStore implements MetadataStore backed by Google Cloud Firestore.
+// Multiple projects and environments share the same Firestore database by prefixing all root collections
+// with `<projectPrefix>-<envPrefix>-<collection>` (e.g. `jg-dev-repositories`, `jg-stg-repositories`, `jg-prd-repositories`).
 type FirestoreStore struct {
-	client *firestore.Client
+	client        *firestore.Client
+	projectPrefix string
+	envPrefix     string
 }
 
-// NewFirestoreStore creates a new FirestoreStore connected to the given GCP project and database ID.
-func NewFirestoreStore(ctx context.Context, projectID, databaseID string) (*FirestoreStore, error) {
+// RootCollectionName formats a Firestore root collection name with its project and environment prefixes
+// (`<projectPrefix>-<envPrefix>-<baseCollection>`, e.g. `jg-dev-repositories`, `jg-stg-repositories`, `jg-prd-repositories`).
+func RootCollectionName(projectPrefix, envPrefix, baseCollection string) string {
+	proj := strings.ToLower(strings.Trim(strings.TrimSpace(projectPrefix), "-_"))
+	if proj == "" {
+		proj = "jg"
+	}
+	env := strings.ToLower(strings.Trim(strings.TrimSpace(envPrefix), "-_"))
+	switch env {
+	case "", "dev", "development", "local":
+		env = "dev"
+	case "stg", "stage", "staging":
+		env = "stg"
+	case "prd", "prod", "production":
+		env = "prd"
+	}
+	base := strings.Trim(strings.TrimSpace(baseCollection), "-_")
+	return fmt.Sprintf("%s-%s-%s", proj, env, base)
+}
+
+// NewFirestoreStore creates a new FirestoreStore connected to the given GCP project and database ID,
+// using `projectPrefix` (e.g. "jg") and `envPrefix` (e.g. "dev", "stg", "prd") for all root collections.
+func NewFirestoreStore(ctx context.Context, projectID, databaseID, projectPrefix, envPrefix string) (*FirestoreStore, error) {
 	var (
 		client *firestore.Client
 		err    error
@@ -34,7 +59,20 @@ func NewFirestoreStore(ctx context.Context, projectID, databaseID string) (*Fire
 	if err != nil {
 		return nil, fmt.Errorf("create firestore client: %w", err)
 	}
-	return &FirestoreStore{client: client}, nil
+	return &FirestoreStore{
+		client:        client,
+		projectPrefix: projectPrefix,
+		envPrefix:     envPrefix,
+	}, nil
+}
+
+// RootCollectionName returns the full prefixed name for the given base root collection on this store.
+func (fs *FirestoreStore) RootCollectionName(baseCollection string) string {
+	return RootCollectionName(fs.projectPrefix, fs.envPrefix, baseCollection)
+}
+
+func (fs *FirestoreStore) rootCollection(baseCollection string) *firestore.CollectionRef {
+	return fs.client.Collection(fs.RootCollectionName(baseCollection))
 }
 
 // Close closes the underlying Firestore client.
@@ -46,7 +84,7 @@ func (fs *FirestoreStore) Close() error {
 }
 
 func (fs *FirestoreStore) repoDoc(repoID string) *firestore.DocumentRef {
-	return fs.client.Collection("repositories").Doc(repoID)
+	return fs.rootCollection("repositories").Doc(repoID)
 }
 
 func (fs *FirestoreStore) CreateRepository(ctx context.Context, repo *Repository) error {
@@ -102,7 +140,7 @@ func (fs *FirestoreStore) UpdateRepository(ctx context.Context, repo *Repository
 
 func (fs *FirestoreStore) ListRepositories(ctx context.Context, userEmail string) ([]*Repository, error) {
 	email := strings.ToLower(strings.TrimSpace(userEmail))
-	iter := fs.client.Collection("repositories").Documents(ctx)
+	iter := fs.rootCollection("repositories").Documents(ctx)
 	defer iter.Stop()
 
 	var result []*Repository

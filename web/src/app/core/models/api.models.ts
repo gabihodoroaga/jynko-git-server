@@ -1,0 +1,256 @@
+export interface UserMe {
+  email: string;
+  defaultOwner: string;
+}
+
+export interface Repository {
+  id: string;
+  owner: string;
+  ownerEmail: string;
+  name: string;
+  description: string;
+  visibility: 'private' | 'internal';
+  defaultBranch: string;
+  generation: number;
+  packs: string[];
+  allowMergeCommit: boolean;
+  allowSquashMerge: boolean;
+  defaultMergeStrategy: 'merge' | 'squash';
+  autoDeleteSourceBranch: boolean;
+  csrProject?: string;
+  csrRepoName?: string;
+  csrWriteThroughMirror: boolean;
+  csrLastSyncedAt?: string;
+  csrLastSyncStatus?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BranchItem {
+  name: string;
+  refName: string;
+  sha: string;
+  isDefault: boolean;
+}
+
+export interface TreeEntry {
+  mode: string;
+  type: 'blob' | 'tree';
+  sha: string;
+  size: number;
+  name: string;
+  path: string;
+}
+
+export interface CommitInfo {
+  sha: string;
+  shortSha: string;
+  authorName: string;
+  authorEmail: string;
+  subject: string;
+  body: string;
+  committedAt: string;
+}
+
+export interface TreeResponse {
+  ref: string;
+  path: string;
+  branches: BranchItem[];
+  entries: TreeEntry[];
+  latestCommit?: CommitInfo;
+  readmeContent?: string;
+}
+
+export interface BlobLine {
+  number: number;
+  text: string;
+}
+
+export interface BlobResponse {
+  ref: string;
+  path: string;
+  size: number;
+  content: string;
+  lines: BlobLine[];
+}
+
+export interface PRComment {
+  id: string;
+  authorEmail: string;
+  body: string;
+  commitSha?: string;
+  filePath?: string;
+  line?: number;
+  side?: 'LEFT' | 'RIGHT';
+  createdAt: string;
+}
+
+export interface PRReview {
+  reviewerEmail: string;
+  state: 'APPROVED' | 'CHANGES_REQUESTED' | 'COMMENTED';
+  commitSha: string;
+  body: string;
+  updatedAt: string;
+}
+
+export interface DiffLine {
+  type: 'context' | 'add' | 'del';
+  prefix: string;
+  content: string;
+  oldLine?: number;
+  newLine?: number;
+  side: 'LEFT' | 'RIGHT';
+  anchorId: string;
+  comments?: PRComment[];
+}
+
+export interface DiffHunk {
+  header: string;
+  oldStart: number;
+  oldLines: number;
+  newStart: number;
+  newLines: number;
+  lines: DiffLine[];
+}
+
+export interface FileDiff {
+  oldPath: string;
+  newPath: string;
+  displayPath: string;
+  isNew: boolean;
+  isDeleted: boolean;
+  isRenamed: boolean;
+  isBinary: boolean;
+  additions: number;
+  deletions: number;
+  hunks: DiffHunk[];
+}
+
+export interface DiffResult {
+  files: FileDiff[];
+  totalFiles: number;
+  totalAdditions: number;
+  totalDeletions: number;
+  raw: string;
+}
+
+export interface CompareResponse {
+  base: string;
+  head: string;
+  branches: BranchItem[];
+  commits: CommitInfo[];
+  diff: DiffResult;
+}
+
+export interface PullRequest {
+  number: number;
+  title: string;
+  description: string;
+  authorEmail: string;
+  sourceBranch: string;
+  targetBranch: string;
+  headSha: string;
+  baseSha: string;
+  status: 'open' | 'merged' | 'closed';
+  hasConflicts: boolean;
+  approvalCount: number;
+  requiredCodeOwnerGroups: string[];
+  mergedByEmail?: string;
+  mergeCommitSha?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CodeOwnerGroupStatus {
+  pattern: string;
+  owners: string[];
+  files: string[];
+  approvedBy?: string;
+  satisfied: boolean;
+}
+
+export interface CodeOwnersEvaluation {
+  foundFile: boolean;
+  groups?: CodeOwnerGroupStatus[] | null;
+  allSatisfied: boolean;
+}
+
+export interface MergeReadiness {
+  hasConflicts: boolean;
+  conflictFiles?: string[] | null;
+  changesRequestedBy?: string[] | null;
+  requiredApprovals: number;
+  currentApprovals: number;
+  approvalsSatisfied: boolean;
+  requireCodeOwners: boolean;
+  codeOwnersEval: CodeOwnersEvaluation;
+  codeOwnersSatisfied: boolean;
+  canMerge: boolean;
+  blockedReasons?: string[] | null;
+}
+
+export interface PRDetailsResponse {
+  pullRequest: PullRequest;
+  repository: Repository;
+  commits: CommitInfo[];
+  diff: DiffResult;
+  reviews?: PRReview[] | null;
+  allComments?: PRComment[] | null;
+  generalComments?: PRComment[] | null;
+  readiness: MergeReadiness;
+}
+
+export interface Collaborator {
+  email: string;
+  role: 'admin' | 'write' | 'read';
+  addedAt: string;
+}
+
+export interface BranchProtection {
+  id: string;
+  pattern: string;
+  blockDirectPush: boolean;
+  blockForcePush: boolean;
+  blockDeletion: boolean;
+  requiredApprovals: number;
+  requireCodeOwners: boolean;
+  dismissStaleReviews: boolean;
+}
+
+export interface HooksConfig {
+  commitMsgRegex: string;
+  maxFileSizeBytes: number;
+  branchNameRegex: string;
+  enableSecretScan: boolean;
+  syncPreReceiveUrl: string;
+  syncPreReceiveSecret: string;
+}
+
+export interface Webhook {
+  id: string;
+  targetUrl: string;
+  secret: string;
+  events: string[];
+  active: boolean;
+  lastDeliveryAt?: string;
+  lastStatusCode?: number;
+}
+
+export interface SettingsBundleResponse {
+  repository: Repository;
+  collaborators: Collaborator[];
+  branchProtections: BranchProtection[];
+  hooksConfig: HooksConfig;
+  webhooks: Webhook[];
+}
+
+export interface CSRRepoInfo {
+  fullName: string;
+  gcpProject: string;
+  name: string;
+  url: string;
+  sizeBytes: number;
+  alreadyImported: boolean;
+  importedRepoId?: string;
+  csrWriteThroughMirror: boolean;
+}

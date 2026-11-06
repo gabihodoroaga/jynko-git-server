@@ -1,0 +1,481 @@
+import { Component, OnInit, inject, signal } from '@angular/core';
+import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
+import { ActivatedRoute } from '@angular/router';
+import { ApiService } from '../../../core/services/api.service';
+import { RepoContextService } from '../../../core/services/repo-context.service';
+import {
+  BranchProtection,
+  Collaborator,
+  HooksConfig,
+  Repository,
+  Webhook
+} from '../../../core/models/api.models';
+
+@Component({
+  selector: 'app-repo-settings',
+  standalone: true,
+  imports: [CommonModule, FormsModule],
+  template: `
+    @if (statusBanner()) {
+      <div class="mb-4 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 font-medium">
+        {{ statusBanner() }}
+      </div>
+    }
+    @if (errorBanner()) {
+      <div class="mb-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium">
+        {{ errorBanner() }}
+      </div>
+    }
+
+    @if (repo(); as r) {
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <!-- 1. General & Merge Strategy Settings -->
+        <div class="bg-white border border-slate-200 rounded-xl p-5 shadow-xs space-y-4">
+          <h2 class="text-sm font-semibold text-slate-900">1. General &amp; Merge Options</h2>
+          <form (ngSubmit)="saveGeneral()" class="space-y-3 text-xs">
+            <div>
+              <label class="block font-medium text-slate-700 mb-1">Description</label>
+              <input type="text" name="desc" [(ngModel)]="r.description"
+                     class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900" />
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block font-medium text-slate-700 mb-1">Visibility</label>
+                <select name="vis" [(ngModel)]="r.visibility"
+                        class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900">
+                  <option value="private">Private</option>
+                  <option value="internal">Internal</option>
+                </select>
+              </div>
+              <div>
+                <label class="block font-medium text-slate-700 mb-1">Default Merge Strategy</label>
+                <select name="strategy" [(ngModel)]="r.defaultMergeStrategy"
+                        class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900">
+                  <option value="merge">Merge Commit (--no-ff)</option>
+                  <option value="squash">Squash Merge</option>
+                </select>
+              </div>
+            </div>
+            <div class="space-y-1.5 pt-1">
+              <label class="flex items-center space-x-2">
+                <input type="checkbox" name="allowMerge" [(ngModel)]="r.allowMergeCommit" />
+                <span>Allow Merge Commits (<code class="code-font">--no-ff</code>)</span>
+              </label>
+              <label class="flex items-center space-x-2">
+                <input type="checkbox" name="allowSquash" [(ngModel)]="r.allowSquashMerge" />
+                <span>Allow Squash Merges</span>
+              </label>
+              <label class="flex items-center space-x-2">
+                <input type="checkbox" name="autoDel" [(ngModel)]="r.autoDeleteSourceBranch" />
+                <span>Automatically delete source branch after Pull Request merge</span>
+              </label>
+            </div>
+            <button type="submit"
+                    class="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold transition cursor-pointer">
+              Save General Settings
+            </button>
+          </form>
+        </div>
+
+        <!-- 2. Collaborators & Fine-Grained RBAC -->
+        <div class="bg-white border border-slate-200 rounded-xl p-5 shadow-xs space-y-4">
+          <h2 class="text-sm font-semibold text-slate-900">2. Collaborators &amp; IAP RBAC</h2>
+          <form (ngSubmit)="addCollaborator()" class="flex items-center gap-2 text-xs">
+            <input type="email" name="collabEmail" [(ngModel)]="newCollabEmail" required placeholder="engineer@company.com"
+                   class="flex-1 px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900" />
+            <select name="collabRole" [(ngModel)]="newCollabRole"
+                    class="px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900">
+              <option value="read">read</option>
+              <option value="write">write</option>
+              <option value="admin">admin</option>
+            </select>
+            <button type="submit"
+                    class="px-3.5 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold cursor-pointer">
+              Grant
+            </button>
+          </form>
+
+          <div class="divide-y divide-slate-200 border border-slate-200 rounded-lg">
+            @for (c of collaborators(); track c.email) {
+              <div class="px-3 py-2 flex items-center justify-between text-xs">
+                <div>
+                  <span class="font-medium text-slate-900">{{ c.email }}</span>
+                  <span class="ml-2 px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">{{ c.role }}</span>
+                </div>
+                <button type="button" (click)="removeCollaborator(c.email)"
+                        class="text-rose-600 hover:underline cursor-pointer">Remove</button>
+              </div>
+            } @empty {
+              <div class="p-3 text-xs text-slate-500 text-center">No additional collaborators configured.</div>
+            }
+          </div>
+        </div>
+
+        <!-- 3. Protected Branches & CODEOWNERS -->
+        <div class="bg-white border border-slate-200 rounded-xl p-5 shadow-xs space-y-4">
+          <h2 class="text-sm font-semibold text-slate-900">3. Protected Branches &amp; CODEOWNERS</h2>
+          <form (ngSubmit)="saveProtection()" class="space-y-3 text-xs">
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block font-medium text-slate-700 mb-1">Branch Pattern</label>
+                <input type="text" name="pattern" [(ngModel)]="protForm.pattern" required placeholder="main or release/*"
+                       class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900 code-font" />
+              </div>
+              <div>
+                <label class="block font-medium text-slate-700 mb-1">Required Approvals</label>
+                <input type="number" name="approvals" [(ngModel)]="protForm.requiredApprovals" min="0" max="10"
+                       class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900" />
+              </div>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <label class="flex items-center space-x-2">
+                <input type="checkbox" name="blockDirect" [(ngModel)]="protForm.blockDirectPush" />
+                <span>Block direct pushes</span>
+              </label>
+              <label class="flex items-center space-x-2">
+                <input type="checkbox" name="blockForce" [(ngModel)]="protForm.blockForcePush" />
+                <span>Block force pushes</span>
+              </label>
+              <label class="flex items-center space-x-2">
+                <input type="checkbox" name="codeowners" [(ngModel)]="protForm.requireCodeOwners" />
+                <span>Require CODEOWNERS</span>
+              </label>
+              <label class="flex items-center space-x-2">
+                <input type="checkbox" name="dismissStale" [(ngModel)]="protForm.dismissStaleReviews" />
+                <span>Dismiss stale approvals</span>
+              </label>
+            </div>
+            <button type="submit"
+                    class="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold cursor-pointer">
+              Upsert Branch Protection
+            </button>
+          </form>
+
+          <div class="divide-y divide-slate-200 border border-slate-200 rounded-lg">
+            @for (bp of protections(); track bp.id) {
+              <div class="px-3 py-2 flex items-center justify-between text-xs">
+                <div>
+                  <code class="code-font font-semibold text-slate-900">{{ bp.pattern }}</code>
+                  <span class="text-slate-500 ml-2">
+                    {{ bp.requiredApprovals }} approval(s)
+                    {{ bp.requireCodeOwners ? '• CODEOWNERS' : '' }}
+                    {{ bp.blockDirectPush ? '• No direct push' : '' }}
+                  </span>
+                </div>
+                <button type="button" (click)="deleteProtection(bp.id)"
+                        class="text-rose-600 hover:underline cursor-pointer">Delete</button>
+              </div>
+            }
+          </div>
+        </div>
+
+        <!-- 4. Built-in Pre-Receive Policy Hooks -->
+        <div class="bg-white border border-slate-200 rounded-xl p-5 shadow-xs space-y-4">
+          <h2 class="text-sm font-semibold text-slate-900">4. Pre-Receive Policy Hooks</h2>
+          <form (ngSubmit)="saveHooks()" class="space-y-3 text-xs">
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block font-medium text-slate-700 mb-1">Commit Message Regex</label>
+                <input type="text" name="commitRegex" [(ngModel)]="hooks().commitMsgRegex" placeholder="^(feat|fix|chore):"
+                       class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900 code-font" />
+              </div>
+              <div>
+                <label class="block font-medium text-slate-700 mb-1">Branch Name Regex</label>
+                <input type="text" name="branchRegex" [(ngModel)]="hooks().branchNameRegex" placeholder="^(main|feature/.*)$"
+                       class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900 code-font" />
+              </div>
+            </div>
+            <div>
+              <label class="block font-medium text-slate-700 mb-1">Max Blob File Size (Bytes, 0 = unlimited)</label>
+              <input type="number" name="maxBytes" [(ngModel)]="hooks().maxFileSizeBytes"
+                     class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900" />
+            </div>
+            <label class="flex items-center space-x-2">
+              <input type="checkbox" name="secretScan" [(ngModel)]="hooks().enableSecretScan" />
+              <span>Block pushes containing GCP service account keys, AWS keys, private keys, or tokens</span>
+            </label>
+            <button type="submit"
+                    class="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold cursor-pointer">
+              Save Pre-Receive Policy
+            </button>
+          </form>
+        </div>
+
+        <!-- 5. Outbound Async Webhooks -->
+        <div class="bg-white border border-slate-200 rounded-xl p-5 shadow-xs space-y-4">
+          <h2 class="text-sm font-semibold text-slate-900">5. Outbound Webhooks (HMAC-SHA256)</h2>
+          <form (ngSubmit)="createWebhook()" class="space-y-2.5 text-xs">
+            <input type="url" name="whUrl" [(ngModel)]="newWebhookUrl" required placeholder="https://ci.example.com/webhook"
+                   class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900" />
+            <div class="flex items-center gap-2">
+              <input type="text" name="whSecret" [(ngModel)]="newWebhookSecret" placeholder="HMAC Secret"
+                     class="flex-1 px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900" />
+              <button type="submit"
+                      class="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold cursor-pointer">
+                Add Webhook
+              </button>
+            </div>
+          </form>
+          <div class="divide-y divide-slate-200 border border-slate-200 rounded-lg">
+            @for (wh of webhooks(); track wh.id) {
+              <div class="px-3 py-2 flex items-center justify-between text-xs">
+                <span class="code-font truncate max-w-xs">{{ wh.targetUrl }}</span>
+                <button type="button" (click)="deleteWebhook(wh.id)"
+                        class="text-rose-600 hover:underline cursor-pointer">Delete</button>
+              </div>
+            }
+          </div>
+        </div>
+
+        <!-- 6. CSR Pattern A Write-Through Mirror -->
+        <div class="bg-white border border-slate-200 rounded-xl p-5 shadow-xs space-y-4">
+          <div class="flex items-center justify-between">
+            <h2 class="text-sm font-semibold text-slate-900">6. CSR Write-Through Mirror</h2>
+            @if (r.csrLastSyncStatus) {
+              <span class="px-2 py-0.5 text-[11px] rounded-full bg-amber-50 text-amber-800 border border-amber-200">
+                Status: {{ r.csrLastSyncStatus }}
+              </span>
+            }
+          </div>
+          <form (ngSubmit)="saveCSRMirror()" class="space-y-3 text-xs">
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block font-medium text-slate-700 mb-1">GCP Project ID</label>
+                <input type="text" name="csrProj" [(ngModel)]="r.csrProject" placeholder="my-gcp-project"
+                       class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900" />
+              </div>
+              <div>
+                <label class="block font-medium text-slate-700 mb-1">CSR Repo Name</label>
+                <input type="text" name="csrRepo" [(ngModel)]="r.csrRepoName" placeholder="my-csr-repo"
+                       class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900" />
+              </div>
+            </div>
+            <label class="flex items-center space-x-2">
+              <input type="checkbox" name="csrMirror" [(ngModel)]="r.csrWriteThroughMirror" />
+              <span>Automatically <code class="code-font">git push --mirror</code> to CSR after every push or PR merge</span>
+            </label>
+            <div class="flex items-center space-x-2">
+              <button type="submit"
+                      class="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold cursor-pointer">
+                Save CSR Mirror Config
+              </button>
+              @if (r.csrProject && r.csrRepoName) {
+                <button type="button" (click)="syncCSRNow()"
+                        class="px-3.5 py-2 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-semibold cursor-pointer">
+                  Sync Now
+                </button>
+              }
+            </div>
+          </form>
+        </div>
+      </div>
+    }
+  `
+})
+export class RepoSettingsComponent implements OnInit {
+  private readonly route = inject(ActivatedRoute);
+  private readonly api = inject(ApiService);
+  private readonly ctx = inject(RepoContextService);
+
+  readonly owner = signal<string>('');
+  readonly repoName = signal<string>('');
+  readonly repo = signal<Repository | null>(null);
+  readonly collaborators = signal<Collaborator[]>([]);
+  readonly protections = signal<BranchProtection[]>([]);
+  readonly hooks = signal<HooksConfig>({
+    commitMsgRegex: '',
+    maxFileSizeBytes: 0,
+    branchNameRegex: '',
+    enableSecretScan: false,
+    syncPreReceiveUrl: '',
+    syncPreReceiveSecret: ''
+  });
+  readonly webhooks = signal<Webhook[]>([]);
+
+  readonly statusBanner = signal<string>('');
+  readonly errorBanner = signal<string>('');
+
+  newCollabEmail = '';
+  newCollabRole = 'write';
+
+  protForm: Partial<BranchProtection> = {
+    pattern: 'main',
+    blockDirectPush: false,
+    blockForcePush: true,
+    blockDeletion: true,
+    requiredApprovals: 1,
+    requireCodeOwners: true,
+    dismissStaleReviews: true
+  };
+
+  newWebhookUrl = '';
+  newWebhookSecret = '';
+
+  ngOnInit(): void {
+    this.route.parent?.paramMap.subscribe((params) => {
+      this.owner.set(params.get('owner') || '');
+      this.repoName.set(params.get('repo') || '');
+      this.loadSettings();
+    });
+  }
+
+  loadSettings(): void {
+    const owner = this.owner();
+    const repo = this.repoName();
+    if (!owner || !repo) {
+      return;
+    }
+    this.api.getSettingsBundle(owner, repo).subscribe({
+      next: (res) => {
+        this.repo.set(res.repository);
+        this.collaborators.set(res.collaborators || []);
+        this.protections.set(res.branchProtections || []);
+        this.hooks.set(
+          res.hooksConfig || {
+            commitMsgRegex: '',
+            maxFileSizeBytes: 0,
+            branchNameRegex: '',
+            enableSecretScan: false,
+            syncPreReceiveUrl: '',
+            syncPreReceiveSecret: ''
+          }
+        );
+        this.webhooks.set(res.webhooks || []);
+      },
+      error: (err) => this.errorBanner.set(err?.error?.error || 'Admin access required to manage settings')
+    });
+  }
+
+  private flashStatus(msg: string): void {
+    this.errorBanner.set('');
+    this.statusBanner.set(msg);
+    setTimeout(() => this.statusBanner.set(''), 2500);
+  }
+
+  saveGeneral(): void {
+    const r = this.repo();
+    if (!r) {
+      return;
+    }
+    this.api.updateRepo(this.owner(), this.repoName(), r).subscribe({
+      next: (updated) => {
+        this.repo.set(updated);
+        this.ctx.loadRepository(this.owner(), this.repoName());
+        this.flashStatus('General & merge settings saved.');
+      },
+      error: (err) => this.errorBanner.set(err?.error?.error || 'Failed to save settings')
+    });
+  }
+
+  addCollaborator(): void {
+    if (!this.newCollabEmail.trim()) {
+      return;
+    }
+    this.api
+      .upsertCollaborator(this.owner(), this.repoName(), {
+        email: this.newCollabEmail.trim(),
+        role: this.newCollabRole
+      })
+      .subscribe({
+        next: () => {
+          this.newCollabEmail = '';
+          this.loadSettings();
+          this.flashStatus('Collaborator updated.');
+        }
+      });
+  }
+
+  removeCollaborator(email: string): void {
+    this.api.removeCollaborator(this.owner(), this.repoName(), email).subscribe({
+      next: () => {
+        this.loadSettings();
+        this.flashStatus('Collaborator removed.');
+      }
+    });
+  }
+
+  saveProtection(): void {
+    this.api.upsertProtection(this.owner(), this.repoName(), this.protForm).subscribe({
+      next: () => {
+        this.loadSettings();
+        this.flashStatus('Branch protection rule saved.');
+      }
+    });
+  }
+
+  deleteProtection(id: string): void {
+    this.api.deleteProtection(this.owner(), this.repoName(), id).subscribe({
+      next: () => {
+        this.loadSettings();
+        this.flashStatus('Branch protection rule deleted.');
+      }
+    });
+  }
+
+  saveHooks(): void {
+    this.api.saveHooks(this.owner(), this.repoName(), this.hooks()).subscribe({
+      next: () => this.flashStatus('Pre-receive hooks saved.')
+    });
+  }
+
+  createWebhook(): void {
+    if (!this.newWebhookUrl.trim()) {
+      return;
+    }
+    this.api
+      .createWebhook(this.owner(), this.repoName(), {
+        targetUrl: this.newWebhookUrl.trim(),
+        secret: this.newWebhookSecret.trim(),
+        events: ['*']
+      })
+      .subscribe({
+        next: () => {
+          this.newWebhookUrl = '';
+          this.newWebhookSecret = '';
+          this.loadSettings();
+          this.flashStatus('Webhook created.');
+        }
+      });
+  }
+
+  deleteWebhook(id: string): void {
+    this.api.deleteWebhook(this.owner(), this.repoName(), id).subscribe({
+      next: () => {
+        this.loadSettings();
+        this.flashStatus('Webhook deleted.');
+      }
+    });
+  }
+
+  saveCSRMirror(): void {
+    const r = this.repo();
+    if (!r) {
+      return;
+    }
+    this.api
+      .configureCSRMirror(this.owner(), this.repoName(), {
+        csrProject: r.csrProject || '',
+        csrRepoName: r.csrRepoName || '',
+        csrWriteThroughMirror: !!r.csrWriteThroughMirror
+      })
+      .subscribe({
+        next: (updated) => {
+          this.repo.set(updated);
+          this.ctx.loadRepository(this.owner(), this.repoName());
+          this.flashStatus('CSR write-through mirror settings updated.');
+        },
+        error: (err) => this.errorBanner.set(err?.error?.error || 'Failed to configure CSR mirror')
+      });
+  }
+
+  syncCSRNow(): void {
+    this.api.syncCSRMirrorNow(this.owner(), this.repoName()).subscribe({
+      next: (updated) => {
+        this.repo.set(updated);
+        this.flashStatus('CSR mirror synchronized.');
+      },
+      error: (err) => this.errorBanner.set(err?.error?.error || 'CSR sync failed')
+    });
+  }
+}

@@ -1,0 +1,1105 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/gabihodoroaga/jinko-git-server/internal/auth"
+	"github.com/gabihodoroaga/jinko-git-server/internal/csr"
+	"github.com/gabihodoroaga/jinko-git-server/internal/gitserver"
+	"github.com/gabihodoroaga/jinko-git-server/internal/governance"
+	"github.com/gabihodoroaga/jinko-git-server/internal/logging"
+	"github.com/gabihodoroaga/jinko-git-server/internal/pr"
+	"github.com/gabihodoroaga/jinko-git-server/internal/store"
+	"github.com/gin-gonic/gin"
+)
+
+// BlobLine holds a single line of a file blob for line-numbered display.
+type BlobLine struct {
+	Number int    `json:"number"`
+	Text   string `json:"text"`
+}
+
+// BranchItem describes a repository branch for the UI.
+type BranchItem struct {
+	Name      string `json:"name"`
+	RefName   string `json:"refName"`
+	SHA       string `json:"sha"`
+	IsDefault bool   `json:"isDefault"`
+}
+
+// RouterConfig holds dependencies for the Gin HTTP server & REST API.
+type RouterConfig struct {
+	GCPProjectID string
+	Meta         store.MetadataStore
+	SyncMgr      *store.SyncManager
+	PRSvc        *pr.Service
+	CSRSvc       *csr.Service
+	GovEngine    *governance.Engine
+	Authn        *auth.Authenticator
+	GitHandler   http.Handler
+	MCPServer    http.Handler
+	SPADistDir   string
+}
+
+// Server wraps the Gin Engine and exposes `/api/v1/*`, `/git/*`, `/mcp`, `/healthz`, and the Angular SPA.
+type Server struct {
+	cfg    RouterConfig
+	engine *gin.Engine
+}
+
+// NewServer creates and configures the Gin HTTP Engine.
+func NewServer(cfg RouterConfig) *Server {
+	gin.SetMode(gin.ReleaseMode)
+	engine := gin.New()
+	engine.Use(gcpRequestLoggerMiddleware(cfg.GCPProjectID), gin.Recovery(), corsMiddleware())
+
+	s := &Server{
+		cfg:    cfg,
+		engine: engine,
+	}
+	s.registerRoutes()
+	return s
+}
+
+// Engine returns the underlying `*gin.Engine`.
+func (s *Server) Engine() *gin.Engine {
+	return s.engine
+}
+
+// ServeHTTP implements `http.Handler`.
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	s.engine.ServeHTTP(w, r)
+}
+
+func gcpRequestLoggerMiddleware(projectID string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		start := time.Now()
+		ctx := logging.WithRequestTrace(c.Request.Context(), c.Request, projectID)
+		c.Request = c.Request.WithContext(ctx)
+
+		c.Next()
+
+		latency := time.Since(start)
+		status := c.Writer.Status()
+		httpReq := logging.HTTPRequestPayload{
+			RequestMethod: c.Request.Method,
+			RequestURL:    c.Request.URL.RequestURI(),
+			Protocol:      c.Request.Proto,
+			Status:        status,
+			ResponseSize:  strconv.Itoa(max(0, c.Writer.Size())),
+			UserAgent:     c.Request.UserAgent(),
+			RemoteIP:      c.ClientIP(),
+			Referer:       c.Request.Referer(),
+			Latency:       fmt.Sprintf("%.6fs", latency.Seconds()),
+		}
+
+		attrs := []any{
+			slog.Any("httpRequest", httpReq),
+		}
+		if userEmail, ok := c.Get("userEmail"); ok && userEmail != "" {
+			attrs = append(attrs, slog.Any("userEmail", userEmail))
+		}
+
+		msg := fmt.Sprintf("%s %s -> %d", c.Request.Method, c.Request.URL.Path, status)
+		switch {
+		case status >= 500:
+			slog.ErrorContext(c.Request.Context(), msg, attrs...)
+		case status >= 400:
+			slog.WarnContext(c.Request.Context(), msg, attrs...)
+		default:
+			slog.InfoContext(c.Request.Context(), msg, attrs...)
+		}
+	}
+}
+
+func corsMiddleware() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		origin := c.GetHeader("Origin")
+		if origin == "" {
+			origin = "*"
+		}
+		c.Header("Access-Control-Allow-Origin", origin)
+		c.Header("Access-Control-Allow-Credentials", "true")
+		c.Header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Goog-IAP-JWT-Assertion, X-Dev-User-Email")
+		c.Header("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
+		if c.Request.Method == http.MethodOptions {
+			c.AbortWithStatus(http.StatusNoContent)
+			return
+		}
+		c.Next()
+	}
+}
+
+func (s *Server) iapAuthMiddleware() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		userEmail := auth.UserFromContext(c.Request.Context())
+		if userEmail == "" && s.cfg.Authn != nil {
+			var err error
+			userEmail, err = s.cfg.Authn.AuthenticateRequest(c.Request)
+			if err != nil {
+				c.Header("WWW-Authenticate", `Bearer realm="Google Cloud IAP"`)
+				c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": err.Error()})
+				return
+			}
+			c.Request = c.Request.WithContext(auth.WithUser(c.Request.Context(), userEmail))
+		}
+		c.Set("userEmail", userEmail)
+		c.Next()
+	}
+}
+
+func (s *Server) registerRoutes() {
+	s.engine.GET("/healthz", func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"status": "ok"})
+	})
+
+	if s.cfg.GitHandler != nil {
+		s.engine.Any("/git/*path", gin.WrapH(s.cfg.GitHandler))
+	}
+	if s.cfg.MCPServer != nil {
+		s.engine.Any("/mcp", gin.WrapH(s.cfg.MCPServer))
+		s.engine.Any("/mcp/*path", gin.WrapH(s.cfg.MCPServer))
+	}
+
+	v1 := s.engine.Group("/api/v1")
+	v1.Use(s.iapAuthMiddleware())
+	{
+		v1.GET("/me", s.handleGetMe)
+
+		// Repositories
+		v1.GET("/repos", s.handleListRepos)
+		v1.POST("/repos", s.handleCreateRepo)
+		v1.GET("/repos/:owner/:repo", s.handleGetRepo)
+		v1.PATCH("/repos/:owner/:repo", s.handleUpdateRepo)
+
+		// Code Browser & Git Refs (Query-Param Based so `/` in branch names works cleanly)
+		v1.GET("/repos/:owner/:repo/branches", s.handleListBranches)
+		v1.GET("/repos/:owner/:repo/tree", s.handleGetTree)
+		v1.GET("/repos/:owner/:repo/blob", s.handleGetBlob)
+		v1.GET("/repos/:owner/:repo/commits", s.handleGetCommits)
+		v1.GET("/repos/:owner/:repo/compare", s.handleCompare)
+
+		// Pull Requests, Reviews & Comments
+		v1.GET("/repos/:owner/:repo/pulls", s.handleListPulls)
+		v1.POST("/repos/:owner/:repo/pulls", s.handleCreatePull)
+		v1.GET("/repos/:owner/:repo/pulls/:number", s.handleGetPull)
+		v1.POST("/repos/:owner/:repo/pulls/:number/comments", s.handleAddPullComment)
+		v1.POST("/repos/:owner/:repo/pulls/:number/reviews", s.handleSubmitPullReview)
+		v1.POST("/repos/:owner/:repo/pulls/:number/merge", s.handleMergePull)
+		v1.POST("/repos/:owner/:repo/pulls/:number/close", s.handleClosePull)
+
+		// Repository Governance & Settings
+		v1.GET("/repos/:owner/:repo/settings", s.handleGetSettingsBundle)
+		v1.GET("/repos/:owner/:repo/collaborators", s.handleListCollaborators)
+		v1.PUT("/repos/:owner/:repo/collaborators", s.handleUpsertCollaborator)
+		v1.DELETE("/repos/:owner/:repo/collaborators/:email", s.handleRemoveCollaborator)
+
+		v1.GET("/repos/:owner/:repo/protections", s.handleListProtections)
+		v1.PUT("/repos/:owner/:repo/protections", s.handleUpsertProtection)
+		v1.DELETE("/repos/:owner/:repo/protections/:id", s.handleDeleteProtection)
+
+		v1.GET("/repos/:owner/:repo/hooks", s.handleGetHooks)
+		v1.PUT("/repos/:owner/:repo/hooks", s.handleSaveHooks)
+
+		v1.GET("/repos/:owner/:repo/webhooks", s.handleListWebhooks)
+		v1.POST("/repos/:owner/:repo/webhooks", s.handleCreateWebhook)
+		v1.DELETE("/repos/:owner/:repo/webhooks/:id", s.handleDeleteWebhook)
+
+		// Cloud Source Repositories (CSR) Discovery, Import & Write-Through Mirror
+		v1.GET("/csr/repos", s.handleListCSRRepos)
+		v1.POST("/csr/import", s.handleImportCSRRepo)
+		v1.PUT("/repos/:owner/:repo/csr", s.handleConfigureCSRMirror)
+		v1.POST("/repos/:owner/:repo/csr/sync", s.handleSyncCSRMirrorNow)
+	}
+
+	// Serve Angular SPA static bundle & client-side route fallback to index.html
+	s.engine.NoRoute(func(c *gin.Context) {
+		urlPath := c.Request.URL.Path
+		if strings.HasPrefix(urlPath, "/api/") || strings.HasPrefix(urlPath, "/git/") || strings.HasPrefix(urlPath, "/mcp") {
+			c.JSON(http.StatusNotFound, gin.H{"error": "endpoint not found"})
+			return
+		}
+		if s.cfg.SPADistDir != "" {
+			cleanRel := strings.TrimPrefix(filepath.Clean(urlPath), "/")
+			candidate := filepath.Join(s.cfg.SPADistDir, cleanRel)
+			if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
+				c.File(candidate)
+				return
+			}
+			indexFile := filepath.Join(s.cfg.SPADistDir, "index.html")
+			if _, err := os.Stat(indexFile); err == nil {
+				c.File(indexFile)
+				return
+			}
+		}
+		c.JSON(http.StatusOK, gin.H{
+			"service": "jinko-git-server",
+			"status":  "running",
+			"hint":    "Build the Angular frontend in ./web (`npm run build`) or run `npm start` inside ./web on port 4204.",
+		})
+	})
+}
+
+func (s *Server) checkAccess(c *gin.Context, requiredRole string) (*store.Repository, string, string, bool) {
+	ctx := c.Request.Context()
+	userEmail := auth.UserFromContext(ctx)
+	owner := strings.TrimSpace(c.Param("owner"))
+	repoName := strings.TrimSpace(c.Param("repo"))
+	repoID := store.RepoID(owner, repoName)
+
+	repo, actualRole, err := auth.CheckRepoAccess(ctx, s.cfg.Meta, repoID, userEmail, requiredRole)
+	if err != nil {
+		status := http.StatusForbidden
+		if errors.Is(err, store.ErrNotFound) || strings.Contains(err.Error(), "not found") {
+			status = http.StatusNotFound
+		}
+		c.JSON(status, gin.H{"error": err.Error()})
+		return nil, "", "", false
+	}
+	return repo, repoID, actualRole, true
+}
+
+func (s *Server) handleGetMe(c *gin.Context) {
+	userEmail := auth.UserFromContext(c.Request.Context())
+	defaultOwner := userEmail
+	if at := strings.IndexByte(userEmail, '@'); at > 0 {
+		defaultOwner = userEmail[:at]
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"email":        userEmail,
+		"defaultOwner": defaultOwner,
+	})
+}
+
+func (s *Server) handleListRepos(c *gin.Context) {
+	ctx := c.Request.Context()
+	userEmail := auth.UserFromContext(ctx)
+	visFilter := strings.ToLower(strings.TrimSpace(c.Query("visibility")))
+
+	repos, err := s.cfg.Meta.ListRepositories(ctx, userEmail)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	out := make([]*store.Repository, 0, len(repos))
+	for _, r := range repos {
+		if visFilter != "" && !strings.EqualFold(r.Visibility, visFilter) {
+			continue
+		}
+		out = append(out, r)
+	}
+	c.JSON(http.StatusOK, gin.H{"repositories": out})
+}
+
+func (s *Server) handleCreateRepo(c *gin.Context) {
+	ctx := c.Request.Context()
+	userEmail := auth.UserFromContext(ctx)
+
+	var body struct {
+		Owner       string `json:"owner"`
+		Name        string `json:"name"`
+		Description string `json:"description"`
+		Visibility  string `json:"visibility"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	owner := strings.TrimSpace(body.Owner)
+	name := strings.TrimSpace(body.Name)
+	if owner == "" || name == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "owner and name are required"})
+		return
+	}
+	vis := strings.TrimSpace(body.Visibility)
+	if vis == "" {
+		vis = store.VisibilityPrivate
+	}
+
+	repo := &store.Repository{
+		ID:                     store.RepoID(owner, name),
+		Owner:                  owner,
+		Name:                   name,
+		OwnerEmail:             userEmail,
+		Description:            strings.TrimSpace(body.Description),
+		Visibility:             vis,
+		DefaultBranch:          "refs/heads/main",
+		AllowMergeCommit:       true,
+		AllowSquashMerge:       true,
+		DefaultMergeStrategy:   store.MergeStrategyMerge,
+		AutoDeleteSourceBranch: true,
+	}
+	if err := s.cfg.Meta.CreateRepository(ctx, repo); err != nil {
+		status := http.StatusInternalServerError
+		if errors.Is(err, store.ErrAlreadyExists) {
+			status = http.StatusConflict
+		}
+		c.JSON(status, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusCreated, repo)
+}
+
+func (s *Server) handleGetRepo(c *gin.Context) {
+	repo, repoID, role, ok := s.checkAccess(c, store.RoleRead)
+	if !ok {
+		return
+	}
+	branches := s.listBranchItems(c.Request.Context(), repoID, repo.DefaultBranch)
+	c.JSON(http.StatusOK, gin.H{
+		"repository": repo,
+		"role":       role,
+		"branches":   branches,
+	})
+}
+
+func (s *Server) handleUpdateRepo(c *gin.Context) {
+	repo, _, _, ok := s.checkAccess(c, store.RoleAdmin)
+	if !ok {
+		return
+	}
+	var body struct {
+		Description            *string `json:"description"`
+		Visibility             *string `json:"visibility"`
+		DefaultBranch          *string `json:"defaultBranch"`
+		AllowMergeCommit       *bool   `json:"allowMergeCommit"`
+		AllowSquashMerge       *bool   `json:"allowSquashMerge"`
+		DefaultMergeStrategy   *string `json:"defaultMergeStrategy"`
+		AutoDeleteSourceBranch *bool   `json:"autoDeleteSourceBranch"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if body.Description != nil {
+		repo.Description = strings.TrimSpace(*body.Description)
+	}
+	if body.Visibility != nil && strings.TrimSpace(*body.Visibility) != "" {
+		repo.Visibility = strings.TrimSpace(*body.Visibility)
+	}
+	if body.DefaultBranch != nil && strings.TrimSpace(*body.DefaultBranch) != "" {
+		repo.DefaultBranch = store.NormalizeBranchRef(*body.DefaultBranch)
+	}
+	if body.AllowMergeCommit != nil {
+		repo.AllowMergeCommit = *body.AllowMergeCommit
+	}
+	if body.AllowSquashMerge != nil {
+		repo.AllowSquashMerge = *body.AllowSquashMerge
+	}
+	if body.DefaultMergeStrategy != nil && strings.TrimSpace(*body.DefaultMergeStrategy) != "" {
+		repo.DefaultMergeStrategy = strings.TrimSpace(*body.DefaultMergeStrategy)
+	}
+	if body.AutoDeleteSourceBranch != nil {
+		repo.AutoDeleteSourceBranch = *body.AutoDeleteSourceBranch
+	}
+
+	if err := s.cfg.Meta.UpdateRepository(c.Request.Context(), repo); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, repo)
+}
+
+func (s *Server) handleListBranches(c *gin.Context) {
+	repo, repoID, _, ok := s.checkAccess(c, store.RoleRead)
+	if !ok {
+		return
+	}
+	branches := s.listBranchItems(c.Request.Context(), repoID, repo.DefaultBranch)
+	c.JSON(http.StatusOK, gin.H{"branches": branches})
+}
+
+func (s *Server) handleGetTree(c *gin.Context) {
+	ctx := c.Request.Context()
+	repo, repoID, _, ok := s.checkAccess(c, store.RoleRead)
+	if !ok {
+		return
+	}
+
+	repoDir, _, release, err := s.cfg.SyncMgr.HydrateRepo(ctx, repoID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	defer release()
+
+	branches := s.listBranchItems(ctx, repoID, repo.DefaultBranch)
+	ref := strings.TrimSpace(c.Query("ref"))
+	if ref == "" {
+		ref = store.ShortBranchName(repo.DefaultBranch)
+	}
+	fullRef := store.NormalizeBranchRef(ref)
+	treePath := strings.Trim(strings.TrimSpace(c.Query("path")), "/")
+
+	entries, _ := gitserver.ListTree(ctx, repoDir, fullRef, treePath)
+	if entries == nil {
+		entries = []gitserver.TreeEntry{}
+	}
+
+	var latestCommit *gitserver.CommitInfo
+	if commits, err := gitserver.CommitLog(ctx, repoDir, fullRef, 1); err == nil && len(commits) > 0 {
+		latestCommit = &commits[0]
+	}
+
+	var readmeContent string
+	if treePath == "" {
+		for _, candidate := range []string{"README.md", "readme.md", "README.txt", "README"} {
+			if raw, err := gitserver.ReadBlob(ctx, repoDir, fullRef, candidate); err == nil && len(raw) > 0 {
+				readmeContent = string(raw)
+				break
+			}
+		}
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"ref":           ref,
+		"path":          treePath,
+		"branches":      branches,
+		"entries":       entries,
+		"latestCommit":  latestCommit,
+		"readmeContent": readmeContent,
+	})
+}
+
+func (s *Server) handleGetBlob(c *gin.Context) {
+	ctx := c.Request.Context()
+	repo, repoID, _, ok := s.checkAccess(c, store.RoleRead)
+	if !ok {
+		return
+	}
+
+	ref := strings.TrimSpace(c.Query("ref"))
+	if ref == "" {
+		ref = store.ShortBranchName(repo.DefaultBranch)
+	}
+	blobPath := strings.Trim(strings.TrimSpace(c.Query("path")), "/")
+	if blobPath == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "path query parameter is required"})
+		return
+	}
+
+	repoDir, _, release, err := s.cfg.SyncMgr.HydrateRepo(ctx, repoID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	defer release()
+
+	fullRef := store.NormalizeBranchRef(ref)
+	raw, err := gitserver.ReadBlob(ctx, repoDir, fullRef, blobPath)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		return
+	}
+
+	content := string(raw)
+	rawLines := strings.Split(strings.TrimSuffix(content, "\n"), "\n")
+	lines := make([]BlobLine, 0, len(rawLines))
+	for i, l := range rawLines {
+		lines = append(lines, BlobLine{Number: i + 1, Text: l})
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"ref":     ref,
+		"path":    blobPath,
+		"size":    len(raw),
+		"content": content,
+		"lines":   lines,
+	})
+}
+
+func (s *Server) handleGetCommits(c *gin.Context) {
+	ctx := c.Request.Context()
+	repo, repoID, _, ok := s.checkAccess(c, store.RoleRead)
+	if !ok {
+		return
+	}
+	ref := strings.TrimSpace(c.Query("ref"))
+	if ref == "" {
+		ref = store.ShortBranchName(repo.DefaultBranch)
+	}
+	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "50"))
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+
+	repoDir, _, release, err := s.cfg.SyncMgr.HydrateRepo(ctx, repoID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	defer release()
+
+	commits, _ := gitserver.CommitLog(ctx, repoDir, store.NormalizeBranchRef(ref), limit)
+	if commits == nil {
+		commits = []gitserver.CommitInfo{}
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"ref":     ref,
+		"commits": commits,
+	})
+}
+
+func (s *Server) handleCompare(c *gin.Context) {
+	ctx := c.Request.Context()
+	repo, repoID, _, ok := s.checkAccess(c, store.RoleRead)
+	if !ok {
+		return
+	}
+
+	branches := s.listBranchItems(ctx, repoID, repo.DefaultBranch)
+	baseBranch := strings.TrimSpace(c.Query("base"))
+	if baseBranch == "" {
+		baseBranch = store.ShortBranchName(repo.DefaultBranch)
+	}
+	headBranch := strings.TrimSpace(c.Query("head"))
+	if headBranch == "" {
+		headBranch = baseBranch
+		for _, b := range branches {
+			if b.Name != baseBranch {
+				headBranch = b.Name
+				break
+			}
+		}
+	}
+
+	commits := []gitserver.CommitInfo{}
+	parsedDiff := &pr.DiffResult{Files: []pr.FileDiff{}}
+	if baseBranch != headBranch {
+		repoDir, _, release, err := s.cfg.SyncMgr.HydrateRepo(ctx, repoID)
+		if err == nil {
+			baseRef := store.NormalizeBranchRef(baseBranch)
+			headRef := store.NormalizeBranchRef(headBranch)
+			if cList, err := gitserver.CommitLog(ctx, repoDir, baseRef+".."+headRef, 100); err == nil && cList != nil {
+				commits = cList
+			}
+			rawDiff, _ := gitserver.DiffUnified(ctx, repoDir, baseRef, headRef, true)
+			parsedDiff = pr.ParseUnifiedDiff(rawDiff)
+			if parsedDiff.Files == nil {
+				parsedDiff.Files = []pr.FileDiff{}
+			}
+			release()
+		}
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"base":     baseBranch,
+		"head":     headBranch,
+		"branches": branches,
+		"commits":  commits,
+		"diff":     parsedDiff,
+	})
+}
+
+func (s *Server) handleListPulls(c *gin.Context) {
+	ctx := c.Request.Context()
+	_, repoID, _, ok := s.checkAccess(c, store.RoleRead)
+	if !ok {
+		return
+	}
+	status := strings.TrimSpace(c.DefaultQuery("status", store.PRStatusOpen))
+	prs, err := s.cfg.Meta.ListPullRequests(ctx, repoID, status)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	if prs == nil {
+		prs = []*store.PullRequest{}
+	}
+	c.JSON(http.StatusOK, gin.H{"pullRequests": prs})
+}
+
+func (s *Server) handleCreatePull(c *gin.Context) {
+	ctx := c.Request.Context()
+	userEmail := auth.UserFromContext(ctx)
+	_, repoID, _, ok := s.checkAccess(c, store.RoleWrite)
+	if !ok {
+		return
+	}
+
+	var body struct {
+		Title        string `json:"title"`
+		Description  string `json:"description"`
+		SourceBranch string `json:"sourceBranch"`
+		TargetBranch string `json:"targetBranch"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	created, err := s.cfg.PRSvc.CreatePullRequest(ctx, pr.CreatePRInput{
+		RepoID:       repoID,
+		AuthorEmail:  userEmail,
+		Title:        body.Title,
+		Description:  body.Description,
+		SourceBranch: body.SourceBranch,
+		TargetBranch: body.TargetBranch,
+	})
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusCreated, created)
+}
+
+func (s *Server) handleGetPull(c *gin.Context) {
+	ctx := c.Request.Context()
+	_, repoID, _, ok := s.checkAccess(c, store.RoleRead)
+	if !ok {
+		return
+	}
+	number, err := strconv.Atoi(c.Param("number"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid pull request number"})
+		return
+	}
+	details, err := s.cfg.PRSvc.GetPullRequestDetails(ctx, repoID, number)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, details)
+}
+
+func (s *Server) handleAddPullComment(c *gin.Context) {
+	ctx := c.Request.Context()
+	userEmail := auth.UserFromContext(ctx)
+	_, repoID, _, ok := s.checkAccess(c, store.RoleRead)
+	if !ok {
+		return
+	}
+	number, err := strconv.Atoi(c.Param("number"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid pull request number"})
+		return
+	}
+	var body struct {
+		Body     string `json:"body"`
+		FilePath string `json:"filePath"`
+		Line     int    `json:"line"`
+		Side     string `json:"side"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	comment, err := s.cfg.PRSvc.AddComment(ctx, repoID, number, userEmail, body.Body, body.FilePath, body.Line, body.Side)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusCreated, comment)
+}
+
+func (s *Server) handleSubmitPullReview(c *gin.Context) {
+	ctx := c.Request.Context()
+	userEmail := auth.UserFromContext(ctx)
+	_, repoID, _, ok := s.checkAccess(c, store.RoleRead)
+	if !ok {
+		return
+	}
+	number, err := strconv.Atoi(c.Param("number"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid pull request number"})
+		return
+	}
+	var body struct {
+		State string `json:"state"`
+		Body  string `json:"body"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	updatedPR, err := s.cfg.PRSvc.SubmitReview(ctx, repoID, number, userEmail, body.State, body.Body)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, updatedPR)
+}
+
+func (s *Server) handleMergePull(c *gin.Context) {
+	ctx := c.Request.Context()
+	userEmail := auth.UserFromContext(ctx)
+	_, repoID, _, ok := s.checkAccess(c, store.RoleWrite)
+	if !ok {
+		return
+	}
+	number, err := strconv.Atoi(c.Param("number"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid pull request number"})
+		return
+	}
+	var body struct {
+		Strategy           string `json:"strategy"`
+		DeleteSourceBranch *bool  `json:"deleteSourceBranch"`
+	}
+	_ = c.ShouldBindJSON(&body)
+	mergedPR, err := s.cfg.PRSvc.MergePullRequest(ctx, pr.MergePRInput{
+		RepoID:             repoID,
+		Number:             number,
+		MergerEmail:        userEmail,
+		Strategy:           body.Strategy,
+		DeleteSourceBranch: body.DeleteSourceBranch,
+	})
+	if err != nil {
+		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, mergedPR)
+}
+
+func (s *Server) handleClosePull(c *gin.Context) {
+	ctx := c.Request.Context()
+	userEmail := auth.UserFromContext(ctx)
+	_, repoID, _, ok := s.checkAccess(c, store.RoleWrite)
+	if !ok {
+		return
+	}
+	number, err := strconv.Atoi(c.Param("number"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid pull request number"})
+		return
+	}
+	closedPR, err := s.cfg.PRSvc.ClosePullRequest(ctx, repoID, number, userEmail)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, closedPR)
+}
+
+func (s *Server) handleGetSettingsBundle(c *gin.Context) {
+	ctx := c.Request.Context()
+	repo, repoID, _, ok := s.checkAccess(c, store.RoleAdmin)
+	if !ok {
+		return
+	}
+	collabs, _ := s.cfg.Meta.ListCollaborators(ctx, repoID)
+	if collabs == nil {
+		collabs = []*store.Collaborator{}
+	}
+	protections, _ := s.cfg.Meta.ListBranchProtections(ctx, repoID)
+	if protections == nil {
+		protections = []*store.BranchProtection{}
+	}
+	hooksCfg, _ := s.cfg.Meta.GetHooksConfig(ctx, repoID)
+	if hooksCfg == nil {
+		hooksCfg = &store.HooksConfig{}
+	}
+	webhooks, _ := s.cfg.Meta.ListWebhooks(ctx, repoID)
+	if webhooks == nil {
+		webhooks = []*store.Webhook{}
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"repository":        repo,
+		"collaborators":     collabs,
+		"branchProtections": protections,
+		"hooksConfig":       hooksCfg,
+		"webhooks":          webhooks,
+	})
+}
+
+func (s *Server) handleListCollaborators(c *gin.Context) {
+	_, repoID, _, ok := s.checkAccess(c, store.RoleAdmin)
+	if !ok {
+		return
+	}
+	collabs, _ := s.cfg.Meta.ListCollaborators(c.Request.Context(), repoID)
+	if collabs == nil {
+		collabs = []*store.Collaborator{}
+	}
+	c.JSON(http.StatusOK, gin.H{"collaborators": collabs})
+}
+
+func (s *Server) handleUpsertCollaborator(c *gin.Context) {
+	_, repoID, _, ok := s.checkAccess(c, store.RoleAdmin)
+	if !ok {
+		return
+	}
+	var body struct {
+		Email string `json:"email"`
+		Role  string `json:"role"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	collab := &store.Collaborator{
+		Email: strings.ToLower(strings.TrimSpace(body.Email)),
+		Role:  strings.ToLower(strings.TrimSpace(body.Role)),
+	}
+	if err := s.cfg.Meta.SetCollaborator(c.Request.Context(), repoID, collab); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, collab)
+}
+
+func (s *Server) handleRemoveCollaborator(c *gin.Context) {
+	_, repoID, _, ok := s.checkAccess(c, store.RoleAdmin)
+	if !ok {
+		return
+	}
+	email := strings.ToLower(strings.TrimSpace(c.Param("email")))
+	if err := s.cfg.Meta.RemoveCollaborator(c.Request.Context(), repoID, email); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+func (s *Server) handleListProtections(c *gin.Context) {
+	_, repoID, _, ok := s.checkAccess(c, store.RoleAdmin)
+	if !ok {
+		return
+	}
+	protections, _ := s.cfg.Meta.ListBranchProtections(c.Request.Context(), repoID)
+	if protections == nil {
+		protections = []*store.BranchProtection{}
+	}
+	c.JSON(http.StatusOK, gin.H{"branchProtections": protections})
+}
+
+func (s *Server) handleUpsertProtection(c *gin.Context) {
+	_, repoID, _, ok := s.checkAccess(c, store.RoleAdmin)
+	if !ok {
+		return
+	}
+	var bp store.BranchProtection
+	if err := c.ShouldBindJSON(&bp); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	bp.Pattern = strings.TrimSpace(bp.Pattern)
+	if bp.Pattern == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "pattern is required"})
+		return
+	}
+	if bp.ID == "" {
+		bp.ID = store.EncodeRefKey(bp.Pattern)
+	}
+	if err := s.cfg.Meta.UpsertBranchProtection(c.Request.Context(), repoID, &bp); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, bp)
+}
+
+func (s *Server) handleDeleteProtection(c *gin.Context) {
+	_, repoID, _, ok := s.checkAccess(c, store.RoleAdmin)
+	if !ok {
+		return
+	}
+	id := strings.TrimSpace(c.Param("id"))
+	if err := s.cfg.Meta.DeleteBranchProtection(c.Request.Context(), repoID, id); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+func (s *Server) handleGetHooks(c *gin.Context) {
+	_, repoID, _, ok := s.checkAccess(c, store.RoleAdmin)
+	if !ok {
+		return
+	}
+	cfg, err := s.cfg.Meta.GetHooksConfig(c.Request.Context(), repoID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, cfg)
+}
+
+func (s *Server) handleSaveHooks(c *gin.Context) {
+	_, repoID, _, ok := s.checkAccess(c, store.RoleAdmin)
+	if !ok {
+		return
+	}
+	var cfg store.HooksConfig
+	if err := c.ShouldBindJSON(&cfg); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if err := s.cfg.Meta.SaveHooksConfig(c.Request.Context(), repoID, &cfg); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, cfg)
+}
+
+func (s *Server) handleListWebhooks(c *gin.Context) {
+	_, repoID, _, ok := s.checkAccess(c, store.RoleAdmin)
+	if !ok {
+		return
+	}
+	whs, _ := s.cfg.Meta.ListWebhooks(c.Request.Context(), repoID)
+	if whs == nil {
+		whs = []*store.Webhook{}
+	}
+	c.JSON(http.StatusOK, gin.H{"webhooks": whs})
+}
+
+func (s *Server) handleCreateWebhook(c *gin.Context) {
+	_, repoID, _, ok := s.checkAccess(c, store.RoleAdmin)
+	if !ok {
+		return
+	}
+	var wh store.Webhook
+	if err := c.ShouldBindJSON(&wh); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	wh.TargetURL = strings.TrimSpace(wh.TargetURL)
+	if wh.TargetURL == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "targetUrl is required"})
+		return
+	}
+	if len(wh.Events) == 0 {
+		wh.Events = []string{"*"}
+	}
+	wh.Active = true
+	if err := s.cfg.Meta.CreateWebhook(c.Request.Context(), repoID, &wh); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusCreated, wh)
+}
+
+func (s *Server) handleDeleteWebhook(c *gin.Context) {
+	_, repoID, _, ok := s.checkAccess(c, store.RoleAdmin)
+	if !ok {
+		return
+	}
+	id := strings.TrimSpace(c.Param("id"))
+	if err := s.cfg.Meta.DeleteWebhook(c.Request.Context(), repoID, id); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+func (s *Server) handleListCSRRepos(c *gin.Context) {
+	if s.cfg.CSRSvc == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "CSR integration service is not configured"})
+		return
+	}
+	project := strings.TrimSpace(c.Query("project"))
+	if project == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "project query parameter is required"})
+		return
+	}
+	repos, err := s.cfg.CSRSvc.ListProjectRepos(c.Request.Context(), project)
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
+		return
+	}
+	if repos == nil {
+		repos = []csr.CSRRepoInfo{}
+	}
+	c.JSON(http.StatusOK, gin.H{"project": project, "repositories": repos})
+}
+
+func (s *Server) handleImportCSRRepo(c *gin.Context) {
+	if s.cfg.CSRSvc == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "CSR integration service is not configured"})
+		return
+	}
+	userEmail := auth.UserFromContext(c.Request.Context())
+	var req csr.ImportRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	req.OwnerEmail = userEmail
+	imported, err := s.cfg.CSRSvc.ImportRepository(c.Request.Context(), req)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusCreated, imported)
+}
+
+func (s *Server) handleConfigureCSRMirror(c *gin.Context) {
+	_, repoID, _, ok := s.checkAccess(c, store.RoleAdmin)
+	if !ok {
+		return
+	}
+	var body struct {
+		CSRProject            string `json:"csrProject"`
+		CSRRepoName           string `json:"csrRepoName"`
+		CSRWriteThroughMirror bool   `json:"csrWriteThroughMirror"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	updated, err := s.cfg.CSRSvc.ConfigureMirror(c.Request.Context(), repoID, body.CSRProject, body.CSRRepoName, body.CSRWriteThroughMirror)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, updated)
+}
+
+func (s *Server) handleSyncCSRMirrorNow(c *gin.Context) {
+	_, repoID, _, ok := s.checkAccess(c, store.RoleAdmin)
+	if !ok {
+		return
+	}
+	updated, err := s.cfg.CSRSvc.SyncRepoNow(c.Request.Context(), repoID)
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, updated)
+}
+
+func (s *Server) listBranchItems(ctx context.Context, repoID, defaultBranch string) []BranchItem {
+	refs, _ := s.cfg.Meta.GetRefs(ctx, repoID)
+	defNorm := store.NormalizeBranchRef(defaultBranch)
+	var refNames []string
+	for refName := range refs {
+		if strings.HasPrefix(refName, "refs/heads/") {
+			refNames = append(refNames, refName)
+		}
+	}
+	sort.Strings(refNames)
+	out := make([]BranchItem, 0, len(refNames)+1)
+	seenDefault := false
+	for _, refName := range refNames {
+		isDef := refName == defNorm
+		if isDef {
+			seenDefault = true
+		}
+		out = append(out, BranchItem{
+			Name:      store.ShortBranchName(refName),
+			RefName:   refName,
+			SHA:       refs[refName],
+			IsDefault: isDef,
+		})
+	}
+	if len(out) == 0 && defNorm != "" && !seenDefault {
+		out = append(out, BranchItem{
+			Name:      store.ShortBranchName(defNorm),
+			RefName:   defNorm,
+			SHA:       "",
+			IsDefault: true,
+		})
+	}
+	return out
+}

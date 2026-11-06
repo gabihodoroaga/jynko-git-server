@@ -1,8 +1,10 @@
 package config
 
 import (
+	"fmt"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -11,6 +13,8 @@ type Config struct {
 	Port                string
 	GCPProjectID        string
 	FirestoreDatabase   string
+	ProjectPrefix       string
+	EnvPrefix           string
 	GCSBucket           string
 	TmpReposDir         string
 	MaxTmpCacheMB       int64
@@ -21,14 +25,49 @@ type Config struct {
 	DevUserEmail        string
 	UseInMemoryStore    bool
 	LocalGCSDir         string
+	LocalMetadataFile   string
+	SPADistDir          string
+	LogLevel            string
+}
+
+// NormalizeEnvPrefix maps common environment names ("development", "staging", "production", "prod")
+// to their canonical 3-letter prefix ("dev", "stg", "prd").
+func NormalizeEnvPrefix(raw string) string {
+	clean := strings.ToLower(strings.Trim(strings.TrimSpace(raw), "-_"))
+	switch clean {
+	case "", "dev", "development", "local":
+		return "dev"
+	case "stg", "stage", "staging":
+		return "stg"
+	case "prd", "prod", "production":
+		return "prd"
+	default:
+		return clean
+	}
+}
+
+// RootCollection returns the prefixed Firestore root collection name
+// (`<projectPrefix>-<envPrefix>-<baseName>`, e.g. `jg-dev-repositories`, `jg-stg-repositories`, `jg-prd-repositories`).
+func (c *Config) RootCollection(baseName string) string {
+	proj := strings.ToLower(strings.Trim(strings.TrimSpace(c.ProjectPrefix), "-_"))
+	if proj == "" {
+		proj = "jg"
+	}
+	env := NormalizeEnvPrefix(c.EnvPrefix)
+	base := strings.Trim(strings.TrimSpace(baseName), "-_")
+	return fmt.Sprintf("%s-%s-%s", proj, env, base)
 }
 
 // LoadFromEnv loads configuration from environment variables with sensible defaults.
 func LoadFromEnv() *Config {
+	localGCSDir := getEnv("LOCAL_GCS_DIR", "/tmp/git-cloud-gcs")
+	envPrefix := getEnv("ENV_PREFIX", getEnv("APP_ENV", "dev"))
 	cfg := &Config{
 		Port:                getEnv("PORT", "8084"),
 		GCPProjectID:        getEnv("GCP_PROJECT_ID", ""),
 		FirestoreDatabase:   getEnv("FIRESTORE_DATABASE", "(default)"),
+		ProjectPrefix:       getEnv("PROJECT_PREFIX", "jg"),
+		EnvPrefix:           NormalizeEnvPrefix(envPrefix),
 		GCSBucket:           getEnv("GCS_BUCKET", ""),
 		TmpReposDir:         getEnv("TMP_REPOS_DIR", "/tmp/git-cloud-repos"),
 		MaxTmpCacheMB:       getEnvInt64("MAX_TMP_CACHE_MB", 750),
@@ -38,7 +77,10 @@ func LoadFromEnv() *Config {
 		AllowDevAuth:        getEnvBool("ALLOW_DEV_AUTH", false),
 		DevUserEmail:        getEnv("DEV_USER_EMAIL", "dev@localhost"),
 		UseInMemoryStore:    getEnvBool("USE_IN_MEMORY_STORE", false),
-		LocalGCSDir:         getEnv("LOCAL_GCS_DIR", "/tmp/git-cloud-gcs"),
+		LocalGCSDir:         localGCSDir,
+		LocalMetadataFile:   getEnv("LOCAL_METADATA_FILE", localGCSDir+"/metadata.json"),
+		SPADistDir:          getEnv("SPA_DIST_DIR", "./web/dist/web/browser"),
+		LogLevel:            getEnv("LOG_LEVEL", "INFO"),
 	}
 	if cfg.GCPProjectID == "" {
 		cfg.UseInMemoryStore = true

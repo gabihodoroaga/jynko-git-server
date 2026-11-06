@@ -173,13 +173,22 @@ func (s *Service) GetPullRequestDetails(ctx context.Context, repoID string, numb
 	if err != nil {
 		return nil, err
 	}
+	if reviews == nil {
+		reviews = []*store.PRReview{}
+	}
 	comments, err := s.meta.ListPRComments(ctx, repoID, number)
 	if err != nil {
 		return nil, err
 	}
+	if comments == nil {
+		comments = []*store.PRComment{}
+	}
 
 	revRange := pr.BaseSHA + ".." + pr.HeadSHA
 	commits, _ := gitserver.CommitLog(ctx, repoDir, revRange, 100)
+	if commits == nil {
+		commits = []gitserver.CommitInfo{}
+	}
 
 	rawDiff, _ := gitserver.DiffUnified(ctx, repoDir, pr.BaseSHA, pr.HeadSHA, false)
 	parsedDiff := ParseUnifiedDiff(rawDiff)
@@ -188,6 +197,9 @@ func (s *Service) GetPullRequestDetails(ctx context.Context, repoID string, numb
 	readiness, err := s.evaluateMergeReadiness(ctx, repoID, repoDir, pr, reviews)
 	if err != nil {
 		return nil, err
+	}
+	if readiness.CodeOwnersEval.Groups == nil {
+		readiness.CodeOwnersEval.Groups = []governance.CodeOwnerGroupStatus{}
 	}
 
 	return &PRDetails{
@@ -544,13 +556,23 @@ func (s *Service) evaluateMergeReadiness(ctx context.Context, repoID, repoDir st
 		dismissStale = bp.DismissStaleReviews
 	}
 
-	// Check conflicts via `git merge-tree --write-tree`
-	mergeRes, err := gitserver.MergeTree(ctx, repoDir, pr.TargetBranch, pr.SourceBranch)
-	if err == nil {
-		readiness.HasConflicts = mergeRes.HasConflicts
-		readiness.ConflictFiles = mergeRes.ConflictFiles
+	// Only check live merge conflicts via `git merge-tree --write-tree` when the PR is still open.
+	// Once merged (e.g. via squash merge or with source branch deleted), running merge-tree between
+	// targetBranch and sourceBranch is invalid and would falsely report conflicts.
+	if pr.Status == store.PRStatusOpen {
+		sourceTarget := pr.SourceBranch
+		if pr.HeadSHA != "" {
+			sourceTarget = pr.HeadSHA
+		}
+		mergeRes, err := gitserver.MergeTree(ctx, repoDir, pr.TargetBranch, sourceTarget)
+		if err == nil {
+			readiness.HasConflicts = mergeRes.HasConflicts
+			readiness.ConflictFiles = mergeRes.ConflictFiles
+		} else {
+			readiness.HasConflicts = pr.HasConflicts
+		}
 	} else {
-		readiness.HasConflicts = pr.HasConflicts
+		readiness.HasConflicts = false
 	}
 
 	approvedEmails := make(map[string]bool)
@@ -589,19 +611,21 @@ func (s *Service) evaluateMergeReadiness(ctx context.Context, repoID, repoDir st
 		readiness.CodeOwnersSatisfied = true
 	}
 
-	if readiness.HasConflicts {
-		readiness.BlockedReasons = append(readiness.BlockedReasons, "Merge conflicts must be resolved")
-	}
-	if len(readiness.ChangesRequestedBy) > 0 {
-		readiness.BlockedReasons = append(readiness.BlockedReasons, fmt.Sprintf("Changes requested by %s", strings.Join(readiness.ChangesRequestedBy, ", ")))
-	}
-	if !readiness.ApprovalsSatisfied {
-		readiness.BlockedReasons = append(readiness.BlockedReasons, fmt.Sprintf("Requires %d approval(s) (currently %d)", readiness.RequiredApprovals, readiness.CurrentApprovals))
-	}
-	if !readiness.CodeOwnersSatisfied {
-		for _, g := range readiness.CodeOwnersEval.Groups {
-			if !g.Satisfied {
-				readiness.BlockedReasons = append(readiness.BlockedReasons, fmt.Sprintf("Waiting for CODEOWNERS approval on %s (%s)", g.Pattern, strings.Join(g.Owners, ", ")))
+	if pr.Status == store.PRStatusOpen {
+		if readiness.HasConflicts {
+			readiness.BlockedReasons = append(readiness.BlockedReasons, "Merge conflicts must be resolved")
+		}
+		if len(readiness.ChangesRequestedBy) > 0 {
+			readiness.BlockedReasons = append(readiness.BlockedReasons, fmt.Sprintf("Changes requested by %s", strings.Join(readiness.ChangesRequestedBy, ", ")))
+		}
+		if !readiness.ApprovalsSatisfied {
+			readiness.BlockedReasons = append(readiness.BlockedReasons, fmt.Sprintf("Requires %d approval(s) (currently %d)", readiness.RequiredApprovals, readiness.CurrentApprovals))
+		}
+		if !readiness.CodeOwnersSatisfied {
+			for _, g := range readiness.CodeOwnersEval.Groups {
+				if !g.Satisfied {
+					readiness.BlockedReasons = append(readiness.BlockedReasons, fmt.Sprintf("Waiting for CODEOWNERS approval on %s (%s)", g.Pattern, strings.Join(g.Owners, ", ")))
+				}
 			}
 		}
 	}
