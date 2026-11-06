@@ -1,0 +1,190 @@
+{{define "header"}}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light">
+  <title>{{if .Title}}{{.Title}} · {{end}}Git Cloud Server</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <style>
+    :root {
+      color-scheme: light;
+      accent-color: #0284c7;
+    }
+    .table-wrapper {
+      overflow: auto;
+      max-inline-size: 100%;
+      container-type: inline-size;
+    }
+    .table-wrapper table {
+      border-collapse: separate;
+      border-spacing: 0;
+      width: 100%;
+    }
+    .table-wrapper thead {
+      position: sticky;
+      inset-block-start: 0;
+      z-index: 1;
+    }
+    .table-wrapper tbody th {
+      position: sticky;
+      inset-inline-start: 0;
+      background: #ffffff;
+    }
+    @container (width < 600px) {
+      .table-wrapper table, .table-wrapper thead, .table-wrapper tbody, .table-wrapper tr, .table-wrapper th, .table-wrapper td {
+        display: block;
+      }
+      .table-wrapper thead {
+        display: none;
+      }
+      .table-wrapper tr {
+        margin-block-end: 1rem;
+        border: 1px solid #e2e8f0;
+        border-radius: 0.5rem;
+      }
+      .table-wrapper tbody th {
+        position: sticky;
+        inset-block-start: 0;
+        z-index: 2;
+        background: #f8fafc;
+      }
+    }
+    dialog::backdrop {
+      background: rgba(15, 23, 42, 0.4);
+      backdrop-filter: blur(4px);
+    }
+  </style>
+</head>
+<body class="bg-white text-slate-900 min-h-screen flex flex-col font-sans antialiased">
+  <header class="border-b border-slate-200 bg-white/95 backdrop-blur sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+      <div class="flex items-center gap-6">
+        <a href="/" class="flex items-center gap-2.5 text-slate-900 font-semibold text-lg tracking-tight hover:text-sky-600 transition">
+          <span class="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-sky-50 border border-sky-200 text-sky-600 font-mono text-sm">git</span>
+          <span>Git Cloud Server</span>
+        </a>
+        <nav class="hidden md:flex items-center gap-4 text-sm text-slate-600">
+          <a href="/" class="hover:text-slate-900 px-2.5 py-1.5 rounded-md hover:bg-slate-100 transition">Repositories</a>
+          <a href="/repos/import/csr" class="hover:text-slate-900 px-2.5 py-1.5 rounded-md hover:bg-slate-100 transition flex items-center gap-1.5">
+            <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+            CSR Migration &amp; Mirror
+          </a>
+        </nav>
+      </div>
+      <div class="flex items-center gap-3">
+        <button type="button" commandfor="cli-mcp-dialog" command="show-modal" onclick="document.getElementById('cli-mcp-dialog')?.showModal()" class="text-xs font-medium px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-700 transition">
+          CLI &amp; MCP Auth Setup
+        </button>
+        <div class="text-xs px-3 py-1.5 rounded-full bg-sky-50 border border-sky-200 text-sky-700 font-mono" title="Authenticated via Google Cloud IAP">
+          IAP: {{.CurrentUser}}
+        </div>
+      </div>
+    </div>
+  </header>
+
+  {{if .Flash}}
+  <div class="max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 mt-4">
+    <div class="rounded-lg bg-emerald-50 border border-emerald-200 px-4 py-3 text-sm text-emerald-800">
+      {{.Flash}}
+    </div>
+  </div>
+  {{end}}
+
+  {{if .Error}}
+  <div class="max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 mt-4">
+    <div class="rounded-lg bg-rose-50 border border-rose-200 px-4 py-3 text-sm text-rose-800">
+      {{.Error}}
+    </div>
+  </div>
+  {{end}}
+
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
+{{end}}
+
+{{define "repo_header"}}
+  <div class="mb-6 pb-4 border-b border-slate-200">
+    <div class="flex flex-wrap items-center justify-between gap-4">
+      <div>
+        <div class="flex items-center gap-2.5">
+          <a href="/repos/{{.Repository.Owner}}/{{.Repository.Name}}" class="text-xl font-bold text-slate-900 hover:text-sky-600 transition">
+            {{.Repository.Owner}} / {{.Repository.Name}}
+          </a>
+          <span class="text-xs uppercase tracking-wider px-2 py-0.5 rounded-full border {{if eq .Repository.Visibility "internal"}}border-amber-300 bg-amber-50 text-amber-800{{else}}border-slate-300 bg-slate-100 text-slate-700{{end}}">
+            {{.Repository.Visibility}}
+          </span>
+          {{if .Repository.CSRProject}}
+          <span class="text-xs px-2.5 py-0.5 rounded-full border border-emerald-300 bg-emerald-50 text-emerald-800 font-mono">
+            CSR: {{.Repository.CSRProject}}/{{.Repository.CSRRepoName}} {{if .Repository.CSRWriteThroughMirror}}(Write-Through Mirror){{end}}
+          </span>
+          {{end}}
+        </div>
+        {{if .Repository.Description}}
+        <p class="text-sm text-slate-600 mt-1">{{.Repository.Description}}</p>
+        {{end}}
+      </div>
+      <div class="flex items-center gap-2 text-xs font-mono bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-lg text-slate-700">
+        <span class="text-slate-500">Clone:</span>
+        <span>/git/{{.Repository.Owner}}/{{.Repository.Name}}.git</span>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-2 mt-4 text-sm">
+      <a href="/repos/{{.Repository.Owner}}/{{.Repository.Name}}" class="px-3 py-1.5 rounded-md {{if eq .ActiveTab "code"}}bg-sky-600 text-white font-medium{{else}}text-slate-600 hover:bg-slate-100 hover:text-slate-900{{end}}">Code</a>
+      <a href="/repos/{{.Repository.Owner}}/{{.Repository.Name}}/pulls" class="px-3 py-1.5 rounded-md {{if eq .ActiveTab "pulls"}}bg-sky-600 text-white font-medium{{else}}text-slate-600 hover:bg-slate-100 hover:text-slate-900{{end}}">Pull Requests</a>
+      <a href="/repos/{{.Repository.Owner}}/{{.Repository.Name}}/compare" class="px-3 py-1.5 rounded-md {{if eq .ActiveTab "compare"}}bg-sky-600 text-white font-medium{{else}}text-slate-600 hover:bg-slate-100 hover:text-slate-900{{end}}">Compare Branches</a>
+      <a href="/repos/{{.Repository.Owner}}/{{.Repository.Name}}/settings" class="px-3 py-1.5 rounded-md {{if eq .ActiveTab "settings"}}bg-sky-600 text-white font-medium{{else}}text-slate-600 hover:bg-slate-100 hover:text-slate-900{{end}}">Settings</a>
+    </div>
+  </div>
+{{end}}
+
+{{define "footer"}}
+  </main>
+
+  <dialog id="cli-mcp-dialog" class="rounded-xl bg-white border border-slate-200 text-slate-900 p-6 max-w-2xl w-full shadow-2xl">
+    <div class="flex items-center justify-between pb-3 border-b border-slate-200">
+      <h3 class="text-lg font-semibold text-slate-900">Zero-Token Git CLI &amp; MCP Server Setup (Google Cloud IAP)</h3>
+      <button type="button" commandfor="cli-mcp-dialog" command="close" onclick="document.getElementById('cli-mcp-dialog')?.close()" class="text-slate-500 hover:text-slate-900 text-sm px-2 py-1 rounded">
+        Close
+      </button>
+    </div>
+    <div class="mt-4 space-y-4 text-sm text-slate-700">
+      <p>Authenticate <code class="text-sky-700 bg-sky-50 px-1 rounded">git clone</code>, <code class="text-sky-700 bg-sky-50 px-1 rounded">git push</code>, and <code class="text-sky-700 bg-sky-50 px-1 rounded">/mcp</code> directly with your Google Cloud identity via <code class="text-sky-700 bg-sky-50 px-1 rounded">gcloud</code>—no personal access tokens required:</p>
+      <div>
+        <div class="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1">1. Configure Git CLI Credential Helper</div>
+        <pre class="bg-slate-50 border border-slate-200 rounded-lg p-3 text-xs font-mono text-emerald-700 overflow-x-auto">git config --global credential.helper '!f() { echo "username=iap"; echo "password=$(gcloud auth print-identity-token --audiences=$IAP_CLIENT_ID)"; }; f'</pre>
+      </div>
+      <div>
+        <div class="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1">2. Connect AI Agents to Built-in Streamable HTTP MCP Server (/mcp)</div>
+        <pre class="bg-slate-50 border border-slate-200 rounded-lg p-3 text-xs font-mono text-sky-700 overflow-x-auto">{
+  "mcpServers": {
+    "git-cloud-server": {
+      "url": "https://git.your-domain.com/mcp",
+      "headers": {
+        "Authorization": "Bearer &lt;gcloud-identity-token&gt;"
+      }
+    }
+  }
+}</pre>
+      </div>
+    </div>
+  </dialog>
+
+  <footer class="border-t border-slate-200 bg-slate-50 py-5 text-center text-xs text-slate-500">
+    Git Cloud Server · Serverless Bare Git on Cloud Run + GCS Pack Sync + Cloud Firestore + Built-in MCP (/mcp)
+  </footer>
+
+  <script type="module">
+    if (!('commandForElement' in HTMLButtonElement.prototype)) {
+      (async () => {
+        try {
+          await import('https://esm.run/invokers-polyfill');
+        } catch (_) {}
+      })();
+    }
+  </script>
+</body>
+</html>
+{{end}}

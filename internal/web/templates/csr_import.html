@@ -1,0 +1,82 @@
+{{define "csr_import.html"}}
+{{template "header" .}}
+
+<div class="space-y-6">
+  <div>
+    <h1 class="text-xl font-bold text-slate-900">Cloud Source Repositories (CSR) Migration &amp; Write-Through Mirror</h1>
+    <p class="text-sm text-slate-600 mt-1">
+      Discover existing repositories in Google Cloud Source Repositories via <code class="text-emerald-700 bg-emerald-50 px-1 rounded">sourcerepo.googleapis.com/v1</code>, import all branches/tags into GCS + Firestore in one click, and optionally enable <strong>Pattern A Write-Through Mirroring</strong> so existing Cloud Build triggers continue firing seamlessly.
+    </p>
+  </div>
+
+  <form method="GET" action="/repos/import/csr" class="flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
+    <div class="flex-1 min-w-[240px]">
+      <label class="block text-xs text-slate-600 mb-1" for="project">GCP Project ID</label>
+      <input id="project" name="project" type="text" required value="{{.GCPProject}}" placeholder="my-gcp-project-id" class="w-full rounded-lg bg-white border border-slate-300 px-3 py-2 text-sm text-slate-900">
+    </div>
+    <button type="submit" class="rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-sm font-medium px-4 py-2 transition">
+      Discover CSR Repositories
+    </button>
+  </form>
+
+  {{if .GCPProject}}
+    {{if .CSRRepos}}
+    <div tabindex="0" role="region" aria-labelledby="csr-table-caption" class="table-wrapper rounded-xl border border-slate-200 bg-white shadow-sm">
+      <table>
+        <caption id="csr-table-caption" class="sr-only">Discovered Cloud Source Repositories in {{.GCPProject}}</caption>
+        <thead class="bg-slate-50 text-xs uppercase text-slate-500 border-b border-slate-200">
+          <tr>
+            <th class="text-left px-4 py-3">CSR Repository</th>
+            <th class="text-left px-4 py-3">Size (Bytes)</th>
+            <th class="text-left px-4 py-3">Status</th>
+            <th class="text-right px-4 py-3">Import &amp; Mirror</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-slate-200 text-sm">
+          {{range .CSRRepos}}
+          <tr>
+            <th class="text-left px-4 py-3 font-mono text-slate-900">
+              {{.Name}}
+              <div class="text-xs text-slate-500 font-normal">{{.FullName}}</div>
+            </th>
+            <td class="px-4 py-3 font-mono text-xs text-slate-600">{{.SizeBytes}}</td>
+            <td class="px-4 py-3 text-xs">
+              {{if .AlreadyImported}}
+                <span class="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700">Imported ({{.ImportedRepoID}})</span>
+              {{else}}
+                <span class="px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-slate-600">Not Imported</span>
+              {{end}}
+            </td>
+            <td class="px-4 py-3 text-right">
+              <form method="POST" action="/repos/import/csr" class="inline-flex flex-wrap items-center justify-end gap-3">
+                <input type="hidden" name="gcp_project" value="{{.GCPProject}}">
+                <input type="hidden" name="csr_repo_name" value="{{.Name}}">
+                <input type="text" name="owner" value="{{.GCPProject}}" placeholder="Owner" class="w-28 rounded bg-white border border-slate-300 px-2 py-1 text-xs text-slate-900">
+                <select name="visibility" class="rounded bg-white border border-slate-300 px-2 py-1 text-xs text-slate-900">
+                  <option value="private">Private</option>
+                  <option value="internal">Internal</option>
+                </select>
+                <label class="inline-flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer">
+                  <input type="checkbox" name="enable_write_through_mirror" value="true" checked class="rounded border-slate-300">
+                  <span>Write-Through Mirror</span>
+                </label>
+                <button type="submit" class="rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium px-3 py-1.5 transition">
+                  {{if .AlreadyImported}}Re-Sync Import{{else}}1-Click Import{{end}}
+                </button>
+              </form>
+            </td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    {{else}}
+    <div class="rounded-xl border border-slate-200 bg-slate-50 p-6 text-sm text-slate-600">
+      No Cloud Source Repositories found in project <code class="text-slate-900 font-semibold">{{.GCPProject}}</code>.
+    </div>
+    {{end}}
+  {{end}}
+</div>
+
+{{template "footer" .}}
+{{end}}

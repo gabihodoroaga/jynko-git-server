@@ -1,0 +1,94 @@
+{{define "repo_tree.html"}}
+{{template "header" .}}
+{{template "repo_header" .}}
+
+<div class="space-y-6">
+  <div class="flex flex-wrap items-center justify-between gap-4">
+    <div class="flex items-center gap-3">
+      <form method="GET" action="/repos/{{.Repository.Owner}}/{{.Repository.Name}}" class="flex items-center gap-2">
+        <label class="text-xs text-slate-600" for="ref-select">Branch:</label>
+        <select id="ref-select" name="ref" onchange="this.form.submit()" class="rounded-lg bg-white border border-slate-300 px-3 py-1.5 text-sm text-slate-900 font-mono">
+          {{range .Branches}}
+          <option value="{{.}}" {{if eq . $.CurrentBranch}}selected{{end}}>{{.}}</option>
+          {{end}}
+        </select>
+      </form>
+      {{if .TreePath}}
+      <div class="text-sm font-mono text-slate-700">
+        <a href="/repos/{{.Repository.Owner}}/{{.Repository.Name}}?ref={{.CurrentBranch}}" class="text-sky-600 hover:underline">{{.Repository.Name}}</a>
+        <span class="text-slate-400">/</span>
+        <span>{{.TreePath}}</span>
+      </div>
+      {{end}}
+    </div>
+
+    <div class="flex items-center gap-2">
+      <a href="/repos/{{.Repository.Owner}}/{{.Repository.Name}}/compare?head={{.CurrentBranch}}" class="text-xs font-medium px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-700 transition">
+        Compare / Open Pull Request
+      </a>
+    </div>
+  </div>
+
+  {{if .LatestCommit}}
+  <div class="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+    <div class="flex items-center gap-2">
+      <span class="font-mono text-sky-700">{{.LatestCommit.AuthorEmail}}</span>
+      <span class="text-slate-900 font-medium">{{.LatestCommit.Subject}}</span>
+    </div>
+    <div class="font-mono text-slate-500">
+      {{.LatestCommit.ShortSHA}} · {{.LatestCommit.CommittedAt}}
+    </div>
+  </div>
+  {{end}}
+
+  {{if .Entries}}
+  <div tabindex="0" role="region" aria-labelledby="tree-table-caption" class="table-wrapper rounded-xl border border-slate-200 bg-white shadow-sm">
+    <table>
+      <caption id="tree-table-caption" class="sr-only">Repository files at {{.CurrentBranch}}</caption>
+      <thead class="bg-slate-50 text-xs uppercase text-slate-500 border-b border-slate-200">
+        <tr>
+          <th class="text-left px-4 py-2.5">Name</th>
+          <th class="text-left px-4 py-2.5">Type</th>
+          <th class="text-right px-4 py-2.5">Size (Bytes)</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-slate-200 text-sm font-mono">
+        {{range .Entries}}
+        <tr class="hover:bg-slate-50 transition">
+          <th class="text-left px-4 py-2.5 font-normal">
+            {{if eq .Type "tree"}}
+              <a href="/repos/{{$.Repository.Owner}}/{{$.Repository.Name}}/tree/{{$.CurrentBranch}}/{{.Path}}" class="text-sky-600 hover:underline font-medium">📁 {{.Name}}/</a>
+            {{else}}
+              <a href="/repos/{{$.Repository.Owner}}/{{$.Repository.Name}}/blob/{{$.CurrentBranch}}/{{.Path}}" class="text-slate-800 hover:text-sky-600 hover:underline">📄 {{.Name}}</a>
+            {{end}}
+          </th>
+          <td class="px-4 py-2.5 text-xs text-slate-500">{{.Type}}</td>
+          <td class="px-4 py-2.5 text-right text-xs text-slate-500">{{if eq .Type "blob"}}{{.Size}}{{else}}-{{end}}</td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+  {{else}}
+  <div class="rounded-xl border border-slate-200 bg-slate-50 p-8 text-center text-sm text-slate-600 space-y-2">
+    <div class="text-slate-900 font-semibold">This repository is currently empty.</div>
+    <p>Push your first commit via Smart HTTP:</p>
+    <pre class="bg-white border border-slate-200 rounded-lg p-3 text-xs font-mono text-emerald-700 inline-block text-left">git clone https://&lt;host&gt;/git/{{.Repository.Owner}}/{{.Repository.Name}}.git
+cd {{.Repository.Name}}
+git commit --allow-empty -m "Initial commit"
+git push -u origin main</pre>
+  </div>
+  {{end}}
+
+  {{if .ReadmeContent}}
+  <div class="rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+    <div class="px-4 py-2.5 bg-slate-50 border-b border-slate-200 text-xs font-mono text-slate-600">
+      README.md
+    </div>
+    <pre class="p-6 text-sm text-slate-800 whitespace-pre-wrap font-sans leading-relaxed">{{.ReadmeContent}}</pre>
+  </div>
+  {{end}}
+</div>
+
+{{template "footer" .}}
+{{end}}

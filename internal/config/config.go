@@ -26,7 +26,7 @@ type Config struct {
 // LoadFromEnv loads configuration from environment variables with sensible defaults.
 func LoadFromEnv() *Config {
 	cfg := &Config{
-		Port:                getEnv("PORT", "8080"),
+		Port:                getEnv("PORT", "8084"),
 		GCPProjectID:        getEnv("GCP_PROJECT_ID", ""),
 		FirestoreDatabase:   getEnv("FIRESTORE_DATABASE", "(default)"),
 		GCSBucket:           getEnv("GCS_BUCKET", ""),

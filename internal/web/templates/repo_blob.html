@@ -1,0 +1,40 @@
+{{define "repo_blob.html"}}
+{{template "header" .}}
+{{template "repo_header" .}}
+
+<div class="space-y-4">
+  <div class="flex flex-wrap items-center justify-between gap-4">
+    <div class="text-sm font-mono text-slate-700">
+      <a href="/repos/{{.Repository.Owner}}/{{.Repository.Name}}?ref={{.CurrentBranch}}" class="text-sky-600 hover:underline">{{.Repository.Name}}</a>
+      <span class="text-slate-400">@ {{.CurrentBranch}} /</span>
+      <span class="text-slate-900 font-semibold">{{.BlobPath}}</span>
+    </div>
+    <a href="/repos/{{.Repository.Owner}}/{{.Repository.Name}}?ref={{.CurrentBranch}}" class="text-xs px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-700">
+      ← Back to Tree
+    </a>
+  </div>
+
+  <div class="rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+    <div class="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between text-xs font-mono text-slate-500">
+      <span>{{.BlobPath}}</span>
+      <span>{{len .BlobLines}} lines</span>
+    </div>
+    <div class="overflow-x-auto">
+      <table class="w-full text-xs font-mono">
+        <tbody>
+          {{range .BlobLines}}
+          <tr id="L{{.Number}}" class="hover:bg-slate-50">
+            <td class="w-14 select-none text-right pr-4 pl-3 py-0.5 text-slate-400 bg-slate-50/70 border-r border-slate-200">
+              <a href="#L{{.Number}}" class="hover:text-sky-600">{{.Number}}</a>
+            </td>
+            <td class="pl-4 pr-6 py-0.5 text-slate-800 whitespace-pre">{{.Text}}</td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+{{template "footer" .}}
+{{end}}
