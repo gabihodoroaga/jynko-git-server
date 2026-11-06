@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/gabrielhodoroaga/git-cloud-server/internal/store"
+	"github.com/gabihodoroaga/jinko-git-server/internal/store"
 )
 
 // ErrForbidden is returned when an authenticated user lacks the required role on a repository.

@@ -13,8 +13,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gabrielhodoroaga/git-cloud-server/internal/auth"
-	"github.com/gabrielhodoroaga/git-cloud-server/internal/store"
+	"github.com/gabihodoroaga/jinko-git-server/internal/auth"
+	"github.com/gabihodoroaga/jinko-git-server/internal/store"
 	"github.com/sosedoff/gitkit"
 )
 
@@ -193,12 +193,18 @@ func (h *HTTPHandler) setupPreReceiveIPC(ctx context.Context, repoDir, repoID, p
 	}
 
 	reqFile := filepath.Join(ipcDir, "stdin")
+	envFile := filepath.Join(ipcDir, "git.env")
 	reqReady := filepath.Join(ipcDir, "req.ready")
 	respMsg := filepath.Join(ipcDir, "resp.msg")
 	respCode := filepath.Join(ipcDir, "resp.code")
 
 	script := fmt.Sprintf(`#!/bin/sh
 cat > %q
+{
+  [ -n "$GIT_OBJECT_DIRECTORY" ] && printf "GIT_OBJECT_DIRECTORY=%%s\n" "$GIT_OBJECT_DIRECTORY"
+  [ -n "$GIT_ALTERNATE_OBJECT_DIRECTORIES" ] && printf "GIT_ALTERNATE_OBJECT_DIRECTORIES=%%s\n" "$GIT_ALTERNATE_OBJECT_DIRECTORIES"
+  [ -n "$GIT_QUARANTINE_PATH" ] && printf "GIT_QUARANTINE_PATH=%%s\n" "$GIT_QUARANTINE_PATH"
+} > %q
 : > %q
 while [ ! -f %q ]; do
   sleep 0.01
@@ -209,7 +215,7 @@ if [ "$CODE" != "0" ]; then
   exit 1
 fi
 exit 0
-`, reqFile, reqReady, respCode, respCode, respMsg)
+`, reqFile, envFile, reqReady, respCode, respCode, respMsg)
 
 	scriptPath := filepath.Join(hooksDir, "pre-receive")
 	if err := atomicWriteFile(scriptPath, []byte(script), 0o755); err != nil {
@@ -230,12 +236,19 @@ exit 0
 				if _, err := os.Stat(reqReady); err == nil {
 					_ = os.Remove(reqReady)
 					raw, _ := os.ReadFile(reqFile)
+					rawEnv, _ := os.ReadFile(envFile)
+					var hookEnv []string
+					for _, line := range strings.Split(string(rawEnv), "\n") {
+						if trimmed := strings.TrimSpace(line); trimmed != "" {
+							hookEnv = append(hookEnv, trimmed)
+						}
+					}
 					updates, parseErr := parsePreReceiveStdin(bytes.NewReader(raw))
 					var hookErr error
 					if parseErr != nil {
 						hookErr = parseErr
 					} else if h.preReceiveFn != nil && len(updates) > 0 {
-						hookErr = h.preReceiveFn(watchCtx, repoID, repoDir, pusherEmail, updates)
+						hookErr = h.preReceiveFn(WithGitEnv(watchCtx, hookEnv), repoID, repoDir, pusherEmail, updates)
 					}
 					if hookErr != nil {
 						_ = os.WriteFile(respMsg, []byte(hookErr.Error()+"\n"), 0o644)

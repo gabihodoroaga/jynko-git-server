@@ -6,12 +6,13 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/gabrielhodoroaga/git-cloud-server/internal/store"
+	"github.com/gabihodoroaga/jinko-git-server/internal/store"
 )
 
 // DiffResult holds the structured representation of a unified Git diff.
 type DiffResult struct {
 	Files          []FileDiff `json:"files"`
+	TotalFiles     int        `json:"totalFiles"`
 	TotalAdditions int        `json:"totalAdditions"`
 	TotalDeletions int        `json:"totalDeletions"`
 	Raw            string     `json:"raw"`
@@ -236,6 +237,7 @@ func ParseUnifiedDiff(rawDiff string) *DiffResult {
 	}
 
 	flushFile()
+	res.TotalFiles = len(res.Files)
 	return res
 }
 

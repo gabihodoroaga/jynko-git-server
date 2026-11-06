@@ -11,11 +11,11 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/gabrielhodoroaga/git-cloud-server/internal/auth"
-	"github.com/gabrielhodoroaga/git-cloud-server/internal/csr"
-	"github.com/gabrielhodoroaga/git-cloud-server/internal/gitserver"
-	"github.com/gabrielhodoroaga/git-cloud-server/internal/pr"
-	"github.com/gabrielhodoroaga/git-cloud-server/internal/store"
+	"github.com/gabihodoroaga/jinko-git-server/internal/auth"
+	"github.com/gabihodoroaga/jinko-git-server/internal/csr"
+	"github.com/gabihodoroaga/jinko-git-server/internal/gitserver"
+	"github.com/gabihodoroaga/jinko-git-server/internal/pr"
+	"github.com/gabihodoroaga/jinko-git-server/internal/store"
 )
 
 // ToolDefinition describes an MCP tool exposed by `tools/list`.

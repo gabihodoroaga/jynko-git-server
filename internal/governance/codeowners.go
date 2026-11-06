@@ -6,7 +6,7 @@ import (
 	"path"
 	"strings"
 
-	"github.com/gabrielhodoroaga/git-cloud-server/internal/gitserver"
+	"github.com/gabihodoroaga/jinko-git-server/internal/gitserver"
 )
 
 // CodeOwnerRule represents a single line in a `CODEOWNERS` file.

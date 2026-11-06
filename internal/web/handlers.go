@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bytes"
 	"context"
 	"embed"
 	"fmt"
@@ -11,12 +12,12 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/gabrielhodoroaga/git-cloud-server/internal/auth"
-	"github.com/gabrielhodoroaga/git-cloud-server/internal/csr"
-	"github.com/gabrielhodoroaga/git-cloud-server/internal/gitserver"
-	"github.com/gabrielhodoroaga/git-cloud-server/internal/governance"
-	"github.com/gabrielhodoroaga/git-cloud-server/internal/pr"
-	"github.com/gabrielhodoroaga/git-cloud-server/internal/store"
+	"github.com/gabihodoroaga/jinko-git-server/internal/auth"
+	"github.com/gabihodoroaga/jinko-git-server/internal/csr"
+	"github.com/gabihodoroaga/jinko-git-server/internal/gitserver"
+	"github.com/gabihodoroaga/jinko-git-server/internal/governance"
+	"github.com/gabihodoroaga/jinko-git-server/internal/pr"
+	"github.com/gabihodoroaga/jinko-git-server/internal/store"
 )
 
 //go:embed templates/*.html
@@ -102,8 +103,8 @@ func (h *Handler) registerRoutes() {
 
 	// Code browser
 	h.mux.HandleFunc("GET /repos/{owner}/{repo}", h.handleRepoRoot)
-	h.mux.HandleFunc("GET /repos/{owner}/{repo}/tree/{ref}/{path...}", h.handleRepoTree)
-	h.mux.HandleFunc("GET /repos/{owner}/{repo}/blob/{ref}/{path...}", h.handleRepoBlob)
+	h.mux.HandleFunc("GET /repos/{owner}/{repo}/tree/{rest...}", h.handleRepoTree)
+	h.mux.HandleFunc("GET /repos/{owner}/{repo}/blob/{rest...}", h.handleRepoBlob)
 
 	// Branch compare
 	h.mux.HandleFunc("GET /repos/{owner}/{repo}/compare", h.handleCompare)
@@ -253,16 +254,15 @@ func (h *Handler) handleCSRImportSubmit(w http.ResponseWriter, r *http.Request) 
 
 func (h *Handler) handleRepoRoot(w http.ResponseWriter, r *http.Request) {
 	ref := strings.TrimSpace(r.URL.Query().Get("ref"))
-	h.serveRepoTree(w, r, ref, "")
+	h.serveRepoTree(w, r, ref, "", false)
 }
 
 func (h *Handler) handleRepoTree(w http.ResponseWriter, r *http.Request) {
-	ref := r.PathValue("ref")
-	treePath := r.PathValue("path")
-	h.serveRepoTree(w, r, ref, treePath)
+	rest := r.PathValue("rest")
+	h.serveRepoTree(w, r, "", rest, true)
 }
 
-func (h *Handler) serveRepoTree(w http.ResponseWriter, r *http.Request, ref, treePath string) {
+func (h *Handler) serveRepoTree(w http.ResponseWriter, r *http.Request, ref, rawRest string, resolveFromRest bool) {
 	ctx := r.Context()
 	userEmail := auth.UserFromContext(ctx)
 	owner := r.PathValue("owner")
@@ -283,6 +283,10 @@ func (h *Handler) serveRepoTree(w http.ResponseWriter, r *http.Request, ref, tre
 	defer release()
 
 	branches := h.listShortBranches(ctx, repoID, repo.DefaultBranch)
+	treePath := rawRest
+	if resolveFromRest {
+		ref, treePath = resolveRefAndPath(branches, rawRest)
+	}
 	if ref == "" {
 		ref = store.ShortBranchName(repo.DefaultBranch)
 	}
@@ -325,8 +329,7 @@ func (h *Handler) handleRepoBlob(w http.ResponseWriter, r *http.Request) {
 	userEmail := auth.UserFromContext(ctx)
 	owner := r.PathValue("owner")
 	repoName := r.PathValue("repo")
-	ref := r.PathValue("ref")
-	blobPath := r.PathValue("path")
+	rawRest := r.PathValue("rest")
 	repoID := store.RepoID(owner, repoName)
 
 	repo, _, err := auth.CheckRepoAccess(ctx, h.meta, repoID, userEmail, store.RoleRead)
@@ -341,6 +344,9 @@ func (h *Handler) handleRepoBlob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer release()
+
+	branches := h.listShortBranches(ctx, repoID, repo.DefaultBranch)
+	ref, blobPath := resolveRefAndPath(branches, rawRest)
 
 	fullRef := store.NormalizeBranchRef(ref)
 	raw, err := gitserver.ReadBlob(ctx, repoDir, fullRef, blobPath)
@@ -856,6 +862,36 @@ func (h *Handler) listShortBranches(ctx context.Context, repoID, defaultBranch s
 	return out
 }
 
+// resolveRefAndPath splits a combined `{ref}/{path}` URL tail (such as `feature/hodo-001/readme.md`)
+// by matching the longest known branch name first, falling back to splitting on the first `/`.
+func resolveRefAndPath(branches []string, rawRest string) (string, string) {
+	rest := strings.Trim(rawRest, "/")
+	if rest == "" {
+		return "", ""
+	}
+
+	sorted := make([]string, len(branches))
+	copy(sorted, branches)
+	sort.Slice(sorted, func(i, j int) bool {
+		return len(sorted[i]) > len(sorted[j])
+	})
+
+	for _, b := range sorted {
+		if rest == b {
+			return b, ""
+		}
+		if after, ok := strings.CutPrefix(rest, b+"/"); ok {
+			return b, after
+		}
+	}
+
+	parts := strings.SplitN(rest, "/", 2)
+	if len(parts) == 2 {
+		return parts[0], parts[1]
+	}
+	return rest, ""
+}
+
 func (h *Handler) writeAccessError(w http.ResponseWriter, err error) {
 	if strings.Contains(err.Error(), "not found") {
 		http.Error(w, err.Error(), http.StatusNotFound)
@@ -865,8 +901,11 @@ func (h *Handler) writeAccessError(w http.ResponseWriter, err error) {
 }
 
 func (h *Handler) render(w http.ResponseWriter, name string, data map[string]any) {
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err := h.tmpl.ExecuteTemplate(w, name, data); err != nil {
+	var buf bytes.Buffer
+	if err := h.tmpl.ExecuteTemplate(&buf, name, data); err != nil {
 		http.Error(w, "template render error: "+err.Error(), http.StatusInternalServerError)
+		return
 	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_, _ = buf.WriteTo(w)
 }

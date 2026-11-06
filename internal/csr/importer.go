@@ -13,8 +13,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gabrielhodoroaga/git-cloud-server/internal/gitserver"
-	"github.com/gabrielhodoroaga/git-cloud-server/internal/store"
+	"github.com/gabihodoroaga/jinko-git-server/internal/gitserver"
+	"github.com/gabihodoroaga/jinko-git-server/internal/store"
 	"golang.org/x/oauth2/google"
 )
 

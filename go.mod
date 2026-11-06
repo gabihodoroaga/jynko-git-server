@@ -1,4 +1,4 @@
-module github.com/gabrielhodoroaga/git-cloud-server
+module github.com/gabihodoroaga/jinko-git-server
 
 go 1.27.1
 

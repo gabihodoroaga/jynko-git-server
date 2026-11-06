@@ -526,6 +526,9 @@ func ListNewBlobsWithSizes(ctx context.Context, repoDir, oldSHA, newSHA string) 
 	}
 
 	cmd := exec.CommandContext(ctx, "git", "-C", repoDir, "cat-file", "--batch-check=%(objectname) %(objecttype) %(objectsize) %(rest)")
+	if ctxEnv := GitEnvFromContext(ctx); len(ctxEnv) > 0 {
+		cmd.Env = append(os.Environ(), ctxEnv...)
+	}
 	cmd.Stdin = strings.NewReader(revOut)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
@@ -559,11 +562,30 @@ func ListNewBlobsWithSizes(ctx context.Context, repoDir, oldSHA, newSHA string) 
 	return blobs, nil
 }
 
+type gitEnvContextKey struct{}
+
+// WithGitEnv attaches extra Git environment variables (such as `GIT_OBJECT_DIRECTORY` and
+// `GIT_ALTERNATE_OBJECT_DIRECTORIES` from `git-receive-pack` quarantine) to `ctx`.
+func WithGitEnv(ctx context.Context, env []string) context.Context {
+	if len(env) == 0 {
+		return ctx
+	}
+	return context.WithValue(ctx, gitEnvContextKey{}, env)
+}
+
+// GitEnvFromContext returns any Git environment variables attached to `ctx`.
+func GitEnvFromContext(ctx context.Context) []string {
+	env, _ := ctx.Value(gitEnvContextKey{}).([]string)
+	return env
+}
+
 func runGit(ctx context.Context, repoDir string, extraEnv []string, args ...string) (string, error) {
 	fullArgs := append([]string{"-C", repoDir}, args...)
 	cmd := exec.CommandContext(ctx, "git", fullArgs...)
-	if len(extraEnv) > 0 {
-		cmd.Env = append(os.Environ(), extraEnv...)
+	ctxEnv := GitEnvFromContext(ctx)
+	if len(ctxEnv) > 0 || len(extraEnv) > 0 {
+		cmd.Env = append(os.Environ(), ctxEnv...)
+		cmd.Env = append(cmd.Env, extraEnv...)
 	}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout

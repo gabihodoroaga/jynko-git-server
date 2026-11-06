@@ -12,12 +12,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gabrielhodoroaga/git-cloud-server/internal/auth"
-	"github.com/gabrielhodoroaga/git-cloud-server/internal/csr"
-	"github.com/gabrielhodoroaga/git-cloud-server/internal/gitserver"
-	"github.com/gabrielhodoroaga/git-cloud-server/internal/governance"
-	"github.com/gabrielhodoroaga/git-cloud-server/internal/pr"
-	"github.com/gabrielhodoroaga/git-cloud-server/internal/store"
+	"github.com/gabihodoroaga/jinko-git-server/internal/auth"
+	"github.com/gabihodoroaga/jinko-git-server/internal/csr"
+	"github.com/gabihodoroaga/jinko-git-server/internal/gitserver"
+	"github.com/gabihodoroaga/jinko-git-server/internal/governance"
+	"github.com/gabihodoroaga/jinko-git-server/internal/pr"
+	"github.com/gabihodoroaga/jinko-git-server/internal/store"
 )
 
 func runGit(t *testing.T, dir string, args ...string) {
@@ -143,6 +143,14 @@ func TestWebUIAllViewsAndWorkflows(t *testing.T) {
 	webHandler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Acme WebApp") {
 		t.Fatalf("GET /repos/acme/webapp/blob/main/README.md failed: code=%d", rec.Code)
+	}
+
+	// Verify blob view on a branch whose name contains `/` (`feat/ui`)
+	req = httptest.NewRequest(http.MethodGet, "/repos/acme/webapp/blob/feat/ui/app.go", nil)
+	rec = httptest.NewRecorder()
+	webHandler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "renderUI") {
+		t.Fatalf("GET /repos/acme/webapp/blob/feat/ui/app.go failed: code=%d body=%s", rec.Code, rec.Body.String())
 	}
 
 	// 4. Render Branch Compare (`GET /repos/acme/webapp/compare?base=main&head=feat/ui`)

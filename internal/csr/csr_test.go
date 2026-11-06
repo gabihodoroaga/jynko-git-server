@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gabrielhodoroaga/git-cloud-server/internal/gitserver"
-	"github.com/gabrielhodoroaga/git-cloud-server/internal/store"
+	"github.com/gabihodoroaga/jinko-git-server/internal/gitserver"
+	"github.com/gabihodoroaga/jinko-git-server/internal/store"
 )
 
 type roundTripFunc func(req *http.Request) (*http.Response, error)

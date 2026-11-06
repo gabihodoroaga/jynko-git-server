@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gabrielhodoroaga/git-cloud-server/internal/auth"
-	"github.com/gabrielhodoroaga/git-cloud-server/internal/store"
+	"github.com/gabihodoroaga/jinko-git-server/internal/auth"
+	"github.com/gabihodoroaga/jinko-git-server/internal/store"
 )
 
 func TestSmartHTTPGitTransportEndToEnd(t *testing.T) {
@@ -67,11 +67,20 @@ func TestSmartHTTPGitTransportEndToEnd(t *testing.T) {
 	}
 	defer func() { _ = gitHandler.Close() }()
 
-	// Install a pre-receive hook that blocks direct pushes to `refs/heads/protected`.
-	gitHandler.SetPreReceiveHook(func(_ context.Context, _ string, _ string, _ string, updates []store.RefUpdate) error {
+	// Install a pre-receive hook that blocks direct pushes to `refs/heads/protected`
+	// and inspects quarantined commits/blobs via `CommitLog` & `ListNewBlobsWithSizes`.
+	gitHandler.SetPreReceiveHook(func(hookCtx context.Context, _ string, repoDir string, _ string, updates []store.RefUpdate) error {
 		for _, u := range updates {
 			if u.RefName == "refs/heads/protected" {
 				return errors.New("[REJECTED] Branch 'protected' is locked by pre-receive policy")
+			}
+			if !IsZeroSHA(u.NewSHA) {
+				if _, err := CommitLog(hookCtx, repoDir, u.NewSHA, 10); err != nil {
+					return err
+				}
+				if _, err := ListNewBlobsWithSizes(hookCtx, repoDir, u.OldSHA, u.NewSHA); err != nil {
+					return err
+				}
 			}
 		}
 		return nil

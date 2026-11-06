@@ -10,15 +10,15 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/gabrielhodoroaga/git-cloud-server/internal/auth"
-	"github.com/gabrielhodoroaga/git-cloud-server/internal/config"
-	"github.com/gabrielhodoroaga/git-cloud-server/internal/csr"
-	"github.com/gabrielhodoroaga/git-cloud-server/internal/gitserver"
-	"github.com/gabrielhodoroaga/git-cloud-server/internal/governance"
-	"github.com/gabrielhodoroaga/git-cloud-server/internal/mcp"
-	"github.com/gabrielhodoroaga/git-cloud-server/internal/pr"
-	"github.com/gabrielhodoroaga/git-cloud-server/internal/store"
-	"github.com/gabrielhodoroaga/git-cloud-server/internal/web"
+	"github.com/gabihodoroaga/jinko-git-server/internal/auth"
+	"github.com/gabihodoroaga/jinko-git-server/internal/config"
+	"github.com/gabihodoroaga/jinko-git-server/internal/csr"
+	"github.com/gabihodoroaga/jinko-git-server/internal/gitserver"
+	"github.com/gabihodoroaga/jinko-git-server/internal/governance"
+	"github.com/gabihodoroaga/jinko-git-server/internal/mcp"
+	"github.com/gabihodoroaga/jinko-git-server/internal/pr"
+	"github.com/gabihodoroaga/jinko-git-server/internal/store"
+	"github.com/gabihodoroaga/jinko-git-server/internal/web"
 )
 
 func main() {
