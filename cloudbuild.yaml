@@ -1,0 +1,57 @@
+# Google Cloud Build pipeline for jinko-git-server (dev / stg / prd)
+steps:
+  # 1. Run Go unit & integration tests
+  - name: 'golang:1.27-alpine'
+    id: 'go-test'
+    entrypoint: 'sh'
+    args:
+      - '-c'
+      - 'apk add --no-cache git && go test ./...'
+
+  # 2. Build multi-stage container image (Angular SPA + Go Gin Server + native git)
+  - name: 'gcr.io/cloud-builders/docker'
+    id: 'docker-build'
+    args:
+      - 'build'
+      - '-t'
+      - 'eu.gcr.io/$PROJECT_ID/${_SERVICE_NAME}:$SHORT_SHA'
+      - '.'
+
+  # 3. Push container image to Artifact Registry
+  - name: 'gcr.io/cloud-builders/docker'
+    id: 'docker-push'
+    args:
+      - 'push'
+      - '--all-tags'
+      - 'eu.gcr.io/$PROJECT_ID/${_SERVICE_NAME}:$SHORT_SHA'
+
+  # 4. Deploy to Google Cloud Run (Gen2 execution environment with 2Gi RAM for /tmp bare-repo cache)
+  - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk'
+    id: 'cloud-run-deploy'
+    entrypoint: 'gcloud'
+    args:
+      - 'run'
+      - 'deploy'
+      - '${_SERVICE_NAME}-${_ENV_PREFIX}'
+      - '--image=eu.gcr.io/$PROJECT_ID/${_SERVICE_NAME}:$SHORT_SHA'
+      - '--region=${_REGION}'
+      - '--platform=managed'
+      - '--execution-environment=gen2'
+      - '--cpu=2'
+      - '--memory=2Gi'
+      - '--concurrency=10'
+      - '--timeout=900'
+      - '--set-env-vars=GCP_PROJECT_ID=$PROJECT_ID,FIRESTORE_DATABASE=${_FIRESTORE_DATABASE},PROJECT_PREFIX=${_PROJECT_PREFIX},ENV_PREFIX=${_ENV_PREFIX},GCS_BUCKET=${_GCS_BUCKET},IAP_AUDIENCE=${_IAP_AUDIENCE},LOG_LEVEL=${_LOG_LEVEL}'
+
+substitutions:
+  _REGION: 'europe-west3'
+  _SERVICE_NAME: 'jinko-git-server'
+  _PROJECT_PREFIX: 'jg'
+  _ENV_PREFIX: 'prd'
+  _FIRESTORE_DATABASE: '(default)'
+  _GCS_BUCKET: ''
+  _IAP_AUDIENCE: ''
+  _LOG_LEVEL: 'INFO'
+
+options:
+  logging: CLOUD_LOGGING_ONLY

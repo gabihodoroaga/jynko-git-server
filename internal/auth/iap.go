@@ -69,16 +69,31 @@ func NewAuthenticator(iapAudience string, allowDevAuth bool, devUserEmail string
 // AuthenticateRequest verifies the caller's identity from `X-Goog-IAP-JWT-Assertion`
 // (or dev fallback headers when allowDevAuth is enabled).
 func (a *Authenticator) AuthenticateRequest(r *http.Request) (string, error) {
-	// 1. Primary path: Google Cloud IAP signed header.
+	// 1. Primary path: Google Cloud IAP signed JWT header (when IAP_AUDIENCE is configured or JWT is present).
 	if assertion := strings.TrimSpace(r.Header.Get("X-Goog-IAP-JWT-Assertion")); assertion != "" {
 		email, err := a.validator(r.Context(), assertion, a.iapAudience)
-		if err != nil {
+		if err == nil && email != "" {
+			return strings.ToLower(strings.TrimSpace(email)), nil
+		}
+		// If strict IAP_AUDIENCE pinning is configured, fail immediately on invalid JWT.
+		if a.iapAudience != "" {
 			return "", fmt.Errorf("%w: %v", ErrUnauthenticated, err)
 		}
-		return strings.ToLower(strings.TrimSpace(email)), nil
 	}
 
-	// 2. Secondary path: OIDC Bearer JWT (e.g. direct Cloud Run invocation or git credential helper in non-edge testing).
+	// 2. Native Direct Cloud Run IAP / App Engine IAP identity header (`X-Goog-Authenticated-User-Email: accounts.google.com:user@example.com`).
+	if iapEmailHeader := strings.TrimSpace(r.Header.Get("X-Goog-Authenticated-User-Email")); iapEmailHeader != "" && a.iapAudience == "" {
+		clean := iapEmailHeader
+		if idx := strings.LastIndexByte(clean, ':'); idx >= 0 {
+			clean = clean[idx+1:]
+		}
+		clean = strings.ToLower(strings.TrimSpace(clean))
+		if strings.Contains(clean, "@") {
+			return clean, nil
+		}
+	}
+
+	// 3. OIDC Bearer JWT (e.g. Git CLI credential helper or MCP client).
 	if authHeader := strings.TrimSpace(r.Header.Get("Authorization")); strings.HasPrefix(strings.ToLower(authHeader), "bearer ") {
 		token := strings.TrimSpace(authHeader[7:])
 		if strings.Count(token, ".") == 2 {
