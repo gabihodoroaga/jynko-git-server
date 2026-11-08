@@ -237,8 +237,8 @@ Automate deployments whenever code is pushed to your repository via **GitHub** o
 3. **Create the Cloud Build Trigger**:
    ```bash
    gcloud builds triggers create cloud-source-repositories \
-     --name="jinko-git-prd" \
-     --repo="jinko-git-server" \
+     --name="jynko-git-prd" \
+     --repo="jynko-git-server" \
      --branch-pattern="^main$" \
      --build-config="cloudbuild.yaml" \
      --region=$REGION \
