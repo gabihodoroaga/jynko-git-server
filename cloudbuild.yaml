@@ -41,6 +41,8 @@ steps:
       - '--memory=2Gi'
       - '--concurrency=10'
       - '--timeout=900'
+      - '--no-allow-unauthenticated'
+      - '--iap'
       - '--service-account'
       - '$_SERVICE_ACCOUNT@$PROJECT_ID.iam.gserviceaccount.com'
       - '--set-env-vars=GCP_PROJECT_ID=$PROJECT_ID,FIRESTORE_DATABASE=${_FIRESTORE_DATABASE},PROJECT_PREFIX=${_PROJECT_PREFIX},ENV_PREFIX=${_ENV_PREFIX},GCS_BUCKET=${_GCS_BUCKET},IAP_AUDIENCE=${_IAP_AUDIENCE},LOG_LEVEL=${_LOG_LEVEL}'
