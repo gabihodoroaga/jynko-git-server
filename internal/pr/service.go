@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/gabihodoroaga/jinko-git-server/internal/gitserver"
-	"github.com/gabihodoroaga/jinko-git-server/internal/governance"
-	"github.com/gabihodoroaga/jinko-git-server/internal/store"
+	"github.com/gabihodoroaga/jynko-git-server/internal/gitserver"
+	"github.com/gabihodoroaga/jynko-git-server/internal/governance"
+	"github.com/gabihodoroaga/jynko-git-server/internal/store"
 )
 
 var (
@@ -35,14 +35,14 @@ type MergeReadiness struct {
 
 // PRDetails bundles a PullRequest with its commits, structured diff, reviews, comments, and merge readiness.
 type PRDetails struct {
-	PullRequest     *store.PullRequest      `json:"pullRequest"`
-	Repository      *store.Repository       `json:"repository"`
-	Commits         []gitserver.CommitInfo  `json:"commits"`
-	Diff            *DiffResult             `json:"diff"`
-	Reviews         []*store.PRReview       `json:"reviews"`
-	AllComments     []*store.PRComment      `json:"allComments"`
-	GeneralComments []*store.PRComment      `json:"generalComments"`
-	Readiness       MergeReadiness          `json:"readiness"`
+	PullRequest     *store.PullRequest     `json:"pullRequest"`
+	Repository      *store.Repository      `json:"repository"`
+	Commits         []gitserver.CommitInfo `json:"commits"`
+	Diff            *DiffResult            `json:"diff"`
+	Reviews         []*store.PRReview      `json:"reviews"`
+	AllComments     []*store.PRComment     `json:"allComments"`
+	GeneralComments []*store.PRComment     `json:"generalComments"`
+	Readiness       MergeReadiness         `json:"readiness"`
 }
 
 // CreatePRInput holds the parameters for opening a new Pull Request.

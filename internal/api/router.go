@@ -13,13 +13,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gabihodoroaga/jinko-git-server/internal/auth"
-	"github.com/gabihodoroaga/jinko-git-server/internal/csr"
-	"github.com/gabihodoroaga/jinko-git-server/internal/gitserver"
-	"github.com/gabihodoroaga/jinko-git-server/internal/governance"
-	"github.com/gabihodoroaga/jinko-git-server/internal/logging"
-	"github.com/gabihodoroaga/jinko-git-server/internal/pr"
-	"github.com/gabihodoroaga/jinko-git-server/internal/store"
+	"github.com/gabihodoroaga/jynko-git-server/internal/auth"
+	"github.com/gabihodoroaga/jynko-git-server/internal/csr"
+	"github.com/gabihodoroaga/jynko-git-server/internal/gitserver"
+	"github.com/gabihodoroaga/jynko-git-server/internal/governance"
+	"github.com/gabihodoroaga/jynko-git-server/internal/logging"
+	"github.com/gabihodoroaga/jynko-git-server/internal/pr"
+	"github.com/gabihodoroaga/jynko-git-server/internal/store"
 	"github.com/gin-gonic/gin"
 )
 
@@ -243,7 +243,7 @@ func (s *Server) registerRoutes() {
 			}
 		}
 		c.JSON(http.StatusOK, gin.H{
-			"service": "jinko-git-server",
+			"service": "jynko-git-server",
 			"status":  "running",
 			"hint":    "Build the Angular frontend in ./web (`npm run build`) or run `npm start` inside ./web on port 4204.",
 		})

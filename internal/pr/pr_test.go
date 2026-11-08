@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gabihodoroaga/jinko-git-server/internal/gitserver"
-	"github.com/gabihodoroaga/jinko-git-server/internal/governance"
-	"github.com/gabihodoroaga/jinko-git-server/internal/store"
+	"github.com/gabihodoroaga/jynko-git-server/internal/gitserver"
+	"github.com/gabihodoroaga/jynko-git-server/internal/governance"
+	"github.com/gabihodoroaga/jynko-git-server/internal/store"
 )
 
 func commitFilesToBareRepo(t *testing.T, bareRepoDir, branch string, files map[string]string, msg string) string {

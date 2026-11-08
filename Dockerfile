@@ -13,14 +13,14 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/jinko-git-server ./cmd/server
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/jynko-git-server ./cmd/server
 
 # Stage 3: Minimal Cloud Run runtime image with native git + ca-certificates + Angular SPA bundle
 FROM alpine:3.20
 RUN apk add --no-cache git git-daemon ca-certificates tzdata && \
     mkdir -p /tmp/git-cloud-repos /tmp/git-cloud-gcs /app/web/dist/web/browser
 WORKDIR /app
-COPY --from=go-builder /out/jinko-git-server /usr/local/bin/jinko-git-server
+COPY --from=go-builder /out/jynko-git-server /usr/local/bin/jynko-git-server
 COPY --from=web-builder /web/dist/web/browser /app/web/dist/web/browser
 
 ENV PORT=8080 \
@@ -30,4 +30,4 @@ ENV PORT=8080 \
     PACK_COMPACTION_THRESHOLD=10
 
 EXPOSE 8080
-ENTRYPOINT ["/usr/local/bin/jinko-git-server"]
+ENTRYPOINT ["/usr/local/bin/jynko-git-server"]

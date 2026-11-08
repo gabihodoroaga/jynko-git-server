@@ -1,20 +1,20 @@
 # Google Cloud Platform (GCP) Deployment & IAP Guide
 
-This document is the official, complete step-by-step guide to deploying **Jinko Git Server** (`jinko-git-server`) to Google Cloud Platform using **Google Cloud Run**, **Google Cloud Firestore**, **Google Cloud Storage (GCS)**, **Cloud Build**, and **Google Cloud Identity-Aware Proxy (IAP)**.
+This document is the official, complete step-by-step guide to deploying **jynko Git Server** (`jynko-git-server`) to Google Cloud Platform using **Google Cloud Run**, **Google Cloud Firestore**, **Google Cloud Storage (GCS)**, **Cloud Build**, and **Google Cloud Identity-Aware Proxy (IAP)**.
 
 ---
 
 ## 1. Architectural Patterns
 
-Jinko Git Server uses a unified production container packaging the compiled Go Gin REST API server, Smart HTTP Git server (`/git/*`), built-in MCP server (`/mcp`), native `git` binaries, and the Angular 19 Single Page Application (SPA), completely eliminating CORS issues and ensuring atomic deployments.
+jynko Git Server uses a unified production container packaging the compiled Go Gin REST API server, Smart HTTP Git server (`/git/*`), built-in MCP server (`/mcp`), native `git` binaries, and the Angular 19 Single Page Application (SPA), completely eliminating CORS issues and ensuring atomic deployments.
 
-Depending on your requirements and infrastructure budget, you can deploy and secure Jinko Git Server using either of two supported architecture patterns:
+Depending on your requirements and infrastructure budget, you can deploy and secure jynko Git Server using either of two supported architecture patterns:
 
 ### Pattern A: Direct Cloud Run with Native IAP (No Load Balancer, Zero Custom Domain Needed)
 *Recommended for quick deployments, internal engineering teams, dev/staging environments, or cost-conscious production setups.*
 - **Zero Load Balancer Cost**: Saves ~\$18–\$30/month in baseline Google Cloud Load Balancer infrastructure costs.
 - **Default Cloud Run URL**: Works immediately with your default `https://<service>-<hash>-<region>.a.run.app` address.
-- **Native Google Security**: Identity-Aware Proxy (IAP) directly authenticates incoming user sessions, blocks unauthenticated callers, and forwards verified identity headers (`X-Goog-Authenticated-User-Email`, `X-Goog-IAP-JWT-Assertion`) to Jinko Git Server.
+- **Native Google Security**: Identity-Aware Proxy (IAP) directly authenticates incoming user sessions, blocks unauthenticated callers, and forwards verified identity headers (`X-Goog-Authenticated-User-Email`, `X-Goog-IAP-JWT-Assertion`) to jynko Git Server.
 
 ```mermaid
 flowchart TD
@@ -85,10 +85,10 @@ export PROJECT_NUM=$(gcloud projects describe $PROJECT_ID --format='value(projec
 export REGION="europe-west3"
 export ENV_PREFIX="prd"
 export PROJECT_PREFIX="jg"
-export SERVICE_NAME="jinko-git-server-${ENV_PREFIX}"
-export GCS_BUCKET="${PROJECT_ID}-jinko-git-packs-${ENV_PREFIX}"
-export RUNNER_SA="jinko-git-runner"
-export BUILDER_SA="jinko-git-build"
+export SERVICE_NAME="jynko-git-server-${ENV_PREFIX}"
+export GCS_BUCKET="${PROJECT_ID}-jynko-git-packs-${ENV_PREFIX}"
+export RUNNER_SA="jynko-git-runner"
+export BUILDER_SA="jynko-git-build"
 export DOMAIN="git.yourdomain.com"
 ```
 
@@ -111,7 +111,7 @@ If your project does not already have a Cloud Firestore database:
 gcloud firestore databases create --location=europe-west --type=firestore-native
 ```
 > [!NOTE]
-> Jinko Git Server supports multiple projects and environments sharing the same Firestore database via automated collection prefixing (`<PROJECT_PREFIX>-<ENV_PREFIX>-repositories`):
+> jynko Git Server supports multiple projects and environments sharing the same Firestore database via automated collection prefixing (`<PROJECT_PREFIX>-<ENV_PREFIX>-repositories`):
 > - Production (`ENV_PREFIX=prd`): `jg-prd-repositories`
 > - Staging (`ENV_PREFIX=stg`): `jg-stg-repositories`
 > - Development (`ENV_PREFIX=dev`): `jg-dev-repositories`
@@ -128,12 +128,12 @@ gcloud storage buckets create gs://${GCS_BUCKET} \
 ## 3. Service Accounts & IAM Permissions
 
 ### 3.1 Runtime Service Account for Cloud Run
-Create the least-privilege service account used by the running Jinko Git Server container:
+Create the least-privilege service account used by the running jynko Git Server container:
 ```bash
 # 1. Create runtime service account
 gcloud iam service-accounts create $RUNNER_SA \
-  --description="Runtime service account for Jinko Git Server Cloud Run service" \
-  --display-name="Jinko Git Runner"
+  --description="Runtime service account for jynko Git Server Cloud Run service" \
+  --display-name="jynko Git Runner"
 
 # 2. Grant permission to read and write to Cloud Firestore
 gcloud projects add-iam-policy-binding $PROJECT_ID \
@@ -156,8 +156,8 @@ Create a dedicated build service account so Cloud Build can compile, push images
 ```bash
 # 1. Create build service account
 gcloud iam service-accounts create $BUILDER_SA \
-  --description="Build service account for Jinko Git Server Cloud Build triggers" \
-  --display-name="Jinko Git Builder"
+  --description="Build service account for jynko Git Server Cloud Build triggers" \
+  --display-name="jynko Git Builder"
 
 # 2. Allow Cloud Build to deploy to Cloud Run
 gcloud projects add-iam-policy-binding $PROJECT_ID \
@@ -193,7 +193,7 @@ gcloud iam service-accounts add-iam-policy-binding \
 To deploy manually from your local terminal using [cloudbuild.yaml](../cloudbuild.yaml):
 ```bash
 gcloud builds submit --config=cloudbuild.yaml \
-  --substitutions=_REGION=$REGION,_SERVICE_NAME=jinko-git-server,_PROJECT_PREFIX=$PROJECT_PREFIX,_ENV_PREFIX=$ENV_PREFIX,_GCS_BUCKET=$GCS_BUCKET
+  --substitutions=_REGION=$REGION,_SERVICE_NAME=jynko-git-server,_PROJECT_PREFIX=$PROJECT_PREFIX,_ENV_PREFIX=$ENV_PREFIX,_GCS_BUCKET=$GCS_BUCKET
 ```
 
 Or using the helper script [scripts/deploy-cloudrun.sh](../scripts/deploy-cloudrun.sh):
@@ -210,28 +210,28 @@ Automate deployments whenever code is pushed to your repository via **GitHub** o
 ### Option A: Trigger from GitHub (Cloud Build 2nd Gen)
 1. In the Google Cloud Console, navigate to **Cloud Build > Repositories (2nd gen)**.
 2. Select your region (`europe-west3`) and click **Create Host Connection** > **GitHub**.
-3. Authenticate with GitHub and link your repository (`gabihodoroaga/jinko-git-server`).
+3. Authenticate with GitHub and link your repository (`gabihodoroaga/jynko-git-server`).
 4. Create the build trigger via `gcloud`:
    ```bash
    gcloud builds triggers create github \
-     --name="jinko-git-github-main" \
-     --repo-name="jinko-git-server" \
+     --name="jynko-git-github-main" \
+     --repo-name="jynko-git-server" \
      --repo-owner="gabihodoroaga" \
      --branch-pattern="^main$" \
      --build-config="cloudbuild.yaml" \
      --region=$REGION \
      --service-account="projects/${PROJECT_ID}/serviceAccounts/${BUILDER_SA}@${PROJECT_ID}.iam.gserviceaccount.com" \
-     --substitutions=_REGION=$REGION,_SERVICE_NAME=jinko-git-server,_PROJECT_PREFIX=$PROJECT_PREFIX,_ENV_PREFIX=$ENV_PREFIX,_GCS_BUCKET=$GCS_BUCKET
+     --substitutions=_REGION=$REGION,_SERVICE_NAME=jynko-git-server,_PROJECT_PREFIX=$PROJECT_PREFIX,_ENV_PREFIX=$ENV_PREFIX,_GCS_BUCKET=$GCS_BUCKET
    ```
 
 ### Option B: Trigger from Google Cloud Source Repositories (Alternate)
 1. **Create the Cloud Source Repository**:
    ```bash
-   gcloud source repos create jinko-git-server
+   gcloud source repos create jynko-git-server
    ```
 2. **Push your code to Cloud Source Repositories**:
    ```bash
-   git remote add google https://source.developers.google.com/p/$PROJECT_ID/r/jinko-git-server
+   git remote add google https://source.developers.google.com/p/$PROJECT_ID/r/jynko-git-server
    git push --all google
    ```
 3. **Create the Cloud Build Trigger**:
@@ -243,7 +243,7 @@ Automate deployments whenever code is pushed to your repository via **GitHub** o
      --build-config="cloudbuild.yaml" \
      --region=$REGION \
      --service-account="projects/${PROJECT_ID}/serviceAccounts/${BUILDER_SA}@${PROJECT_ID}.iam.gserviceaccount.com" \
-     --substitutions=_REGION=$REGION,_SERVICE_NAME=jinko-git-server,_PROJECT_PREFIX=$PROJECT_PREFIX,_ENV_PREFIX=$ENV_PREFIX,_GCS_BUCKET=$GCS_BUCKET
+     --substitutions=_REGION=$REGION,_SERVICE_NAME=jynko-git-server,_PROJECT_PREFIX=$PROJECT_PREFIX,_ENV_PREFIX=$ENV_PREFIX,_GCS_BUCKET=$GCS_BUCKET
    ```
 
 ---
@@ -258,13 +258,13 @@ Choose either **Method 1 (Native Direct IAP on Cloud Run — No Load Balancer, N
    - **Internal**: Recommended for Google Workspace organizations (all employees with `@yourcompany.com` can sign in without review).
    - **External**: For personal Gmail accounts (requires adding test users under *Audience*).
 3. Fill in:
-   - **App name**: `Jinko Git Server`
+   - **App name**: `jynko Git Server`
    - **User support email**: your email
    - **Developer contact information**: your email
 4. Click **Save and Continue**.
 5. *(Required only for Method 2)* Navigate to **APIs & Services > Credentials** > **Create Credentials > OAuth client ID**:
    - **Application type**: `Web application`
-   - **Name**: `Jinko Git IAP Client`
+   - **Name**: `jynko Git IAP Client`
    - Click **Create** and save the credentials:
      ```bash
      export CLIENT_ID="your-client-id.apps.googleusercontent.com"
@@ -315,7 +315,7 @@ gcloud beta iap web add-iam-policy-binding \
 ```
 
 #### Step 1.4: (Optional) Pin `IAP_AUDIENCE` for Strict JWT Validation
-By default, Jinko Git Server validates Google's cryptographic signature on `X-Goog-IAP-JWT-Assertion` and extracts the authenticated identity from `X-Goog-Authenticated-User-Email`. To additionally enforce strict audience pinning on Direct Cloud Run IAP:
+By default, jynko Git Server validates Google's cryptographic signature on `X-Goog-IAP-JWT-Assertion` and extracts the authenticated identity from `X-Goog-Authenticated-User-Email`. To additionally enforce strict audience pinning on Direct Cloud Run IAP:
 ```bash
 export IAP_AUDIENCE="/projects/${PROJECT_NUM}/locations/${REGION}/services/${SERVICE_NAME}"
 
@@ -330,7 +330,7 @@ gcloud run services update $SERVICE_NAME \
    gcloud run services describe $SERVICE_NAME --region=$REGION --format='value(status.url)'
    ```
 2. Open the URL in your browser.
-3. You will see the Google Sign-in screen enforced by IAP. Once signed in, Jinko Git Server extracts your email and loads your repositories!
+3. You will see the Google Sign-in screen enforced by IAP. Once signed in, jynko Git Server extracts your email and loads your repositories!
 
 ---
 
@@ -341,24 +341,24 @@ If your team requires a custom corporate domain (e.g. `https://git.yourcompany.c
 #### Step 2.1: Create Serverless NEG and Backend Service
 ```bash
 # 1. Create Serverless Network Endpoint Group (NEG) pointing to the Cloud Run service
-gcloud compute network-endpoint-groups create jinko-git-neg \
+gcloud compute network-endpoint-groups create jynko-git-neg \
   --region=$REGION \
   --network-endpoint-type=serverless \
   --cloud-run-service=$SERVICE_NAME
 
 # 2. Create Global Backend Service with EXTERNAL_MANAGED scheme
-gcloud compute backend-services create jinko-git-backend \
+gcloud compute backend-services create jynko-git-backend \
   --global \
   --load-balancing-scheme=EXTERNAL_MANAGED
 
 # 3. Attach Serverless NEG to the Backend Service
-gcloud compute backend-services add-backend jinko-git-backend \
+gcloud compute backend-services add-backend jynko-git-backend \
   --global \
-  --network-endpoint-group=jinko-git-neg \
+  --network-endpoint-group=jynko-git-neg \
   --network-endpoint-group-region=$REGION
 
 # 4. Enable IAP on the Backend Service with the OAuth Client credentials
-gcloud compute backend-services update jinko-git-backend \
+gcloud compute backend-services update jynko-git-backend \
   --global \
   --iap=enabled,oauth2-client-id=$CLIENT_ID,oauth2-client-secret=$CLIENT_SECRET
 ```
@@ -366,7 +366,7 @@ gcloud compute backend-services update jinko-git-backend \
 #### Step 2.2: Configure `IAP_AUDIENCE` on Cloud Run
 Retrieve the numeric Backend Service ID and set `IAP_AUDIENCE` on Cloud Run:
 ```bash
-export BACKEND_ID=$(gcloud compute backend-services describe jinko-git-backend --global --format='value(id)')
+export BACKEND_ID=$(gcloud compute backend-services describe jynko-git-backend --global --format='value(id)')
 export IAP_AUDIENCE="/projects/${PROJECT_NUM}/global/backendServices/${BACKEND_ID}"
 
 gcloud run services update $SERVICE_NAME \
@@ -377,31 +377,31 @@ gcloud run services update $SERVICE_NAME \
 #### Step 2.3: Set Up Global IP, Google-Managed SSL & Load Balancer
 ```bash
 # 1. Reserve a Global Static External IP Address
-gcloud compute addresses create jinko-git-ip --global
+gcloud compute addresses create jynko-git-ip --global
 
-export STATIC_IP=$(gcloud compute addresses describe jinko-git-ip --global --format='value(address)')
+export STATIC_IP=$(gcloud compute addresses describe jynko-git-ip --global --format='value(address)')
 echo "Configure your DNS A Record for ${DOMAIN} pointing to: ${STATIC_IP}"
 
 # 2. Create Google-Managed SSL Certificate
-gcloud compute ssl-certificates create jinko-git-ssl-cert \
+gcloud compute ssl-certificates create jynko-git-ssl-cert \
   --domains=$DOMAIN
 
 # 3. Create URL Map routing to the Backend Service
-gcloud compute url-maps create jinko-git-url-map \
-  --default-service=jinko-git-backend
+gcloud compute url-maps create jynko-git-url-map \
+  --default-service=jynko-git-backend
 
 # 4. Create Target HTTPS Proxy with the SSL Certificate
-gcloud compute target-https-proxies create jinko-git-https-proxy \
-  --url-map=jinko-git-url-map \
-  --ssl-certificates=jinko-git-ssl-cert
+gcloud compute target-https-proxies create jynko-git-https-proxy \
+  --url-map=jynko-git-url-map \
+  --ssl-certificates=jynko-git-ssl-cert
 
 # 5. Create Global Forwarding Rule
-gcloud compute forwarding-rules create jinko-git-https-forwarding-rule \
+gcloud compute forwarding-rules create jynko-git-https-forwarding-rule \
   --load-balancing-scheme=EXTERNAL_MANAGED \
   --global \
-  --target-https-proxy=jinko-git-https-proxy \
+  --target-https-proxy=jynko-git-https-proxy \
   --ports=443 \
-  --address=jinko-git-ip
+  --address=jynko-git-ip
 ```
 
 #### Step 2.4: Lock Down Cloud Run Ingress
@@ -416,14 +416,14 @@ gcloud run services update $SERVICE_NAME \
 ```bash
 gcloud iap web add-iam-policy-binding \
   --resource-type=backend-services \
-  --service=jinko-git-backend \
+  --service=jynko-git-backend \
   --member="user:alice@yourcompany.com" \
   --role="roles/iap.httpsResourceAccessor"
 
 # Or grant access to a Google Workspace group
 gcloud iap web add-iam-policy-binding \
   --resource-type=backend-services \
-  --service=jinko-git-backend \
+  --service=jynko-git-backend \
   --member="group:engineering@yourcompany.com" \
   --role="roles/iap.httpsResourceAccessor"
 ```
@@ -435,7 +435,7 @@ gcloud iap web add-iam-policy-binding \
 For non-browser clients (`git clone`, `git push`, and `/mcp` AI agents), developers authenticate using short-lived OIDC identity tokens minted by `gcloud`:
 
 ```bash
-# Configure Git Credential Helper for your Jinko Git Server URL
+# Configure Git Credential Helper for your jynko Git Server URL
 git config --global credential."https://${DOMAIN}".helper \
   '!f() { test "$1" = get && echo "username=oauth2" && echo "password=$(gcloud auth print-identity-token)"; }; f'
 ```

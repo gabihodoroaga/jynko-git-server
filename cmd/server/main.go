@@ -10,16 +10,16 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/gabihodoroaga/jinko-git-server/internal/api"
-	"github.com/gabihodoroaga/jinko-git-server/internal/auth"
-	"github.com/gabihodoroaga/jinko-git-server/internal/config"
-	"github.com/gabihodoroaga/jinko-git-server/internal/csr"
-	"github.com/gabihodoroaga/jinko-git-server/internal/gitserver"
-	"github.com/gabihodoroaga/jinko-git-server/internal/governance"
-	"github.com/gabihodoroaga/jinko-git-server/internal/logging"
-	"github.com/gabihodoroaga/jinko-git-server/internal/mcp"
-	"github.com/gabihodoroaga/jinko-git-server/internal/pr"
-	"github.com/gabihodoroaga/jinko-git-server/internal/store"
+	"github.com/gabihodoroaga/jynko-git-server/internal/api"
+	"github.com/gabihodoroaga/jynko-git-server/internal/auth"
+	"github.com/gabihodoroaga/jynko-git-server/internal/config"
+	"github.com/gabihodoroaga/jynko-git-server/internal/csr"
+	"github.com/gabihodoroaga/jynko-git-server/internal/gitserver"
+	"github.com/gabihodoroaga/jynko-git-server/internal/governance"
+	"github.com/gabihodoroaga/jynko-git-server/internal/logging"
+	"github.com/gabihodoroaga/jynko-git-server/internal/mcp"
+	"github.com/gabihodoroaga/jynko-git-server/internal/pr"
+	"github.com/gabihodoroaga/jynko-git-server/internal/store"
 )
 
 func main() {
@@ -148,7 +148,7 @@ func main() {
 	}
 
 	go func() {
-		slog.InfoContext(ctx, "jinko-git-server listening",
+		slog.InfoContext(ctx, "jynko-git-server listening",
 			slog.String("port", cfg.Port),
 			slog.String("tmpReposDir", cfg.TmpReposDir),
 			slog.Bool("allowDevAuth", cfg.AllowDevAuth),
@@ -161,7 +161,7 @@ func main() {
 	}()
 
 	<-ctx.Done()
-	slog.InfoContext(context.Background(), "jinko-git-server shutting down")
+	slog.InfoContext(context.Background(), "jynko-git-server shutting down")
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	_ = srv.Shutdown(shutdownCtx)

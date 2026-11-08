@@ -10,7 +10,7 @@ import (
 	"strings"
 
 	"cloud.google.com/go/firestore"
-	"github.com/gabihodoroaga/jinko-git-server/internal/logging"
+	"github.com/gabihodoroaga/jynko-git-server/internal/logging"
 	"google.golang.org/api/iterator"
 )
 

@@ -18,7 +18,7 @@ import { UserMe } from './core/models/api.models';
                   d="M8 9l3 3-3 3m5 0h3M5 20h14a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"></path>
               </svg>
             </span>
-            <span>Jinko Git Server</span>
+            <span>jynko Git Server</span>
           </a>
           <nav class="hidden sm:flex items-center space-x-1 text-sm">
             <a routerLink="/" [routerLinkActiveOptions]="{ exact: true }" routerLinkActive="bg-slate-100 text-slate-900 font-medium"

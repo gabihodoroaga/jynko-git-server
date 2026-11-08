@@ -13,12 +13,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gabihodoroaga/jinko-git-server/internal/auth"
-	"github.com/gabihodoroaga/jinko-git-server/internal/csr"
-	"github.com/gabihodoroaga/jinko-git-server/internal/gitserver"
-	"github.com/gabihodoroaga/jinko-git-server/internal/governance"
-	"github.com/gabihodoroaga/jinko-git-server/internal/pr"
-	"github.com/gabihodoroaga/jinko-git-server/internal/store"
+	"github.com/gabihodoroaga/jynko-git-server/internal/auth"
+	"github.com/gabihodoroaga/jynko-git-server/internal/csr"
+	"github.com/gabihodoroaga/jynko-git-server/internal/gitserver"
+	"github.com/gabihodoroaga/jynko-git-server/internal/governance"
+	"github.com/gabihodoroaga/jynko-git-server/internal/pr"
+	"github.com/gabihodoroaga/jynko-git-server/internal/store"
 )
 
 func runGit(t *testing.T, dir string, args ...string) {
@@ -119,8 +119,8 @@ func TestGinRESTAPIEndpointsAndPersistence(t *testing.T) {
 	// 1. Create repository via POST /api/v1/repos
 	rec := doJSON(http.MethodPost, "/api/v1/repos", map[string]any{
 		"owner":       "acme",
-		"name":        "jinko-service",
-		"description": "Jinko Core Service",
+		"name":        "jynko-service",
+		"description": "jynko Core Service",
 		"visibility":  "internal",
 	})
 	if rec.Code != http.StatusCreated {
@@ -132,19 +132,19 @@ func TestGinRESTAPIEndpointsAndPersistence(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reload NewFileBackedMemoryStore: %v", err)
 	}
-	if _, err := reloadedMeta.GetRepository(ctx, store.RepoID("acme", "jinko-service")); err != nil {
-		t.Fatalf("expected acme/jinko-service to persist across restart: %v", err)
+	if _, err := reloadedMeta.GetRepository(ctx, store.RepoID("acme", "jynko-service")); err != nil {
+		t.Fatalf("expected acme/jynko-service to persist across restart: %v", err)
 	}
 
 	// Seed `main` and slash-named branch `feature/hodo-001`
-	repoID := store.RepoID("acme", "jinko-service")
+	repoID := store.RepoID("acme", "jynko-service")
 	_, err = syncMgr.WithWriteLockAndFlush(ctx, repoID, "alice@company.com", func(repoDir string, _ *store.Repository) error {
 		seedBareRepoBranch(t, repoDir, "main", map[string]string{
-			"README.md": "# Jinko Service\n",
+			"README.md": "# jynko Service\n",
 			"main.go":   "package main\nfunc main() {}\n",
 		}, "Initial commit")
 		seedBareRepoBranch(t, repoDir, "feature/hodo-001", map[string]string{
-			"README.md": "# Jinko Service\nUpdated in feature/hodo-001\n",
+			"README.md": "# jynko Service\nUpdated in feature/hodo-001\n",
 			"main.go":   "package main\nfunc hodo001() {}\nfunc main() {}\n",
 		}, "feat: hodo-001 implementation")
 		return nil
@@ -154,24 +154,24 @@ func TestGinRESTAPIEndpointsAndPersistence(t *testing.T) {
 	}
 
 	// 2. Test Tree & Blob with slash-containing branch `feature/hodo-001`
-	rec = doJSON(http.MethodGet, "/api/v1/repos/acme/jinko-service/tree?ref=feature/hodo-001", nil)
+	rec = doJSON(http.MethodGet, "/api/v1/repos/acme/jynko-service/tree?ref=feature/hodo-001", nil)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Updated in feature/hodo-001") {
 		t.Fatalf("GET /tree?ref=feature/hodo-001 failed: code=%d body=%s", rec.Code, rec.Body.String())
 	}
 
-	rec = doJSON(http.MethodGet, "/api/v1/repos/acme/jinko-service/blob?ref=feature/hodo-001&path=main.go", nil)
+	rec = doJSON(http.MethodGet, "/api/v1/repos/acme/jynko-service/blob?ref=feature/hodo-001&path=main.go", nil)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "hodo001()") {
 		t.Fatalf("GET /blob?ref=feature/hodo-001&path=main.go failed: code=%d body=%s", rec.Code, rec.Body.String())
 	}
 
-	// 3. Test Compare (`GET /api/v1/repos/acme/jinko-service/compare?base=main&head=feature/hodo-001`)
-	rec = doJSON(http.MethodGet, "/api/v1/repos/acme/jinko-service/compare?base=main&head=feature/hodo-001", nil)
+	// 3. Test Compare (`GET /api/v1/repos/acme/jynko-service/compare?base=main&head=feature/hodo-001`)
+	rec = doJSON(http.MethodGet, "/api/v1/repos/acme/jynko-service/compare?base=main&head=feature/hodo-001", nil)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"totalFiles":2`) {
 		t.Fatalf("GET /compare failed: code=%d body=%s", rec.Code, rec.Body.String())
 	}
 
 	// 4. Test PR Lifecycle (`POST /pulls`, `POST /comments`, `POST /reviews`, `POST /merge`)
-	rec = doJSON(http.MethodPost, "/api/v1/repos/acme/jinko-service/pulls", map[string]any{
+	rec = doJSON(http.MethodPost, "/api/v1/repos/acme/jynko-service/pulls", map[string]any{
 		"title":        "Implement HODO-001",
 		"description":  "Implements feature/hodo-001",
 		"sourceBranch": "feature/hodo-001",
@@ -181,7 +181,7 @@ func TestGinRESTAPIEndpointsAndPersistence(t *testing.T) {
 		t.Fatalf("POST /pulls expected 201, got %d: %s", rec.Code, rec.Body.String())
 	}
 
-	rec = doJSON(http.MethodPost, "/api/v1/repos/acme/jinko-service/pulls/1/comments", map[string]any{
+	rec = doJSON(http.MethodPost, "/api/v1/repos/acme/jynko-service/pulls/1/comments", map[string]any{
 		"body":     "Inline comment on main.go line 2",
 		"filePath": "main.go",
 		"line":     2,
@@ -191,7 +191,7 @@ func TestGinRESTAPIEndpointsAndPersistence(t *testing.T) {
 		t.Fatalf("POST /pulls/1/comments expected 201, got %d: %s", rec.Code, rec.Body.String())
 	}
 
-	rec = doJSON(http.MethodPost, "/api/v1/repos/acme/jinko-service/pulls/1/reviews", map[string]any{
+	rec = doJSON(http.MethodPost, "/api/v1/repos/acme/jynko-service/pulls/1/reviews", map[string]any{
 		"state": "APPROVED",
 		"body":  "LGTM",
 	})
@@ -199,7 +199,7 @@ func TestGinRESTAPIEndpointsAndPersistence(t *testing.T) {
 		t.Fatalf("POST /pulls/1/reviews expected 200, got %d: %s", rec.Code, rec.Body.String())
 	}
 
-	rec = doJSON(http.MethodPost, "/api/v1/repos/acme/jinko-service/pulls/1/merge", map[string]any{
+	rec = doJSON(http.MethodPost, "/api/v1/repos/acme/jynko-service/pulls/1/merge", map[string]any{
 		"strategy":           "merge",
 		"deleteSourceBranch": true,
 	})

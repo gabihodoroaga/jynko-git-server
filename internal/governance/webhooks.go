@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gabihodoroaga/jinko-git-server/internal/store"
+	"github.com/gabihodoroaga/jynko-git-server/internal/store"
 )
 
 // WebhookEvent represents the structured JSON payload sent to subscribed webhook endpoints.

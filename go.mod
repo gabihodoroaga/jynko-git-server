@@ -1,4 +1,4 @@
-module github.com/gabihodoroaga/jinko-git-server
+module github.com/gabihodoroaga/jynko-git-server
 
 go 1.27.1
 

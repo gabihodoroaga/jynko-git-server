@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gabihodoroaga/jinko-git-server/internal/store"
+	"github.com/gabihodoroaga/jynko-git-server/internal/store"
 )
 
 // handleAfterFlush is registered on `SyncManager` and automatically runs a write-through mirror push

@@ -13,8 +13,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gabihodoroaga/jinko-git-server/internal/gitserver"
-	"github.com/gabihodoroaga/jinko-git-server/internal/store"
+	"github.com/gabihodoroaga/jynko-git-server/internal/gitserver"
+	"github.com/gabihodoroaga/jynko-git-server/internal/store"
 	"golang.org/x/oauth2/google"
 )
 
@@ -46,14 +46,14 @@ func DefaultCSRRemoteURLResolver(gcpProject, csrRepoName string) string {
 
 // CSRRepoInfo describes a repository discovered in Google Cloud Source Repositories.
 type CSRRepoInfo struct {
-	FullName               string `json:"fullName"` // e.g. "projects/my-proj/repos/my-repo"
-	GCPProject             string `json:"gcpProject"`
-	Name                   string `json:"name"` // e.g. "my-repo"
-	URL                    string `json:"url"`
-	SizeBytes              int64  `json:"sizeBytes"`
-	AlreadyImported        bool   `json:"alreadyImported"`
-	ImportedRepoID         string `json:"importedRepoId,omitempty"`
-	CSRWriteThroughMirror  bool   `json:"csrWriteThroughMirror"`
+	FullName              string `json:"fullName"` // e.g. "projects/my-proj/repos/my-repo"
+	GCPProject            string `json:"gcpProject"`
+	Name                  string `json:"name"` // e.g. "my-repo"
+	URL                   string `json:"url"`
+	SizeBytes             int64  `json:"sizeBytes"`
+	AlreadyImported       bool   `json:"alreadyImported"`
+	ImportedRepoID        string `json:"importedRepoId,omitempty"`
+	CSRWriteThroughMirror bool   `json:"csrWriteThroughMirror"`
 }
 
 // ImportRequest specifies parameters for importing a repository from Cloud Source Repositories.

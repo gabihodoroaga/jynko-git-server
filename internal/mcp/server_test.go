@@ -14,12 +14,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gabihodoroaga/jinko-git-server/internal/auth"
-	"github.com/gabihodoroaga/jinko-git-server/internal/csr"
-	"github.com/gabihodoroaga/jinko-git-server/internal/gitserver"
-	"github.com/gabihodoroaga/jinko-git-server/internal/governance"
-	"github.com/gabihodoroaga/jinko-git-server/internal/pr"
-	"github.com/gabihodoroaga/jinko-git-server/internal/store"
+	"github.com/gabihodoroaga/jynko-git-server/internal/auth"
+	"github.com/gabihodoroaga/jynko-git-server/internal/csr"
+	"github.com/gabihodoroaga/jynko-git-server/internal/gitserver"
+	"github.com/gabihodoroaga/jynko-git-server/internal/governance"
+	"github.com/gabihodoroaga/jynko-git-server/internal/pr"
+	"github.com/gabihodoroaga/jynko-git-server/internal/store"
 )
 
 type roundTripFunc func(req *http.Request) (*http.Response, error)

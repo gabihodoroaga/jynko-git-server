@@ -6,8 +6,8 @@ import (
 	"path"
 	"strings"
 
-	"github.com/gabihodoroaga/jinko-git-server/internal/gitserver"
-	"github.com/gabihodoroaga/jinko-git-server/internal/store"
+	"github.com/gabihodoroaga/jynko-git-server/internal/gitserver"
+	"github.com/gabihodoroaga/jynko-git-server/internal/store"
 )
 
 // MatchBranchProtection finds all BranchProtection rules on a repository that match `refName`

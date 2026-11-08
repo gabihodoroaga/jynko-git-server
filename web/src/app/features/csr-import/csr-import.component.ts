@@ -87,7 +87,7 @@ import { CSRRepoInfo } from '../../core/models/api.models';
 
       <!-- Direct / 1-Click Import Form -->
       <div class="bg-white border border-slate-200 rounded-xl p-6 shadow-xs max-w-2xl">
-        <h2 class="text-base font-semibold text-slate-900 mb-1">Import CSR Repository into Jinko Git Server</h2>
+        <h2 class="text-base font-semibold text-slate-900 mb-1">Import CSR Repository into jynko Git Server</h2>
         <p class="text-xs text-slate-500 mb-4">
           Clones <code class="code-font">--bare</code> from Cloud Source Repositories, compacts initial packfiles to GCS, and records all branch/tag refs in Firestore.
         </p>

@@ -1,4 +1,4 @@
-# Jinko Git Server (`github.com/gabihodoroaga/jinko-git-server`)
+# jynko Git Server (`github.com/gabihodoroaga/jynko-git-server`)
 
 A cloud-native, serverless Git server, Pull Request & Code Review platform, Cloud Source Repositories (CSR) migration/write-through mirror hub, and built-in Model Context Protocol (`/mcp`) server designed for **Google Cloud Run**.
 
