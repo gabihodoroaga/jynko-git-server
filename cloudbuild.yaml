@@ -23,7 +23,7 @@ steps:
     args:
       - 'push'
       - '--all-tags'
-      - 'eu.gcr.io/$PROJECT_ID/${_SERVICE_NAME}:$SHORT_SHA'
+      - 'eu.gcr.io/$PROJECT_ID/${_SERVICE_NAME}'
 
   # 4. Deploy to Google Cloud Run (Gen2 execution environment with 2Gi RAM for /tmp bare-repo cache)
   - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk'
