@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"mime"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -22,6 +23,10 @@ import (
 	"github.com/gabihodoroaga/jynko-git-server/internal/store"
 	"github.com/gin-gonic/gin"
 )
+
+func init() {
+	_ = mime.AddExtensionType(".webmanifest", "application/manifest+json")
+}
 
 // BlobLine holds a single line of a file blob for line-numbered display.
 type BlobLine struct {
@@ -247,6 +252,14 @@ func (s *Server) registerRoutes() {
 			cleanRel := strings.TrimPrefix(filepath.Clean(urlPath), "/")
 			candidate := filepath.Join(s.cfg.SPADistDir, cleanRel)
 			if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
+				if cleanRel == "sw.js" {
+					c.Header("Service-Worker-Allowed", "/")
+					c.Header("Cache-Control", "no-cache, no-store, must-revalidate")
+					c.Header("Content-Type", "application/javascript; charset=utf-8")
+				} else if cleanRel == "manifest.webmanifest" || cleanRel == "manifest.json" {
+					c.Header("Content-Type", "application/manifest+json")
+					c.Header("Cache-Control", "no-cache")
+				}
 				c.File(candidate)
 				return
 			}

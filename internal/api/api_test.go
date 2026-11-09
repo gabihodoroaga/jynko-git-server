@@ -207,3 +207,62 @@ func TestGinRESTAPIEndpointsAndPersistence(t *testing.T) {
 		t.Fatalf("POST /pulls/1/merge failed: code=%d body=%s", rec.Code, rec.Body.String())
 	}
 }
+
+func TestPWAStaticRoutes(t *testing.T) {
+	tempDist := t.TempDir()
+	if err := os.WriteFile(filepath.Join(tempDist, "manifest.webmanifest"), []byte(`{"name":"jynko"}`), 0644); err != nil {
+		t.Fatalf("failed to create manifest: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(tempDist, "manifest.json"), []byte(`{"name":"jynko"}`), 0644); err != nil {
+		t.Fatalf("failed to create manifest.json: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(tempDist, "sw.js"), []byte(`// sw`), 0644); err != nil {
+		t.Fatalf("failed to create sw.js: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(tempDist, "index.html"), []byte(`<!doctype html><html></html>`), 0644); err != nil {
+		t.Fatalf("failed to create index.html: %v", err)
+	}
+
+	authn := auth.NewAuthenticator("test-audience", true, "alice@company.com", nil)
+	srv := NewServer(RouterConfig{
+		SPADistDir: tempDist,
+		Authn:      authn,
+	})
+
+	// 1. Test /manifest.webmanifest
+	req := httptest.NewRequest(http.MethodGet, "/manifest.webmanifest", nil)
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /manifest.webmanifest expected 200, got %d", rec.Code)
+	}
+	if !strings.Contains(rec.Header().Get("Content-Type"), "application/manifest+json") {
+		t.Errorf("expected Content-Type application/manifest+json, got %s", rec.Header().Get("Content-Type"))
+	}
+
+	// 2. Test /sw.js
+	req = httptest.NewRequest(http.MethodGet, "/sw.js", nil)
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /sw.js expected 200, got %d", rec.Code)
+	}
+	if rec.Header().Get("Service-Worker-Allowed") != "/" {
+		t.Errorf("expected Service-Worker-Allowed '/', got %s", rec.Header().Get("Service-Worker-Allowed"))
+	}
+	if !strings.Contains(rec.Header().Get("Content-Type"), "application/javascript") {
+		t.Errorf("expected Content-Type application/javascript, got %s", rec.Header().Get("Content-Type"))
+	}
+
+	// 3. Test SPA route fallback
+	req = httptest.NewRequest(http.MethodGet, "/repos/owner/repo", nil)
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /repos/owner/repo expected 200, got %d", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), "<!doctype html>") {
+		t.Errorf("expected fallback to index.html, got %s", rec.Body.String())
+	}
+}
+
