@@ -81,6 +81,9 @@ func NewGCPLogger(w io.Writer, projectID string, level slog.Level) *slog.Logger 
 			if len(groups) > 0 {
 				return a
 			}
+			if err, ok := a.Value.Any().(error); ok && err != nil {
+				return slog.String(a.Key, err.Error())
+			}
 			switch a.Key {
 			case slog.TimeKey:
 				if t, ok := a.Value.Any().(time.Time); ok {

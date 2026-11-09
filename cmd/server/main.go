@@ -63,6 +63,21 @@ func main() {
 			slog.ErrorContext(ctx, "failed to initialize FirestoreStore", slog.Any("error", err))
 			os.Exit(1)
 		}
+		// Ping Firestore to test IAM permissions and database availability right away at startup
+		pingCtx, pingCancel := context.WithTimeout(ctx, 5*time.Second)
+		if err := fsStore.Ping(pingCtx); err != nil {
+			slog.ErrorContext(ctx, "firestore connectivity check failed at startup (verify GCP_PROJECT_ID, database existence, and IAM roles/datastore.user)",
+				slog.String("gcpProjectId", cfg.GCPProjectID),
+				slog.String("database", cfg.FirestoreDatabase),
+				slog.String("rootCollection", cfg.RootCollection("repositories")),
+				slog.Any("error", err),
+			)
+		} else {
+			slog.InfoContext(ctx, "successfully verified connection to Cloud Firestore",
+				slog.String("rootCollection", cfg.RootCollection("repositories")),
+			)
+		}
+		pingCancel()
 		metaStore = fsStore
 		closers = append(closers, fsStore.Close)
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sort"
 	"strconv"
 	"strings"
@@ -20,6 +21,8 @@ import (
 // with `<projectPrefix>-<envPrefix>-<collection>` (e.g. `jg-dev-repositories`, `jg-stg-repositories`, `jg-prd-repositories`).
 type FirestoreStore struct {
 	client        *firestore.Client
+	projectID     string
+	databaseID    string
 	projectPrefix string
 	envPrefix     string
 }
@@ -51,19 +54,73 @@ func NewFirestoreStore(ctx context.Context, projectID, databaseID, projectPrefix
 		client *firestore.Client
 		err    error
 	)
-	if databaseID == "" || databaseID == "(default)" {
+	dbID := strings.TrimSpace(databaseID)
+	if dbID == "" {
+		dbID = "(default)"
+	}
+	if dbID == "(default)" {
 		client, err = firestore.NewClient(ctx, projectID)
 	} else {
-		client, err = firestore.NewClientWithDatabase(ctx, projectID, databaseID)
+		client, err = firestore.NewClientWithDatabase(ctx, projectID, dbID)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("create firestore client: %w", err)
+		return nil, fmt.Errorf("create firestore client (project=%q, db=%q): %w", projectID, dbID, err)
 	}
 	return &FirestoreStore{
 		client:        client,
+		projectID:     strings.TrimSpace(projectID),
+		databaseID:    dbID,
 		projectPrefix: projectPrefix,
 		envPrefix:     envPrefix,
 	}, nil
+}
+
+// Ping verifies connectivity to the Firestore database by attempting a 1-document read on the root repositories collection.
+func (fs *FirestoreStore) Ping(ctx context.Context) error {
+	collName := fs.RootCollectionName("repositories")
+	iter := fs.client.Collection(collName).Limit(1).Documents(ctx)
+	defer iter.Stop()
+	_, err := iter.Next()
+	if err != nil && !errors.Is(err, iterator.Done) {
+		wrapped := fs.wrapError("Ping", collName, err)
+		fs.logError(ctx, "Ping", wrapped, slog.String("collection", collName))
+		return wrapped
+	}
+	return nil
+}
+
+func (fs *FirestoreStore) logError(ctx context.Context, op string, err error, extraAttrs ...any) {
+	if err == nil || errors.Is(err, iterator.Done) || errors.Is(err, ErrNotFound) || status.Code(err) == codes.NotFound {
+		return
+	}
+	attrs := []any{
+		slog.String("store", "firestore"),
+		slog.String("op", op),
+		slog.String("project", fs.projectID),
+		slog.String("database", fs.databaseID),
+		slog.Any("error", err),
+	}
+	attrs = append(attrs, extraAttrs...)
+	slog.ErrorContext(ctx, fmt.Sprintf("firestore operation failed: %s", op), attrs...)
+}
+
+func (fs *FirestoreStore) wrapError(op, target string, err error) error {
+	if err == nil {
+		return nil
+	}
+	if errors.Is(err, ErrNotFound) || status.Code(err) == codes.NotFound {
+		return ErrNotFound
+	}
+	if errors.Is(err, ErrAlreadyExists) {
+		return ErrAlreadyExists
+	}
+	if errors.Is(err, ErrLeaseLocked) {
+		return ErrLeaseLocked
+	}
+	if errors.Is(err, ErrCASConflict) {
+		return ErrCASConflict
+	}
+	return fmt.Errorf("firestore %s [%s] (project=%q, db=%q): %w", op, target, fs.projectID, fs.databaseID, err)
 }
 
 // RootCollectionName returns the full prefixed name for the given base root collection on this store.
@@ -91,7 +148,7 @@ func (fs *FirestoreStore) CreateRepository(ctx context.Context, repo *Repository
 	applyRepoDefaults(repo)
 	docRef := fs.repoDoc(repo.ID)
 
-	return fs.client.RunTransaction(ctx, func(ctx context.Context, tx *firestore.Transaction) error {
+	err := fs.client.RunTransaction(ctx, func(ctx context.Context, tx *firestore.Transaction) error {
 		snap, err := tx.Get(docRef)
 		if err != nil && status.Code(err) != codes.NotFound {
 			return err
@@ -115,32 +172,50 @@ func (fs *FirestoreStore) CreateRepository(ctx context.Context, repo *Repository
 		}
 		return nil
 	})
+	if err != nil {
+		wrapped := fs.wrapError("CreateRepository", repo.ID, err)
+		fs.logError(ctx, "CreateRepository", wrapped, slog.String("repoId", repo.ID), slog.String("collection", fs.RootCollectionName("repositories")))
+		return wrapped
+	}
+	return nil
 }
 
 func (fs *FirestoreStore) GetRepository(ctx context.Context, repoID string) (*Repository, error) {
+	collName := fs.RootCollectionName("repositories")
 	snap, err := fs.repoDoc(repoID).Get(ctx)
 	if err != nil {
 		if status.Code(err) == codes.NotFound {
 			return nil, ErrNotFound
 		}
-		return nil, err
+		wrapped := fs.wrapError("GetRepository", repoID, err)
+		fs.logError(ctx, "GetRepository", wrapped, slog.String("repoId", repoID), slog.String("collection", collName))
+		return nil, wrapped
 	}
 	var repo Repository
 	if err := snap.DataTo(&repo); err != nil {
-		return nil, err
+		wrapped := fs.wrapError("GetRepository:decode", repoID, err)
+		fs.logError(ctx, "GetRepository:decode", wrapped, slog.String("repoId", repoID), slog.String("collection", collName))
+		return nil, wrapped
 	}
 	return &repo, nil
 }
 
 func (fs *FirestoreStore) UpdateRepository(ctx context.Context, repo *Repository) error {
 	repo.UpdatedAt = time.Now().UTC()
+	collName := fs.RootCollectionName("repositories")
 	_, err := fs.repoDoc(repo.ID).Set(ctx, repo)
-	return err
+	if err != nil {
+		wrapped := fs.wrapError("UpdateRepository", repo.ID, err)
+		fs.logError(ctx, "UpdateRepository", wrapped, slog.String("repoId", repo.ID), slog.String("collection", collName))
+		return wrapped
+	}
+	return nil
 }
 
 func (fs *FirestoreStore) ListRepositories(ctx context.Context, userEmail string) ([]*Repository, error) {
 	email := strings.ToLower(strings.TrimSpace(userEmail))
-	iter := fs.rootCollection("repositories").Documents(ctx)
+	collName := fs.RootCollectionName("repositories")
+	iter := fs.client.Collection(collName).Documents(ctx)
 	defer iter.Stop()
 
 	var result []*Repository
@@ -150,11 +225,15 @@ func (fs *FirestoreStore) ListRepositories(ctx context.Context, userEmail string
 			break
 		}
 		if err != nil {
-			return nil, err
+			wrapped := fs.wrapError("ListRepositories", collName, err)
+			fs.logError(ctx, "ListRepositories:iter", wrapped, slog.String("collection", collName), slog.String("userEmail", userEmail))
+			return nil, wrapped
 		}
 		var repo Repository
 		if err := doc.DataTo(&repo); err != nil {
-			return nil, err
+			wrapped := fs.wrapError("ListRepositories:decode", doc.Ref.ID, err)
+			fs.logError(ctx, "ListRepositories:decode", wrapped, slog.String("collection", collName), slog.String("docId", doc.Ref.ID))
+			return nil, wrapped
 		}
 		if email == "" || repo.Visibility == VisibilityInternal || strings.EqualFold(repo.OwnerEmail, email) {
 			result = append(result, &repo)
@@ -163,6 +242,8 @@ func (fs *FirestoreStore) ListRepositories(ctx context.Context, userEmail string
 		collabSnap, err := doc.Ref.Collection("collaborators").Doc(email).Get(ctx)
 		if err == nil && collabSnap.Exists() {
 			result = append(result, &repo)
+		} else if err != nil && status.Code(err) != codes.NotFound {
+			fs.logError(ctx, "ListRepositories:collabCheck", err, slog.String("repoId", repo.ID), slog.String("userEmail", email))
 		}
 	}
 	sort.Slice(result, func(i, j int) bool {
@@ -196,12 +277,17 @@ func (fs *FirestoreStore) AcquireWriteLease(ctx context.Context, repoID, holder 
 		currentGen = repo.Generation
 		return tx.Set(docRef, &repo)
 	})
-	return currentGen, err
+	if err != nil {
+		wrapped := fs.wrapError("AcquireWriteLease", repoID, err)
+		fs.logError(ctx, "AcquireWriteLease", wrapped, slog.String("repoId", repoID), slog.String("holder", holder))
+		return currentGen, wrapped
+	}
+	return currentGen, nil
 }
 
 func (fs *FirestoreStore) ReleaseWriteLease(ctx context.Context, repoID, holder string) error {
 	docRef := fs.repoDoc(repoID)
-	return fs.client.RunTransaction(ctx, func(ctx context.Context, tx *firestore.Transaction) error {
+	err := fs.client.RunTransaction(ctx, func(ctx context.Context, tx *firestore.Transaction) error {
 		snap, err := tx.Get(docRef)
 		if err != nil {
 			if status.Code(err) == codes.NotFound {
@@ -220,6 +306,12 @@ func (fs *FirestoreStore) ReleaseWriteLease(ctx context.Context, repoID, holder 
 		}
 		return nil
 	})
+	if err != nil {
+		wrapped := fs.wrapError("ReleaseWriteLease", repoID, err)
+		fs.logError(ctx, "ReleaseWriteLease", wrapped, slog.String("repoId", repoID), slog.String("holder", holder))
+		return wrapped
+	}
+	return nil
 }
 
 func (fs *FirestoreStore) CommitRepoFlush(ctx context.Context, repoID, holder string, expectedGen int64, packs []string, refs map[string]string, defaultBranch, updatedByEmail string) (*Repository, error) {
@@ -298,7 +390,12 @@ func (fs *FirestoreStore) CommitRepoFlush(ctx context.Context, repoID, holder st
 		updatedRepo = &repo
 		return nil
 	})
-	return updatedRepo, err
+	if err != nil {
+		wrapped := fs.wrapError("CommitRepoFlush", repoID, err)
+		fs.logError(ctx, "CommitRepoFlush", wrapped, slog.String("repoId", repoID), slog.String("holder", holder))
+		return nil, wrapped
+	}
+	return updatedRepo, nil
 }
 
 func (fs *FirestoreStore) GetRefs(ctx context.Context, repoID string) (map[string]string, error) {
@@ -312,11 +409,15 @@ func (fs *FirestoreStore) GetRefs(ctx context.Context, repoID string) (map[strin
 			break
 		}
 		if err != nil {
-			return nil, err
+			wrapped := fs.wrapError("GetRefs", repoID, err)
+			fs.logError(ctx, "GetRefs:iter", wrapped, slog.String("repoId", repoID))
+			return nil, wrapped
 		}
 		var r Ref
 		if err := doc.DataTo(&r); err != nil {
-			return nil, err
+			wrapped := fs.wrapError("GetRefs:decode", doc.Ref.ID, err)
+			fs.logError(ctx, "GetRefs:decode", wrapped, slog.String("repoId", repoID), slog.String("docId", doc.Ref.ID))
+			return nil, wrapped
 		}
 		refs[r.RefName] = r.SHA
 	}
@@ -330,11 +431,15 @@ func (fs *FirestoreStore) GetRef(ctx context.Context, repoID, refName string) (*
 		if status.Code(err) == codes.NotFound {
 			return nil, ErrNotFound
 		}
-		return nil, err
+		wrapped := fs.wrapError("GetRef", repoID+"/"+refName, err)
+		fs.logError(ctx, "GetRef", wrapped, slog.String("repoId", repoID), slog.String("ref", refName))
+		return nil, wrapped
 	}
 	var r Ref
 	if err := snap.DataTo(&r); err != nil {
-		return nil, err
+		wrapped := fs.wrapError("GetRef:decode", repoID+"/"+refName, err)
+		fs.logError(ctx, "GetRef:decode", wrapped, slog.String("repoId", repoID), slog.String("ref", refName))
+		return nil, wrapped
 	}
 	return &r, nil
 }
@@ -347,13 +452,23 @@ func (fs *FirestoreStore) SetCollaborator(ctx context.Context, repoID string, co
 		cp.AddedAt = time.Now().UTC()
 	}
 	_, err := fs.repoDoc(repoID).Collection("collaborators").Doc(email).Set(ctx, &cp)
-	return err
+	if err != nil {
+		wrapped := fs.wrapError("SetCollaborator", repoID+"/"+email, err)
+		fs.logError(ctx, "SetCollaborator", wrapped, slog.String("repoId", repoID), slog.String("email", email))
+		return wrapped
+	}
+	return nil
 }
 
 func (fs *FirestoreStore) RemoveCollaborator(ctx context.Context, repoID, email string) error {
 	clean := strings.ToLower(strings.TrimSpace(email))
 	_, err := fs.repoDoc(repoID).Collection("collaborators").Doc(clean).Delete(ctx)
-	return err
+	if err != nil {
+		wrapped := fs.wrapError("RemoveCollaborator", repoID+"/"+clean, err)
+		fs.logError(ctx, "RemoveCollaborator", wrapped, slog.String("repoId", repoID), slog.String("email", clean))
+		return wrapped
+	}
+	return nil
 }
 
 func (fs *FirestoreStore) GetCollaborator(ctx context.Context, repoID, email string) (*Collaborator, error) {
@@ -363,11 +478,15 @@ func (fs *FirestoreStore) GetCollaborator(ctx context.Context, repoID, email str
 		if status.Code(err) == codes.NotFound {
 			return nil, ErrNotFound
 		}
-		return nil, err
+		wrapped := fs.wrapError("GetCollaborator", repoID+"/"+clean, err)
+		fs.logError(ctx, "GetCollaborator", wrapped, slog.String("repoId", repoID), slog.String("email", clean))
+		return nil, wrapped
 	}
 	var c Collaborator
 	if err := snap.DataTo(&c); err != nil {
-		return nil, err
+		wrapped := fs.wrapError("GetCollaborator:decode", repoID+"/"+clean, err)
+		fs.logError(ctx, "GetCollaborator:decode", wrapped, slog.String("repoId", repoID), slog.String("email", clean))
+		return nil, wrapped
 	}
 	return &c, nil
 }
@@ -383,11 +502,15 @@ func (fs *FirestoreStore) ListCollaborators(ctx context.Context, repoID string) 
 			break
 		}
 		if err != nil {
-			return nil, err
+			wrapped := fs.wrapError("ListCollaborators", repoID, err)
+			fs.logError(ctx, "ListCollaborators:iter", wrapped, slog.String("repoId", repoID))
+			return nil, wrapped
 		}
 		var c Collaborator
 		if err := doc.DataTo(&c); err != nil {
-			return nil, err
+			wrapped := fs.wrapError("ListCollaborators:decode", doc.Ref.ID, err)
+			fs.logError(ctx, "ListCollaborators:decode", wrapped, slog.String("repoId", repoID), slog.String("docId", doc.Ref.ID))
+			return nil, wrapped
 		}
 		list = append(list, &c)
 	}
@@ -403,12 +526,22 @@ func (fs *FirestoreStore) UpsertBranchProtection(ctx context.Context, repoID str
 		cp.ID = EncodeRefKey(cp.Pattern)
 	}
 	_, err := fs.repoDoc(repoID).Collection("branch_protections").Doc(cp.ID).Set(ctx, &cp)
-	return err
+	if err != nil {
+		wrapped := fs.wrapError("UpsertBranchProtection", repoID+"/"+cp.ID, err)
+		fs.logError(ctx, "UpsertBranchProtection", wrapped, slog.String("repoId", repoID), slog.String("pattern", cp.Pattern))
+		return wrapped
+	}
+	return nil
 }
 
 func (fs *FirestoreStore) DeleteBranchProtection(ctx context.Context, repoID, protectionID string) error {
 	_, err := fs.repoDoc(repoID).Collection("branch_protections").Doc(protectionID).Delete(ctx)
-	return err
+	if err != nil {
+		wrapped := fs.wrapError("DeleteBranchProtection", repoID+"/"+protectionID, err)
+		fs.logError(ctx, "DeleteBranchProtection", wrapped, slog.String("repoId", repoID), slog.String("protectionId", protectionID))
+		return wrapped
+	}
+	return nil
 }
 
 func (fs *FirestoreStore) ListBranchProtections(ctx context.Context, repoID string) ([]*BranchProtection, error) {
@@ -422,11 +555,15 @@ func (fs *FirestoreStore) ListBranchProtections(ctx context.Context, repoID stri
 			break
 		}
 		if err != nil {
-			return nil, err
+			wrapped := fs.wrapError("ListBranchProtections", repoID, err)
+			fs.logError(ctx, "ListBranchProtections:iter", wrapped, slog.String("repoId", repoID))
+			return nil, wrapped
 		}
 		var bp BranchProtection
 		if err := doc.DataTo(&bp); err != nil {
-			return nil, err
+			wrapped := fs.wrapError("ListBranchProtections:decode", doc.Ref.ID, err)
+			fs.logError(ctx, "ListBranchProtections:decode", wrapped, slog.String("repoId", repoID), slog.String("docId", doc.Ref.ID))
+			return nil, wrapped
 		}
 		list = append(list, &bp)
 	}
@@ -442,18 +579,27 @@ func (fs *FirestoreStore) GetHooksConfig(ctx context.Context, repoID string) (*H
 		if status.Code(err) == codes.NotFound {
 			return &HooksConfig{}, nil
 		}
-		return nil, err
+		wrapped := fs.wrapError("GetHooksConfig", repoID, err)
+		fs.logError(ctx, "GetHooksConfig", wrapped, slog.String("repoId", repoID))
+		return nil, wrapped
 	}
 	var cfg HooksConfig
 	if err := snap.DataTo(&cfg); err != nil {
-		return nil, err
+		wrapped := fs.wrapError("GetHooksConfig:decode", repoID, err)
+		fs.logError(ctx, "GetHooksConfig:decode", wrapped, slog.String("repoId", repoID))
+		return nil, wrapped
 	}
 	return &cfg, nil
 }
 
 func (fs *FirestoreStore) SaveHooksConfig(ctx context.Context, repoID string, cfg *HooksConfig) error {
 	_, err := fs.repoDoc(repoID).Collection("settings").Doc("hooks_config").Set(ctx, cfg)
-	return err
+	if err != nil {
+		wrapped := fs.wrapError("SaveHooksConfig", repoID, err)
+		fs.logError(ctx, "SaveHooksConfig", wrapped, slog.String("repoId", repoID))
+		return wrapped
+	}
+	return nil
 }
 
 func (fs *FirestoreStore) CreateWebhook(ctx context.Context, repoID string, hook *Webhook) error {
@@ -462,12 +608,22 @@ func (fs *FirestoreStore) CreateWebhook(ctx context.Context, repoID string, hook
 		cp.ID = fmt.Sprintf("wh-%d", time.Now().UnixNano())
 	}
 	_, err := fs.repoDoc(repoID).Collection("webhooks").Doc(cp.ID).Set(ctx, &cp)
-	return err
+	if err != nil {
+		wrapped := fs.wrapError("CreateWebhook", repoID+"/"+cp.ID, err)
+		fs.logError(ctx, "CreateWebhook", wrapped, slog.String("repoId", repoID), slog.String("webhookId", cp.ID))
+		return wrapped
+	}
+	return nil
 }
 
 func (fs *FirestoreStore) DeleteWebhook(ctx context.Context, repoID, webhookID string) error {
 	_, err := fs.repoDoc(repoID).Collection("webhooks").Doc(webhookID).Delete(ctx)
-	return err
+	if err != nil {
+		wrapped := fs.wrapError("DeleteWebhook", repoID+"/"+webhookID, err)
+		fs.logError(ctx, "DeleteWebhook", wrapped, slog.String("repoId", repoID), slog.String("webhookId", webhookID))
+		return wrapped
+	}
+	return nil
 }
 
 func (fs *FirestoreStore) ListWebhooks(ctx context.Context, repoID string) ([]*Webhook, error) {
@@ -481,11 +637,15 @@ func (fs *FirestoreStore) ListWebhooks(ctx context.Context, repoID string) ([]*W
 			break
 		}
 		if err != nil {
-			return nil, err
+			wrapped := fs.wrapError("ListWebhooks", repoID, err)
+			fs.logError(ctx, "ListWebhooks:iter", wrapped, slog.String("repoId", repoID))
+			return nil, wrapped
 		}
 		var wh Webhook
 		if err := doc.DataTo(&wh); err != nil {
-			return nil, err
+			wrapped := fs.wrapError("ListWebhooks:decode", doc.Ref.ID, err)
+			fs.logError(ctx, "ListWebhooks:decode", wrapped, slog.String("repoId", repoID), slog.String("docId", doc.Ref.ID))
+			return nil, wrapped
 		}
 		list = append(list, &wh)
 	}
@@ -497,7 +657,12 @@ func (fs *FirestoreStore) UpdateWebhookDelivery(ctx context.Context, repoID, web
 		{Path: "lastStatusCode", Value: statusCode},
 		{Path: "lastDeliveryAt", Value: deliveredAt},
 	})
-	return err
+	if err != nil {
+		wrapped := fs.wrapError("UpdateWebhookDelivery", repoID+"/"+webhookID, err)
+		fs.logError(ctx, "UpdateWebhookDelivery", wrapped, slog.String("repoId", repoID), slog.String("webhookId", webhookID))
+		return wrapped
+	}
+	return nil
 }
 
 func (fs *FirestoreStore) CreatePullRequest(ctx context.Context, repoID string, pr *PullRequest) (*PullRequest, error) {
@@ -531,20 +696,30 @@ func (fs *FirestoreStore) CreatePullRequest(ctx context.Context, repoID string, 
 		created = &cp
 		return nil
 	})
-	return created, err
+	if err != nil {
+		wrapped := fs.wrapError("CreatePullRequest", repoID, err)
+		fs.logError(ctx, "CreatePullRequest", wrapped, slog.String("repoId", repoID))
+		return nil, wrapped
+	}
+	return created, nil
 }
 
 func (fs *FirestoreStore) GetPullRequest(ctx context.Context, repoID string, number int) (*PullRequest, error) {
-	snap, err := fs.repoDoc(repoID).Collection("pull_requests").Doc(strconv.Itoa(number)).Get(ctx)
+	numStr := strconv.Itoa(number)
+	snap, err := fs.repoDoc(repoID).Collection("pull_requests").Doc(numStr).Get(ctx)
 	if err != nil {
 		if status.Code(err) == codes.NotFound {
 			return nil, ErrNotFound
 		}
-		return nil, err
+		wrapped := fs.wrapError("GetPullRequest", fmt.Sprintf("%s#%d", repoID, number), err)
+		fs.logError(ctx, "GetPullRequest", wrapped, slog.String("repoId", repoID), slog.Int("pr", number))
+		return nil, wrapped
 	}
 	var pr PullRequest
 	if err := snap.DataTo(&pr); err != nil {
-		return nil, err
+		wrapped := fs.wrapError("GetPullRequest:decode", fmt.Sprintf("%s#%d", repoID, number), err)
+		fs.logError(ctx, "GetPullRequest:decode", wrapped, slog.String("repoId", repoID), slog.Int("pr", number))
+		return nil, wrapped
 	}
 	return &pr, nil
 }
@@ -552,7 +727,12 @@ func (fs *FirestoreStore) GetPullRequest(ctx context.Context, repoID string, num
 func (fs *FirestoreStore) UpdatePullRequest(ctx context.Context, repoID string, pr *PullRequest) error {
 	pr.UpdatedAt = time.Now().UTC()
 	_, err := fs.repoDoc(repoID).Collection("pull_requests").Doc(strconv.Itoa(pr.Number)).Set(ctx, pr)
-	return err
+	if err != nil {
+		wrapped := fs.wrapError("UpdatePullRequest", fmt.Sprintf("%s#%d", repoID, pr.Number), err)
+		fs.logError(ctx, "UpdatePullRequest", wrapped, slog.String("repoId", repoID), slog.Int("pr", pr.Number))
+		return wrapped
+	}
+	return nil
 }
 
 func (fs *FirestoreStore) ListPullRequests(ctx context.Context, repoID, statusFilter string) ([]*PullRequest, error) {
@@ -566,11 +746,15 @@ func (fs *FirestoreStore) ListPullRequests(ctx context.Context, repoID, statusFi
 			break
 		}
 		if err != nil {
-			return nil, err
+			wrapped := fs.wrapError("ListPullRequests", repoID, err)
+			fs.logError(ctx, "ListPullRequests:iter", wrapped, slog.String("repoId", repoID), slog.String("statusFilter", statusFilter))
+			return nil, wrapped
 		}
 		var pr PullRequest
 		if err := doc.DataTo(&pr); err != nil {
-			return nil, err
+			wrapped := fs.wrapError("ListPullRequests:decode", doc.Ref.ID, err)
+			fs.logError(ctx, "ListPullRequests:decode", wrapped, slog.String("repoId", repoID), slog.String("docId", doc.Ref.ID))
+			return nil, wrapped
 		}
 		if statusFilter != "" && statusFilter != "all" && pr.Status != statusFilter {
 			continue
@@ -589,7 +773,12 @@ func (fs *FirestoreStore) UpsertPRReview(ctx context.Context, repoID string, num
 	cp.ReviewerEmail = email
 	cp.UpdatedAt = time.Now().UTC()
 	_, err := fs.repoDoc(repoID).Collection("pull_requests").Doc(strconv.Itoa(number)).Collection("reviews").Doc(email).Set(ctx, &cp)
-	return err
+	if err != nil {
+		wrapped := fs.wrapError("UpsertPRReview", fmt.Sprintf("%s#%d:%s", repoID, number, email), err)
+		fs.logError(ctx, "UpsertPRReview", wrapped, slog.String("repoId", repoID), slog.Int("pr", number), slog.String("reviewer", email))
+		return wrapped
+	}
+	return nil
 }
 
 func (fs *FirestoreStore) ListPRReviews(ctx context.Context, repoID string, number int) ([]*PRReview, error) {
@@ -603,11 +792,15 @@ func (fs *FirestoreStore) ListPRReviews(ctx context.Context, repoID string, numb
 			break
 		}
 		if err != nil {
-			return nil, err
+			wrapped := fs.wrapError("ListPRReviews", fmt.Sprintf("%s#%d", repoID, number), err)
+			fs.logError(ctx, "ListPRReviews:iter", wrapped, slog.String("repoId", repoID), slog.Int("pr", number))
+			return nil, wrapped
 		}
 		var rev PRReview
 		if err := doc.DataTo(&rev); err != nil {
-			return nil, err
+			wrapped := fs.wrapError("ListPRReviews:decode", doc.Ref.ID, err)
+			fs.logError(ctx, "ListPRReviews:decode", wrapped, slog.String("repoId", repoID), slog.Int("pr", number), slog.String("docId", doc.Ref.ID))
+			return nil, wrapped
 		}
 		list = append(list, &rev)
 	}
@@ -626,7 +819,12 @@ func (fs *FirestoreStore) AddPRComment(ctx context.Context, repoID string, numbe
 		cp.CreatedAt = time.Now().UTC()
 	}
 	_, err := fs.repoDoc(repoID).Collection("pull_requests").Doc(strconv.Itoa(number)).Collection("comments").Doc(cp.ID).Set(ctx, &cp)
-	return err
+	if err != nil {
+		wrapped := fs.wrapError("AddPRComment", fmt.Sprintf("%s#%d", repoID, number), err)
+		fs.logError(ctx, "AddPRComment", wrapped, slog.String("repoId", repoID), slog.Int("pr", number))
+		return wrapped
+	}
+	return nil
 }
 
 func (fs *FirestoreStore) ListPRComments(ctx context.Context, repoID string, number int) ([]*PRComment, error) {
@@ -640,11 +838,15 @@ func (fs *FirestoreStore) ListPRComments(ctx context.Context, repoID string, num
 			break
 		}
 		if err != nil {
-			return nil, err
+			wrapped := fs.wrapError("ListPRComments", fmt.Sprintf("%s#%d", repoID, number), err)
+			fs.logError(ctx, "ListPRComments:iter", wrapped, slog.String("repoId", repoID), slog.Int("pr", number))
+			return nil, wrapped
 		}
 		var c PRComment
 		if err := doc.DataTo(&c); err != nil {
-			return nil, err
+			wrapped := fs.wrapError("ListPRComments:decode", doc.Ref.ID, err)
+			fs.logError(ctx, "ListPRComments:decode", wrapped, slog.String("repoId", repoID), slog.Int("pr", number), slog.String("docId", doc.Ref.ID))
+			return nil, wrapped
 		}
 		list = append(list, &c)
 	}

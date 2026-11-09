@@ -110,7 +110,21 @@ func gcpRequestLoggerMiddleware(projectID string) gin.HandlerFunc {
 			attrs = append(attrs, slog.Any("userEmail", userEmail))
 		}
 
+		var errDetail string
+		if len(c.Errors) > 0 {
+			errDetail = c.Errors.String()
+		} else if he, ok := c.Get("handlerError"); ok {
+			errDetail = fmt.Sprint(he)
+		}
+		if errDetail != "" {
+			attrs = append(attrs, slog.String("error", errDetail))
+		}
+
 		msg := fmt.Sprintf("%s %s -> %d", c.Request.Method, c.Request.URL.Path, status)
+		if errDetail != "" && status >= 400 {
+			msg = fmt.Sprintf("%s %s -> %d: %s", c.Request.Method, c.Request.URL.Path, status, errDetail)
+		}
+
 		switch {
 		case status >= 500:
 			slog.ErrorContext(c.Request.Context(), msg, attrs...)
@@ -250,6 +264,45 @@ func (s *Server) registerRoutes() {
 	})
 }
 
+func (s *Server) respondInternalError(c *gin.Context, opMsg string, err error) {
+	_ = c.Error(err)
+	if err != nil {
+		c.Set("handlerError", err.Error())
+		slog.ErrorContext(c.Request.Context(), opMsg,
+			slog.String("path", c.Request.URL.Path),
+			slog.String("method", c.Request.Method),
+			slog.Int("status", http.StatusInternalServerError),
+			slog.Any("error", err),
+		)
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"error": fmt.Sprintf("%s: %v", opMsg, err),
+		})
+		return
+	}
+	slog.ErrorContext(c.Request.Context(), opMsg,
+		slog.String("path", c.Request.URL.Path),
+		slog.String("method", c.Request.Method),
+		slog.Int("status", http.StatusInternalServerError),
+	)
+	c.JSON(http.StatusInternalServerError, gin.H{"error": opMsg})
+}
+
+func (s *Server) respondClientError(c *gin.Context, status int, msg string, err error) {
+	fullMsg := msg
+	if err != nil {
+		_ = c.Error(err)
+		c.Set("handlerError", err.Error())
+		fullMsg = fmt.Sprintf("%s: %v", msg, err)
+	}
+	slog.WarnContext(c.Request.Context(), msg,
+		slog.String("path", c.Request.URL.Path),
+		slog.String("method", c.Request.Method),
+		slog.Int("status", status),
+		slog.Any("error", err),
+	)
+	c.JSON(status, gin.H{"error": fullMsg})
+}
+
 func (s *Server) checkAccess(c *gin.Context, requiredRole string) (*store.Repository, string, string, bool) {
 	ctx := c.Request.Context()
 	userEmail := auth.UserFromContext(ctx)
@@ -263,6 +316,8 @@ func (s *Server) checkAccess(c *gin.Context, requiredRole string) (*store.Reposi
 		if errors.Is(err, store.ErrNotFound) || strings.Contains(err.Error(), "not found") {
 			status = http.StatusNotFound
 		}
+		_ = c.Error(err)
+		c.Set("handlerError", err.Error())
 		c.JSON(status, gin.H{"error": err.Error()})
 		return nil, "", "", false
 	}
@@ -288,7 +343,7 @@ func (s *Server) handleListRepos(c *gin.Context) {
 
 	repos, err := s.cfg.Meta.ListRepositories(ctx, userEmail)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		s.respondInternalError(c, "failed to list repositories", err)
 		return
 	}
 	out := make([]*store.Repository, 0, len(repos))
@@ -340,11 +395,13 @@ func (s *Server) handleCreateRepo(c *gin.Context) {
 		AutoDeleteSourceBranch: true,
 	}
 	if err := s.cfg.Meta.CreateRepository(ctx, repo); err != nil {
-		status := http.StatusInternalServerError
 		if errors.Is(err, store.ErrAlreadyExists) {
-			status = http.StatusConflict
+			_ = c.Error(err)
+			c.Set("handlerError", err.Error())
+			c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+			return
 		}
-		c.JSON(status, gin.H{"error": err.Error()})
+		s.respondInternalError(c, "failed to create repository", err)
 		return
 	}
 	c.JSON(http.StatusCreated, repo)
@@ -404,7 +461,7 @@ func (s *Server) handleUpdateRepo(c *gin.Context) {
 	}
 
 	if err := s.cfg.Meta.UpdateRepository(c.Request.Context(), repo); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		s.respondInternalError(c, "failed to update repository", err)
 		return
 	}
 	c.JSON(http.StatusOK, repo)
@@ -428,7 +485,7 @@ func (s *Server) handleGetTree(c *gin.Context) {
 
 	repoDir, _, release, err := s.cfg.SyncMgr.HydrateRepo(ctx, repoID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		s.respondInternalError(c, "failed to hydrate repository tree", err)
 		return
 	}
 	defer release()
@@ -484,13 +541,13 @@ func (s *Server) handleGetBlob(c *gin.Context) {
 	}
 	blobPath := strings.Trim(strings.TrimSpace(c.Query("path")), "/")
 	if blobPath == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "path query parameter is required"})
+		s.respondClientError(c, http.StatusBadRequest, "path query parameter is required", nil)
 		return
 	}
 
 	repoDir, _, release, err := s.cfg.SyncMgr.HydrateRepo(ctx, repoID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		s.respondInternalError(c, "failed to hydrate repository blob", err)
 		return
 	}
 	defer release()
@@ -498,7 +555,7 @@ func (s *Server) handleGetBlob(c *gin.Context) {
 	fullRef := store.NormalizeBranchRef(ref)
 	raw, err := gitserver.ReadBlob(ctx, repoDir, fullRef, blobPath)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		s.respondClientError(c, http.StatusNotFound, "file not found", err)
 		return
 	}
 
@@ -535,7 +592,7 @@ func (s *Server) handleGetCommits(c *gin.Context) {
 
 	repoDir, _, release, err := s.cfg.SyncMgr.HydrateRepo(ctx, repoID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		s.respondInternalError(c, "failed to hydrate repository commits", err)
 		return
 	}
 	defer release()
@@ -610,7 +667,7 @@ func (s *Server) handleListPulls(c *gin.Context) {
 	status := strings.TrimSpace(c.DefaultQuery("status", store.PRStatusOpen))
 	prs, err := s.cfg.Meta.ListPullRequests(ctx, repoID, status)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		s.respondInternalError(c, "failed to list pull requests", err)
 		return
 	}
 	if prs == nil {
@@ -843,7 +900,7 @@ func (s *Server) handleUpsertCollaborator(c *gin.Context) {
 		Role:  strings.ToLower(strings.TrimSpace(body.Role)),
 	}
 	if err := s.cfg.Meta.SetCollaborator(c.Request.Context(), repoID, collab); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		s.respondInternalError(c, "failed to save collaborator", err)
 		return
 	}
 	c.JSON(http.StatusOK, collab)
@@ -856,7 +913,7 @@ func (s *Server) handleRemoveCollaborator(c *gin.Context) {
 	}
 	email := strings.ToLower(strings.TrimSpace(c.Param("email")))
 	if err := s.cfg.Meta.RemoveCollaborator(c.Request.Context(), repoID, email); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		s.respondInternalError(c, "failed to remove collaborator", err)
 		return
 	}
 	c.Status(http.StatusNoContent)
@@ -881,19 +938,19 @@ func (s *Server) handleUpsertProtection(c *gin.Context) {
 	}
 	var bp store.BranchProtection
 	if err := c.ShouldBindJSON(&bp); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		s.respondClientError(c, http.StatusBadRequest, "invalid protection body", err)
 		return
 	}
 	bp.Pattern = strings.TrimSpace(bp.Pattern)
 	if bp.Pattern == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "pattern is required"})
+		s.respondClientError(c, http.StatusBadRequest, "pattern is required", nil)
 		return
 	}
 	if bp.ID == "" {
 		bp.ID = store.EncodeRefKey(bp.Pattern)
 	}
 	if err := s.cfg.Meta.UpsertBranchProtection(c.Request.Context(), repoID, &bp); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		s.respondInternalError(c, "failed to save branch protection", err)
 		return
 	}
 	c.JSON(http.StatusOK, bp)
@@ -906,7 +963,7 @@ func (s *Server) handleDeleteProtection(c *gin.Context) {
 	}
 	id := strings.TrimSpace(c.Param("id"))
 	if err := s.cfg.Meta.DeleteBranchProtection(c.Request.Context(), repoID, id); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		s.respondInternalError(c, "failed to delete branch protection", err)
 		return
 	}
 	c.Status(http.StatusNoContent)
@@ -919,7 +976,7 @@ func (s *Server) handleGetHooks(c *gin.Context) {
 	}
 	cfg, err := s.cfg.Meta.GetHooksConfig(c.Request.Context(), repoID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		s.respondInternalError(c, "failed to get hooks configuration", err)
 		return
 	}
 	c.JSON(http.StatusOK, cfg)
@@ -932,11 +989,11 @@ func (s *Server) handleSaveHooks(c *gin.Context) {
 	}
 	var cfg store.HooksConfig
 	if err := c.ShouldBindJSON(&cfg); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		s.respondClientError(c, http.StatusBadRequest, "invalid hooks configuration body", err)
 		return
 	}
 	if err := s.cfg.Meta.SaveHooksConfig(c.Request.Context(), repoID, &cfg); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		s.respondInternalError(c, "failed to save hooks configuration", err)
 		return
 	}
 	c.JSON(http.StatusOK, cfg)
@@ -961,12 +1018,12 @@ func (s *Server) handleCreateWebhook(c *gin.Context) {
 	}
 	var wh store.Webhook
 	if err := c.ShouldBindJSON(&wh); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		s.respondClientError(c, http.StatusBadRequest, "invalid webhook body", err)
 		return
 	}
 	wh.TargetURL = strings.TrimSpace(wh.TargetURL)
 	if wh.TargetURL == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "targetUrl is required"})
+		s.respondClientError(c, http.StatusBadRequest, "targetUrl is required", nil)
 		return
 	}
 	if len(wh.Events) == 0 {
@@ -974,7 +1031,7 @@ func (s *Server) handleCreateWebhook(c *gin.Context) {
 	}
 	wh.Active = true
 	if err := s.cfg.Meta.CreateWebhook(c.Request.Context(), repoID, &wh); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		s.respondInternalError(c, "failed to create webhook", err)
 		return
 	}
 	c.JSON(http.StatusCreated, wh)
@@ -987,7 +1044,7 @@ func (s *Server) handleDeleteWebhook(c *gin.Context) {
 	}
 	id := strings.TrimSpace(c.Param("id"))
 	if err := s.cfg.Meta.DeleteWebhook(c.Request.Context(), repoID, id); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		s.respondInternalError(c, "failed to delete webhook", err)
 		return
 	}
 	c.Status(http.StatusNoContent)
@@ -995,17 +1052,17 @@ func (s *Server) handleDeleteWebhook(c *gin.Context) {
 
 func (s *Server) handleListCSRRepos(c *gin.Context) {
 	if s.cfg.CSRSvc == nil {
-		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "CSR integration service is not configured"})
+		s.respondClientError(c, http.StatusServiceUnavailable, "CSR integration service is not configured", nil)
 		return
 	}
 	project := strings.TrimSpace(c.Query("project"))
 	if project == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "project query parameter is required"})
+		s.respondClientError(c, http.StatusBadRequest, "project query parameter is required", nil)
 		return
 	}
 	repos, err := s.cfg.CSRSvc.ListProjectRepos(c.Request.Context(), project)
 	if err != nil {
-		c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
+		s.respondInternalError(c, "failed to list Cloud Source Repositories", err)
 		return
 	}
 	if repos == nil {
