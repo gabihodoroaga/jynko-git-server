@@ -34,6 +34,14 @@ import { UserMe } from './core/models/api.models';
         </div>
 
         <div class="flex items-center space-x-3 text-xs">
+          <a routerLink="/new"
+             class="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold shadow-xs transition cursor-pointer">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v16m8-8H4"></path>
+            </svg>
+            <span>New Repository</span>
+          </a>
+
           <button type="button"
                   commandfor="cli-mcp-dialog"
                   command="show-modal"

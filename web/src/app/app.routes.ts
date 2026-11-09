@@ -1,5 +1,6 @@
 import { Routes } from '@angular/router';
 import { DashboardComponent } from './features/dashboard/dashboard.component';
+import { RepoCreateComponent } from './features/repo-create/repo-create.component';
 import { CsrImportComponent } from './features/csr-import/csr-import.component';
 import { RepoShellComponent } from './features/repo/repo-shell.component';
 import { CodeBrowserComponent } from './features/repo/code-browser/code-browser.component';
@@ -10,6 +11,8 @@ import { RepoSettingsComponent } from './features/repo/settings/repo-settings.co
 
 export const routes: Routes = [
   { path: '', component: DashboardComponent },
+  { path: 'new', component: RepoCreateComponent },
+  { path: 'repos/new', redirectTo: 'new' },
   { path: 'csr/import', component: CsrImportComponent },
   {
     path: 'r/:owner/:repo',
