@@ -108,6 +108,14 @@ func (a *Authenticator) AuthenticateRequest(r *http.Request) (string, error) {
 		}
 	}
 
+	// 4. Basic Auth credential helper carrying an OIDC JWT as password (e.g. username=oauth2, password=<token>).
+	if _, pass, ok := r.BasicAuth(); ok && strings.Count(pass, ".") == 2 {
+		email, err := a.validator(r.Context(), pass, a.iapAudience)
+		if err == nil && email != "" {
+			return strings.ToLower(strings.TrimSpace(email)), nil
+		}
+	}
+
 	// 3. Development / local test mode fallback (never enabled in production unless ALLOW_DEV_AUTH=true).
 	if a.allowDevAuth {
 		if devHeader := strings.TrimSpace(r.Header.Get("X-Dev-User-Email")); devHeader != "" {

@@ -130,17 +130,89 @@ import { BlobResponse, BranchItem, CommitInfo, TreeEntry } from '../../../core/m
         <!-- Directory Tree View -->
         @if (entries().length === 0) {
           <!-- Empty Repo Quickstart Instructions -->
-          <div class="bg-white border border-slate-200 rounded-xl p-6 shadow-xs space-y-4">
-            <div>
-              <h3 class="text-base font-semibold text-slate-900">Quick Setup — Push Your First Commit</h3>
-              <p class="text-xs text-slate-500 mt-0.5">This bare repository is initialized and ready to receive Git pushes over Smart HTTP.</p>
+          <div class="bg-white border border-slate-200 rounded-xl p-6 shadow-xs space-y-5">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200">
+              <div>
+                <h3 class="text-base font-semibold text-slate-900">Quick Setup — Push Your First Commit</h3>
+                <p class="text-xs text-slate-500 mt-0.5">This bare repository is initialized and ready to receive Git pushes over Smart HTTP.</p>
+              </div>
+              <div class="flex items-center space-x-1 bg-slate-100 p-0.5 rounded-lg text-xs font-medium">
+                <button type="button"
+                        (click)="setupMode.set('iap')"
+                        [class]="setupMode() === 'iap' ? 'bg-white text-sky-700 shadow-xs' : 'text-slate-600 hover:text-slate-900'"
+                        class="px-2.5 py-1 rounded-md transition cursor-pointer flex items-center gap-1">
+                  <span>🔑</span>
+                  <span>GCP IAP Auth</span>
+                </button>
+                <button type="button"
+                        (click)="setupMode.set('standard')"
+                        [class]="setupMode() === 'standard' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'"
+                        class="px-2.5 py-1 rounded-md transition cursor-pointer">
+                  Standard / Dev
+                </button>
+              </div>
             </div>
-            <pre class="code-font text-xs bg-slate-900 text-slate-100 p-4 rounded-lg overflow-x-auto">git clone {{ origin }}/git/{{ owner() }}/{{ repoName() }}.git
+
+            @if (setupMode() === 'iap') {
+              <div class="space-y-4">
+                <div class="space-y-1.5">
+                  <div class="flex items-center justify-between text-xs">
+                    <span class="font-semibold text-slate-800">1. One-time Setup: Git Credential Helper (via gcloud)</span>
+                    <button type="button" (click)="copySnippet(credentialHelperCmd(), 'helper')"
+                            class="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 font-medium transition cursor-pointer">
+                      {{ copiedHelper() ? 'Copied!' : 'Copy Helper' }}
+                    </button>
+                  </div>
+                  <p class="text-xs text-slate-600">
+                    Configures Git to automatically fetch authenticated Google identity tokens for every pull and push:
+                  </p>
+                  <pre class="code-font text-xs bg-slate-900 text-slate-100 p-3.5 rounded-lg overflow-x-auto whitespace-pre-wrap">{{ credentialHelperCmd() }}</pre>
+                </div>
+
+                <div class="space-y-1.5">
+                  <div class="flex items-center justify-between text-xs">
+                    <span class="font-semibold text-slate-800">2. Clone and push your first commit</span>
+                    <button type="button" (click)="copySnippet(pushCommands(), 'push')"
+                            class="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 font-medium transition cursor-pointer">
+                      {{ copiedPush() ? 'Copied!' : 'Copy Commands' }}
+                    </button>
+                  </div>
+                  <pre class="code-font text-xs bg-slate-900 text-slate-100 p-4 rounded-lg overflow-x-auto whitespace-pre-wrap">git clone {{ origin }}/git/{{ owner() }}/{{ repoName() }}.git
 cd {{ repoName() }}
 echo "# {{ repoName() }}" &gt; README.md
 git add README.md
 git commit -m "chore: initial commit"
 git push -u origin main</pre>
+                </div>
+
+                <div class="text-[11px] text-slate-600 bg-sky-50/70 border border-sky-100 rounded-lg p-3 space-y-1">
+                  <div class="flex items-center justify-between">
+                    <span class="font-medium text-slate-800">💡 Or single-command quick clone without global config:</span>
+                    <button type="button" (click)="copySnippet(singleCloneCmd(), 'single')"
+                            class="px-2 py-0.5 rounded bg-white hover:bg-slate-50 text-slate-700 border border-sky-200 font-medium transition cursor-pointer">
+                      {{ copiedSingle() ? 'Copied!' : 'Copy Single Command' }}
+                    </button>
+                  </div>
+                  <code class="code-font text-[11px] block text-slate-800 bg-white p-2 rounded border border-sky-200 select-all overflow-x-auto">{{ singleCloneCmd() }}</code>
+                </div>
+              </div>
+            } @else {
+              <div class="space-y-2">
+                <div class="flex items-center justify-between text-xs">
+                  <span class="font-semibold text-slate-800">Clone and push initial commit</span>
+                  <button type="button" (click)="copySnippet(pushCommands(), 'push')"
+                          class="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 font-medium transition cursor-pointer">
+                    {{ copiedPush() ? 'Copied!' : 'Copy Commands' }}
+                  </button>
+                </div>
+                <pre class="code-font text-xs bg-slate-900 text-slate-100 p-4 rounded-lg overflow-x-auto whitespace-pre-wrap">git clone {{ origin }}/git/{{ owner() }}/{{ repoName() }}.git
+cd {{ repoName() }}
+echo "# {{ repoName() }}" &gt; README.md
+git add README.md
+git commit -m "chore: initial commit"
+git push -u origin main</pre>
+              </div>
+            }
           </div>
         } @else {
           <div class="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
@@ -217,6 +289,44 @@ export class CodeBrowserComponent implements OnInit {
   readonly showCommits = signal<boolean>(false);
   readonly commits = signal<CommitInfo[]>([]);
   readonly origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:8084';
+
+  readonly setupMode = signal<'iap' | 'standard'>('iap');
+  readonly copiedHelper = signal<boolean>(false);
+  readonly copiedPush = signal<boolean>(false);
+  readonly copiedSingle = signal<boolean>(false);
+
+  credentialHelperCmd(): string {
+    return `git config --global credential."${this.origin}".helper '!f() { test "$1" = get && echo "username=oauth2" && echo "password=$(gcloud auth print-identity-token)"; }; f'`;
+  }
+
+  singleCloneCmd(): string {
+    return `git -c http.extraHeader="Authorization: Bearer $(gcloud auth print-identity-token)" clone ${this.origin}/git/${this.owner()}/${this.repoName()}.git`;
+  }
+
+  pushCommands(): string {
+    return `git clone ${this.origin}/git/${this.owner()}/${this.repoName()}.git
+cd ${this.repoName()}
+echo "# ${this.repoName()}" > README.md
+git add README.md
+git commit -m "chore: initial commit"
+git push -u origin main`;
+  }
+
+  copySnippet(text: string, type: 'helper' | 'push' | 'single'): void {
+    if (typeof navigator !== 'undefined' && navigator.clipboard) {
+      navigator.clipboard.writeText(text);
+      if (type === 'helper') {
+        this.copiedHelper.set(true);
+        setTimeout(() => this.copiedHelper.set(false), 1800);
+      } else if (type === 'push') {
+        this.copiedPush.set(true);
+        setTimeout(() => this.copiedPush.set(false), 1800);
+      } else if (type === 'single') {
+        this.copiedSingle.set(true);
+        setTimeout(() => this.copiedSingle.set(false), 1800);
+      }
+    }
+  }
 
   readonly breadcrumbs = computed(() => {
     const p = this.currentPath();
