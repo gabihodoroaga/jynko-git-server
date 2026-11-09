@@ -3,8 +3,22 @@
   accent-color: #0284c7;
 }
 
+html, body {
+  overflow-x: hidden;
+  -webkit-tap-highlight-color: transparent;
+}
+
 .code-font {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+}
+
+/* Touch-optimized horizontal scrolling */
+.scrollbar-none {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
 }
 
 /* Native <dialog> animations & backdrop */
@@ -28,7 +42,7 @@ dialog::backdrop {
   }
 }
 
-/* Diff line hover-only inline comment button */
+/* Diff line inline comment button */
 .diff-line-row .inline-comment-btn {
   opacity: 0;
   transition: opacity 120ms ease-in-out;
@@ -37,6 +51,16 @@ dialog::backdrop {
 .diff-line-row:hover .inline-comment-btn,
 .diff-line-row:focus-within .inline-comment-btn {
   opacity: 1;
+}
+
+/* On touch/mobile devices without pointer hover, show subtle button */
+@media (hover: none) {
+  .diff-line-row .inline-comment-btn {
+    opacity: 0.6;
+  }
+  .diff-line-row:active .inline-comment-btn {
+    opacity: 1;
+  }
 }
 
 /* Responsive table wrapper using CSS Container Queries */

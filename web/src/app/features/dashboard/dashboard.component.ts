@@ -22,7 +22,7 @@ import { Repository } from '../../core/models/api.models';
                  [ngModel]="searchQuery()"
                  (ngModelChange)="searchQuery.set($event)"
                  placeholder="Filter repositories..."
-                 class="px-3 py-1.5 text-xs rounded-lg border border-slate-300 bg-white text-slate-900 focus:outline-none focus:border-sky-500 w-44 sm:w-52" />
+                 class="px-3 py-1.5 text-xs rounded-lg border border-slate-300 bg-white text-slate-900 focus:outline-none focus:border-sky-500 w-full sm:w-52 flex-1 sm:flex-none" />
           <div class="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs">
             <button type="button" (click)="visibilityFilter.set('')"
                     [class]="visibilityFilter() === '' ? 'bg-white text-slate-900 shadow-2xs font-medium px-2.5 py-1 rounded-md' : 'text-slate-600 hover:text-slate-900 px-2.5 py-1 rounded-md'">
@@ -53,7 +53,7 @@ import { Repository } from '../../core/models/api.models';
           Loading repositories...
         </div>
       } @else if (filteredRepos().length === 0) {
-        <div class="bg-white border border-slate-200 rounded-xl p-10 text-center space-y-4 shadow-xs">
+        <div class="bg-white border border-slate-200 rounded-xl p-6 sm:p-10 text-center space-y-4 shadow-xs">
           <div class="w-12 h-12 mx-auto rounded-full bg-slate-100 flex items-center justify-center text-slate-500">
             <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
@@ -66,16 +66,16 @@ import { Repository } from '../../core/models/api.models';
               Create a new repository to get started, or import existing repositories from Google Cloud Source Repositories.
             </p>
           </div>
-          <div class="flex items-center justify-center gap-3 pt-1">
+          <div class="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-2.5 pt-1 max-w-md mx-auto">
             <a routerLink="/new"
-               class="inline-flex items-center space-x-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shadow-xs transition">
+               class="inline-flex items-center justify-center space-x-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shadow-xs transition">
               <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v16m8-8H4"></path>
               </svg>
               <span>New Repository</span>
             </a>
             <a routerLink="/csr/import"
-               class="inline-flex items-center space-x-1.5 px-4 py-2 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-medium transition">
+               class="inline-flex items-center justify-center space-x-1.5 px-4 py-2 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-medium transition text-center">
               <span>Import from Cloud Source Repositories</span>
             </a>
           </div>
@@ -84,42 +84,43 @@ import { Repository } from '../../core/models/api.models';
         <div class="space-y-3">
           @for (repo of filteredRepos(); track repo.id) {
             <div class="bg-white border border-slate-200 hover:border-sky-300 rounded-xl p-4 transition shadow-xs">
-              <div class="flex items-start justify-between gap-4">
-                <div class="space-y-1">
+              <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-2 sm:gap-4">
+                <div class="space-y-1 min-w-0">
                   <div class="flex items-center flex-wrap gap-2">
                     <a [routerLink]="['/r', repo.owner, repo.name]"
-                       class="text-base font-semibold text-sky-600 hover:text-sky-700 hover:underline">
+                       class="text-base font-semibold text-sky-600 hover:text-sky-700 hover:underline break-all">
                       {{ repo.owner }}/{{ repo.name }}
                     </a>
-                    <span class="px-2 py-0.5 text-[11px] rounded-full border font-medium"
+                    <span class="px-2 py-0.5 text-[11px] rounded-full border font-medium shrink-0"
                           [class]="repo.visibility === 'internal' ? 'bg-sky-50 text-sky-700 border-sky-200' : 'bg-slate-100 text-slate-700 border-slate-200'">
                       {{ repo.visibility }}
                     </span>
                     @if (repo.csrRepoName) {
-                      <span class="px-2 py-0.5 text-[11px] rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-medium">
+                      <span class="px-2 py-0.5 text-[11px] rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-medium truncate max-w-full">
                         CSR: {{ repo.csrProject }}/{{ repo.csrRepoName }}
                         @if (repo.csrWriteThroughMirror) { (Write-Through) }
                       </span>
                     }
                   </div>
                   @if (repo.description) {
-                    <p class="text-sm text-slate-600">{{ repo.description }}</p>
+                    <p class="text-sm text-slate-600 break-words">{{ repo.description }}</p>
                   }
                 </div>
-                <div class="text-right text-xs text-slate-500 shrink-0">
-                  <div class="code-font">gen #{{ repo.generation }}</div>
-                  <div class="mt-0.5">{{ repo.packs.length || 0 }} pack(s)</div>
+                <div class="text-left sm:text-right text-xs text-slate-500 shrink-0 flex sm:flex-col items-center sm:items-end gap-2 sm:gap-0.5">
+                  <span class="code-font bg-slate-50 sm:bg-transparent px-1.5 sm:px-0 py-0.5 rounded border sm:border-0 border-slate-200">gen #{{ repo.generation }}</span>
+                  <span>{{ repo.packs.length || 0 }} pack(s)</span>
                 </div>
               </div>
               <div class="mt-3 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between text-xs text-slate-500 gap-2">
-                <div class="flex items-center space-x-3">
+                <div class="flex items-center space-x-2 sm:space-x-3">
                   <span>Default: <strong class="code-font text-slate-700">{{ shortBranch(repo.defaultBranch) }}</strong></span>
-                  <span>Strategy: <strong class="text-slate-700">{{ repo.defaultMergeStrategy }}</strong></span>
+                  <span class="hidden xs:inline text-slate-300">•</span>
+                  <span class="hidden xs:inline">Strategy: <strong class="text-slate-700">{{ repo.defaultMergeStrategy }}</strong></span>
                 </div>
-                <div class="flex items-center space-x-3">
-                  <a [routerLink]="['/r', repo.owner, repo.name, 'pulls']" class="text-slate-600 hover:text-sky-600 font-medium">Pull Requests</a>
-                  <a [routerLink]="['/r', repo.owner, repo.name, 'compare']" class="text-slate-600 hover:text-sky-600 font-medium">Compare</a>
-                  <a [routerLink]="['/r', repo.owner, repo.name, 'settings']" class="text-slate-600 hover:text-sky-600 font-medium">Settings</a>
+                <div class="flex items-center space-x-1 sm:space-x-3">
+                  <a [routerLink]="['/r', repo.owner, repo.name, 'pulls']" class="px-2 py-1 rounded hover:bg-slate-100 text-slate-600 hover:text-sky-600 font-medium transition">Pull Requests</a>
+                  <a [routerLink]="['/r', repo.owner, repo.name, 'compare']" class="px-2 py-1 rounded hover:bg-slate-100 text-slate-600 hover:text-sky-600 font-medium transition">Compare</a>
+                  <a [routerLink]="['/r', repo.owner, repo.name, 'settings']" class="px-2 py-1 rounded hover:bg-slate-100 text-slate-600 hover:text-sky-600 font-medium transition">Settings</a>
                 </div>
               </div>
             </div>

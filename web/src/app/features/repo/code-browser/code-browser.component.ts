@@ -13,14 +13,14 @@ import { BlobResponse, BranchItem, CommitInfo, TreeEntry } from '../../../core/m
   template: `
     <div class="space-y-4">
       <!-- Branch Selector, Breadcrumbs & Compare Shortcut -->
-      <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-xs flex flex-wrap items-center justify-between gap-3">
-        <div class="flex flex-wrap items-center gap-2.5">
+      <div class="bg-white border border-slate-200 rounded-xl p-3 sm:p-3.5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-2 sm:gap-2.5">
           <!-- Reactive Branch Selector (supports branch names containing '/') -->
-          <div class="flex items-center space-x-2">
+          <div class="flex items-center space-x-1.5 sm:space-x-2">
             <span class="text-xs font-medium text-slate-500">Branch:</span>
             <select [ngModel]="currentRef()"
                     (ngModelChange)="onSwitchBranch($event)"
-                    class="px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-300 text-slate-900 text-xs font-medium code-font focus:outline-none focus:border-sky-500">
+                    class="px-2.5 sm:px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-300 text-slate-900 text-xs font-medium code-font focus:outline-none focus:border-sky-500 max-w-[150px] xs:max-w-[200px] sm:max-w-none">
               @for (b of branches(); track b.refName) {
                 <option [value]="b.name">{{ b.name }} {{ b.isDefault ? '(default)' : '' }}</option>
               }
@@ -36,10 +36,10 @@ import { BlobResponse, BranchItem, CommitInfo, TreeEntry } from '../../../core/m
             @for (crumb of breadcrumbs(); track crumb.fullPath; let last = $last) {
               <span class="text-slate-400">/</span>
               @if (last && viewMode() === 'blob') {
-                <span class="px-2 py-1 text-slate-900 font-semibold">{{ crumb.name }}</span>
+                <span class="px-2 py-1 text-slate-900 font-semibold truncate max-w-[150px]">{{ crumb.name }}</span>
               } @else {
                 <button type="button" (click)="navigateToTree(crumb.fullPath)"
-                        class="px-2 py-1 rounded hover:bg-slate-100 text-sky-600 font-medium cursor-pointer">
+                        class="px-2 py-1 rounded hover:bg-slate-100 text-sky-600 font-medium cursor-pointer truncate max-w-[150px]">
                   {{ crumb.name }}
                 </button>
               }
@@ -49,12 +49,12 @@ import { BlobResponse, BranchItem, CommitInfo, TreeEntry } from '../../../core/m
 
         <div class="flex items-center space-x-2 text-xs">
           <button type="button" (click)="toggleCommitsPanel()"
-                  class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium transition cursor-pointer">
-            {{ showCommits() ? 'Hide Commits' : 'Commit History' }}
+                  class="flex-1 sm:flex-none text-center px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium transition cursor-pointer">
+            {{ showCommits() ? 'Hide Commits' : 'Commits' }}
           </button>
           <a [routerLink]="['/r', owner(), repoName(), 'compare']"
              [queryParams]="{ head: currentRef() }"
-             class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-medium transition">
+             class="flex-1 sm:flex-none text-center px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-medium transition">
             Compare / Open PR
           </a>
         </div>
@@ -62,14 +62,14 @@ import { BlobResponse, BranchItem, CommitInfo, TreeEntry } from '../../../core/m
 
       <!--Latest Commit Banner -->
       @if (latestCommit(); as c) {
-        <div class="bg-white border border-slate-200 rounded-xl px-4 py-2.5 shadow-2xs flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div class="bg-white border border-slate-200 rounded-xl px-3.5 sm:px-4 py-2.5 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 text-xs">
           <div class="flex items-center space-x-2 truncate">
-            <span class="font-semibold text-slate-800">{{ c.authorName }}</span>
+            <span class="font-semibold text-slate-800 shrink-0">{{ c.authorName }}</span>
             <span class="text-slate-600 truncate">{{ c.subject }}</span>
           </div>
-          <div class="flex items-center space-x-3 text-slate-500 shrink-0">
-            <span class="code-font px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200">{{ c.shortSha }}</span>
-            <span>{{ c.committedAt | date:'medium' }}</span>
+          <div class="flex items-center space-x-2 sm:space-x-3 text-slate-500 shrink-0">
+            <span class="code-font px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200 text-[11px]">{{ c.shortSha }}</span>
+            <span class="text-[11px]">{{ c.committedAt | date:'mediumDate' }}</span>
           </div>
         </div>
       }

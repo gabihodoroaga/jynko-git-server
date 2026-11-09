@@ -12,27 +12,31 @@ import { BranchItem, CommitInfo, DiffResult } from '../../../core/models/api.mod
   template: `
     <div class="space-y-5">
       <!-- Base & Head Branch Selector -->
-      <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-xs flex flex-wrap items-center justify-between gap-4">
+      <div class="bg-white border border-slate-200 rounded-xl p-3.5 sm:p-4 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
         <div>
           <h2 class="text-base font-semibold text-slate-900">Compare Branches &amp; Open Pull Request</h2>
           <p class="text-xs text-slate-500">Select target (base) and source (head) branches to inspect commits and unified diffs</p>
         </div>
         <div class="flex flex-wrap items-center gap-2 text-xs">
-          <span class="text-slate-500 font-medium">Base:</span>
-          <select [ngModel]="baseBranch()" (ngModelChange)="onChangeBranches($event, headBranch())"
-                  class="px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-300 text-slate-900 code-font font-medium">
-            @for (b of branches(); track b.refName) {
-              <option [value]="b.name">{{ b.name }}</option>
-            }
-          </select>
+          <div class="flex items-center space-x-1.5">
+            <span class="text-slate-500 font-medium">Base:</span>
+            <select [ngModel]="baseBranch()" (ngModelChange)="onChangeBranches($event, headBranch())"
+                    class="px-2.5 sm:px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-300 text-slate-900 code-font font-medium max-w-[130px] xs:max-w-none">
+              @for (b of branches(); track b.refName) {
+                <option [value]="b.name">{{ b.name }}</option>
+              }
+            </select>
+          </div>
           <span class="text-slate-400 font-bold">←</span>
-          <span class="text-slate-500 font-medium">Compare (Head):</span>
-          <select [ngModel]="headBranch()" (ngModelChange)="onChangeBranches(baseBranch(), $event)"
-                  class="px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-300 text-slate-900 code-font font-medium">
-            @for (b of branches(); track b.refName) {
-              <option [value]="b.name">{{ b.name }}</option>
-            }
-          </select>
+          <div class="flex items-center space-x-1.5">
+            <span class="text-slate-500 font-medium">Head:</span>
+            <select [ngModel]="headBranch()" (ngModelChange)="onChangeBranches(baseBranch(), $event)"
+                    class="px-2.5 sm:px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-300 text-slate-900 code-font font-medium max-w-[130px] xs:max-w-none">
+              @for (b of branches(); track b.refName) {
+                <option [value]="b.name">{{ b.name }}</option>
+              }
+            </select>
+          </div>
         </div>
       </div>
 

@@ -19,20 +19,20 @@ import { DiffLine, PRDetailsResponse } from '../../../core/models/api.models';
       @if (details(); as d) {
       <div class="space-y-6">
         <!-- PR Title & Status Header -->
-        <div class="bg-white border border-slate-200 rounded-xl p-5 shadow-xs space-y-3">
-          <div class="flex flex-wrap items-start justify-between gap-4">
-            <div class="space-y-1">
-              <div class="flex items-center flex-wrap gap-2.5">
-                <span class="px-2.5 py-0.5 text-xs rounded-full font-semibold border"
+        <div class="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 shadow-xs space-y-3">
+          <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-3 sm:gap-4">
+            <div class="space-y-1 min-w-0">
+              <div class="flex items-center flex-wrap gap-2">
+                <span class="px-2.5 py-0.5 text-xs rounded-full font-semibold border shrink-0"
                       [class]="d.pullRequest.status === 'open' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : (d.pullRequest.status === 'merged' ? 'bg-purple-50 text-purple-700 border-purple-200' : 'bg-slate-100 text-slate-600 border-slate-200')">
                   {{ d.pullRequest.status | uppercase }}
                 </span>
-                <h1 class="text-lg font-bold text-slate-900">
+                <h1 class="text-base sm:text-lg font-bold text-slate-900 break-words">
                   {{ d.pullRequest.title }} <span class="text-slate-400 font-normal">#{{ d.pullRequest.number }}</span>
                 </h1>
               </div>
-              <div class="text-xs text-slate-500 flex items-center flex-wrap gap-2">
-                <span><strong class="text-slate-800">{{ d.pullRequest.authorEmail }}</strong> wants to merge {{ d.commits.length }} commit(s) into</span>
+              <div class="text-xs text-slate-500 flex items-center flex-wrap gap-1.5 sm:gap-2">
+                <span class="truncate max-w-[200px]"><strong class="text-slate-800">{{ d.pullRequest.authorEmail }}</strong> wants to merge {{ d.commits.length }} commit(s) into</span>
                 <code class="code-font px-2 py-0.5 rounded bg-slate-100 text-slate-800 border border-slate-200">{{ shortRef(d.pullRequest.targetBranch) }}</code>
                 <span>from</span>
                 <code class="code-font px-2 py-0.5 rounded bg-slate-100 text-slate-800 border border-slate-200">{{ shortRef(d.pullRequest.sourceBranch) }}</code>
@@ -41,7 +41,7 @@ import { DiffLine, PRDetailsResponse } from '../../../core/models/api.models';
 
             @if (d.pullRequest.status === 'open') {
               <button type="button" (click)="onClosePR()"
-                      class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-rose-50 hover:text-rose-700 text-slate-700 border border-slate-200 text-xs font-medium transition cursor-pointer">
+                      class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-rose-50 hover:text-rose-700 text-slate-700 border border-slate-200 text-xs font-medium transition cursor-pointer self-start sm:self-auto shrink-0">
                 Close Pull Request
               </button>
             }
@@ -219,9 +219,9 @@ import { DiffLine, PRDetailsResponse } from '../../../core/models/api.models';
 
           @for (file of d.diff.files; track file.displayPath) {
             <div class="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
-              <div class="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between text-xs">
-                <span class="code-font font-semibold text-slate-900">{{ file.displayPath }}</span>
-                <div class="space-x-2 code-font">
+              <div class="px-3.5 sm:px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-xs">
+                <span class="code-font font-semibold text-slate-900 break-all">{{ file.displayPath }}</span>
+                <div class="space-x-2 code-font shrink-0">
                   <span class="text-emerald-600 font-medium">+{{ file.additions }}</span>
                   <span class="text-rose-600 font-medium">-{{ file.deletions }}</span>
                 </div>

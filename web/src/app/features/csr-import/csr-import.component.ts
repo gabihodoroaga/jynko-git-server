@@ -14,19 +14,19 @@ import { CSRRepoInfo } from '../../core/models/api.models';
       <div class="bg-white border border-slate-200 rounded-xl p-6 shadow-xs">
         <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
-            <div class="flex items-center space-x-2">
-              <h1 class="text-lg font-semibold text-slate-900">Cloud Source Repositories (CSR) Migration &amp; Mirror Hub</h1>
+            <div class="flex items-center flex-wrap gap-2">
+              <h1 class="text-base sm:text-lg font-semibold text-slate-900">Cloud Source Repositories (CSR) Migration &amp; Mirror Hub</h1>
               <span class="px-2 py-0.5 text-xs rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-medium">Pattern A Write-Through</span>
             </div>
             <p class="text-xs text-slate-600 mt-1">
               Discover repositories in Google Cloud Source Repositories, import all branches &amp; tags into GCS + Firestore, and optionally keep CSR synchronized on every push or PR merge.
             </p>
           </div>
-          <form (ngSubmit)="discoverRepos()" class="flex items-center gap-2">
+          <form (ngSubmit)="discoverRepos()" class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
             <input type="text" name="gcpProject" [(ngModel)]="gcpProject" placeholder="GCP Project ID (e.g. my-gcp-project)" required
-                   class="px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900 text-sm focus:outline-none focus:border-sky-500 w-64" />
+                   class="w-full sm:w-64 px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900 text-sm focus:outline-none focus:border-sky-500" />
             <button type="submit" [disabled]="loading()"
-                    class="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white text-sm font-medium transition cursor-pointer">
+                    class="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white text-sm font-medium transition cursor-pointer whitespace-nowrap">
               {{ loading() ? 'Scanning...' : 'List CSR Repos' }}
             </button>
           </form>

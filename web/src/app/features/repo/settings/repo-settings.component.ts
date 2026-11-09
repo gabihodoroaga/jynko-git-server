@@ -39,7 +39,7 @@ import {
               <input type="text" name="desc" [(ngModel)]="r.description"
                      class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900" />
             </div>
-            <div class="grid grid-cols-2 gap-3">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label class="block font-medium text-slate-700 mb-1">Visibility</label>
                 <select name="vis" [(ngModel)]="r.visibility"
@@ -79,19 +79,19 @@ import {
         </div>
 
         <!-- 2. Collaborators & Fine-Grained RBAC -->
-        <div class="bg-white border border-slate-200 rounded-xl p-5 shadow-xs space-y-4">
+        <div class="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 shadow-xs space-y-4">
           <h2 class="text-sm font-semibold text-slate-900">2. Collaborators &amp; IAP RBAC</h2>
-          <form (ngSubmit)="addCollaborator()" class="flex items-center gap-2 text-xs">
+          <form (ngSubmit)="addCollaborator()" class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 text-xs">
             <input type="email" name="collabEmail" [(ngModel)]="newCollabEmail" required placeholder="engineer@company.com"
-                   class="flex-1 px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900" />
+                   class="w-full sm:flex-1 px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900" />
             <select name="collabRole" [(ngModel)]="newCollabRole"
-                    class="px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900">
+                    class="w-full sm:w-auto px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900">
               <option value="read">read</option>
               <option value="write">write</option>
               <option value="admin">admin</option>
             </select>
             <button type="submit"
-                    class="px-3.5 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold cursor-pointer">
+                    class="w-full sm:w-auto px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold cursor-pointer">
               Grant
             </button>
           </form>
@@ -99,12 +99,12 @@ import {
           <div class="divide-y divide-slate-200 border border-slate-200 rounded-lg">
             @for (c of collaborators(); track c.email) {
               <div class="px-3 py-2 flex items-center justify-between text-xs">
-                <div>
+                <div class="truncate max-w-[200px] xs:max-w-xs">
                   <span class="font-medium text-slate-900">{{ c.email }}</span>
-                  <span class="ml-2 px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">{{ c.role }}</span>
+                  <span class="ml-2 px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200 text-[11px]">{{ c.role }}</span>
                 </div>
                 <button type="button" (click)="removeCollaborator(c.email)"
-                        class="text-rose-600 hover:underline cursor-pointer">Remove</button>
+                        class="text-rose-600 hover:underline cursor-pointer text-xs shrink-0 ml-2">Remove</button>
               </div>
             } @empty {
               <div class="p-3 text-xs text-slate-500 text-center">No additional collaborators configured.</div>
@@ -113,10 +113,10 @@ import {
         </div>
 
         <!-- 3. Protected Branches & CODEOWNERS -->
-        <div class="bg-white border border-slate-200 rounded-xl p-5 shadow-xs space-y-4">
+        <div class="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 shadow-xs space-y-4">
           <h2 class="text-sm font-semibold text-slate-900">3. Protected Branches &amp; CODEOWNERS</h2>
           <form (ngSubmit)="saveProtection()" class="space-y-3 text-xs">
-            <div class="grid grid-cols-2 gap-3">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label class="block font-medium text-slate-700 mb-1">Branch Pattern</label>
                 <input type="text" name="pattern" [(ngModel)]="protForm.pattern" required placeholder="main or release/*"
@@ -128,7 +128,7 @@ import {
                        class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900" />
               </div>
             </div>
-            <div class="grid grid-cols-2 gap-2">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <label class="flex items-center space-x-2">
                 <input type="checkbox" name="blockDirect" [(ngModel)]="protForm.blockDirectPush" />
                 <span>Block direct pushes</span>
@@ -171,10 +171,10 @@ import {
         </div>
 
         <!-- 4. Built-in Pre-Receive Policy Hooks -->
-        <div class="bg-white border border-slate-200 rounded-xl p-5 shadow-xs space-y-4">
+        <div class="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 shadow-xs space-y-4">
           <h2 class="text-sm font-semibold text-slate-900">4. Pre-Receive Policy Hooks</h2>
           <form (ngSubmit)="saveHooks()" class="space-y-3 text-xs">
-            <div class="grid grid-cols-2 gap-3">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label class="block font-medium text-slate-700 mb-1">Commit Message Regex</label>
                 <input type="text" name="commitRegex" [(ngModel)]="hooks().commitMsgRegex" placeholder="^(feat|fix|chore):"
@@ -203,12 +203,12 @@ import {
         </div>
 
         <!-- 5. Outbound Async Webhooks -->
-        <div class="bg-white border border-slate-200 rounded-xl p-5 shadow-xs space-y-4">
+        <div class="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 shadow-xs space-y-4">
           <h2 class="text-sm font-semibold text-slate-900">5. Outbound Webhooks (HMAC-SHA256)</h2>
           <form (ngSubmit)="createWebhook()" class="space-y-2.5 text-xs">
             <input type="url" name="whUrl" [(ngModel)]="newWebhookUrl" required placeholder="https://ci.example.com/webhook"
                    class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900" />
-            <div class="flex items-center gap-2">
+            <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
               <input type="text" name="whSecret" [(ngModel)]="newWebhookSecret" placeholder="HMAC Secret"
                      class="flex-1 px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900" />
               <button type="submit"
