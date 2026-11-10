@@ -1,0 +1,217 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"flag"
+	"fmt"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/gabihodoroaga/jynko-git-server/internal/desktopauth"
+)
+
+const version = "1.0.0"
+
+func main() {
+	if len(os.Args) < 2 {
+		printUsage()
+		os.Exit(1)
+	}
+
+	ctx := context.Background()
+
+	switch os.Args[1] {
+	case "login":
+		runLogin(ctx, os.Args[2:])
+	case "token":
+		runToken(ctx)
+	case "whoami", "status":
+		runWhoami()
+	case "logout":
+		runLogout()
+	case "credential-helper":
+		runCredentialHelper(ctx, os.Args[2:])
+	case "setup-git":
+		runSetupGit(os.Args[2:])
+	case "version", "--version", "-v":
+		fmt.Printf("jynko version %s\n", version)
+	case "help", "--help", "-h":
+		printUsage()
+	default:
+		fmt.Fprintf(os.Stderr, "Error: unknown command %q\n\n", os.Args[1])
+		printUsage()
+		os.Exit(1)
+	}
+}
+
+func printUsage() {
+	fmt.Println(`jynko - Developer CLI & Git Credential Helper for jynko Git Server
+
+Usage:
+  jynko <command> [arguments]
+
+Available Commands:
+  login              Authenticate with Google via Desktop OAuth flow
+  token              Print a valid Google OIDC ID token (auto-refreshes if needed)
+  whoami / status    Show the currently authenticated user and token status
+  logout             Clear locally stored credentials
+  credential-helper  Git credential helper protocol handler (called automatically by Git)
+  setup-git          Configure local Git credentials and aliases for jynko Git Server
+  version            Print CLI version
+
+Examples:
+  # 1. Login once (embedded Desktop OAuth credentials used automatically)
+  jynko login
+
+  # 2. Configure Git to automatically authenticate with your server
+  jynko setup-git --host="jinko-git-server-prd-32362200361.europe-west3.run.app"
+
+  # 3. Clone and push using standard Git!
+  git jclone https://jinko-git-server-prd-32362200361.europe-west3.run.app/git/gabriel/test.git`)
+}
+
+func runLogin(ctx context.Context, args []string) {
+	fs := flag.NewFlagSet("login", flag.ExitOnError)
+	clientID := fs.String("client-id", "", "Google Desktop OAuth Client ID (optional, defaults to embedded client ID)")
+	clientSecret := fs.String("client-secret", "", "Google Desktop OAuth Client Secret (optional, defaults to embedded secret)")
+	port := fs.Int("port", desktopauth.DefaultPort, "Local callback port")
+	_ = fs.Parse(args)
+
+	id := strings.TrimSpace(*clientID)
+	secret := strings.TrimSpace(*clientSecret)
+
+	if id == "" {
+		id = os.Getenv("JYNKO_CLIENT_ID")
+		if id == "" {
+			id = os.Getenv("DESKTOP_CLIENT_ID")
+		}
+	}
+	if secret == "" {
+		secret = os.Getenv("JYNKO_CLIENT_SECRET")
+		if secret == "" {
+			secret = os.Getenv("DESKTOP_CLIENT_SECRET")
+		}
+	}
+
+	// Fallback to existing saved credentials if already present
+	if id == "" {
+		if existing, err := desktopauth.LoadCredentials(); err == nil && existing.ClientID != "" {
+			id = existing.ClientID
+			if secret == "" {
+				secret = existing.ClientSecret
+			}
+		}
+	}
+
+	// Fallback to build-time injected default OAuth credentials (-ldflags)
+	if id == "" {
+		id = desktopauth.DefaultClientID
+	}
+	if secret == "" {
+		secret = desktopauth.DefaultClientSecret
+	}
+
+	// Interactive prompt fallback for local/dev builds without -ldflags injection
+	if id == "" {
+		reader := bufio.NewReader(os.Stdin)
+		fmt.Print("Enter Google Desktop OAuth Client ID: ")
+		line, _ := reader.ReadString('\n')
+		id = strings.TrimSpace(line)
+		if id != "" && secret == "" {
+			fmt.Print("Enter Google Desktop OAuth Client Secret (optional, press Enter to skip): ")
+			secLine, _ := reader.ReadString('\n')
+			secret = strings.TrimSpace(secLine)
+		}
+	}
+
+	opts := desktopauth.LoginOptions{
+		ClientID:     id,
+		ClientSecret: secret,
+		Port:         *port,
+	}
+
+	creds, err := desktopauth.Login(ctx, opts)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error: login failed: %v\n", err)
+		os.Exit(1)
+	}
+
+	fmt.Printf("\n✓ Successfully authenticated as %s\n", creds.Email)
+	fmt.Printf("✓ Credentials saved securely in ~/.config/jynko/auth.json\n")
+	fmt.Printf("✓ Tokens will auto-refresh silently in the background.\n")
+}
+
+func runToken(ctx context.Context) {
+	token, err := desktopauth.GetValidIDToken(ctx)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		os.Exit(1)
+	}
+	// Print raw token to stdout with no extra newlines or prefixes for clean subshell piping
+	fmt.Print(token)
+}
+
+func runWhoami() {
+	creds, err := desktopauth.LoadCredentials()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "%v\n", err)
+		os.Exit(1)
+	}
+
+	path, _ := desktopauth.CredentialsPath()
+	now := time.Now()
+	remaining := creds.ExpiresAt.Sub(now).Round(time.Second)
+
+	displayClientID := creds.ClientID
+	if displayClientID == "" {
+		displayClientID = desktopauth.DefaultClientID
+	}
+
+	fmt.Printf("Authenticated User : %s\n", creds.Email)
+	fmt.Printf("OAuth Client ID    : %s\n", displayClientID)
+	if remaining > 0 {
+		fmt.Printf("ID Token Status    : Valid (expires in %s at %s)\n", remaining, creds.ExpiresAt.Local().Format("15:04:05"))
+	} else {
+		fmt.Printf("ID Token Status    : Expired (will auto-refresh on next use)\n")
+	}
+	hasRefresh := "No"
+	if creds.RefreshToken != "" {
+		hasRefresh = "Yes (silent auto-refresh enabled)"
+	}
+	fmt.Printf("Refresh Token      : %s\n", hasRefresh)
+	fmt.Printf("Config File        : %s\n", path)
+}
+
+func runLogout() {
+	if err := desktopauth.DeleteCredentials(); err != nil {
+		fmt.Fprintf(os.Stderr, "Error deleting credentials: %v\n", err)
+		os.Exit(1)
+	}
+	fmt.Println("✓ Logged out. Local credentials deleted.")
+}
+
+func runCredentialHelper(ctx context.Context, args []string) {
+	action := "get"
+	if len(args) > 0 {
+		action = args[0]
+	}
+
+	if err := desktopauth.HandleCredentialHelper(ctx, action, os.Stdin, os.Stdout); err != nil {
+		fmt.Fprintf(os.Stderr, "credential-helper error: %v\n", err)
+		os.Exit(1)
+	}
+}
+
+func runSetupGit(args []string) {
+	fs := flag.NewFlagSet("setup-git", flag.ExitOnError)
+	host := fs.String("host", "jinko-git-server-prd-32362200361.europe-west3.run.app", "jynko Git Server hostname")
+	_ = fs.Parse(args)
+
+	if err := desktopauth.SetupGitConfig(*host); err != nil {
+		fmt.Fprintf(os.Stderr, "Error configuring Git: %v\n", err)
+		os.Exit(1)
+	}
+	fmt.Printf("\nGit is now configured to authenticate with %s.\n", *host)
+}
