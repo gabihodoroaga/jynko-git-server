@@ -66,10 +66,10 @@ Examples:
   jynko login
 
   # 2. Configure Git to automatically authenticate with your server
-  jynko setup-git --host="jinko-git-server-prd-32362200361.europe-west3.run.app"
+  jynko setup-git --host="jynko-git-server-prd-32362200361.europe-west3.run.app"
 
   # 3. Clone and push using standard Git!
-  git jclone https://jinko-git-server-prd-32362200361.europe-west3.run.app/git/gabriel/test.git`)
+  git jclone https://jynko-git-server-prd-32362200361.europe-west3.run.app/git/gabriel/test.git`)
 }
 
 func runLogin(ctx context.Context, args []string) {
@@ -205,8 +205,12 @@ func runCredentialHelper(ctx context.Context, args []string) {
 }
 
 func runSetupGit(args []string) {
+	defaultHost := os.Getenv("JYNKO_HOST")
+	if defaultHost == "" {
+		defaultHost = "jynko-git-server-prd-32362200361.europe-west3.run.app"
+	}
 	fs := flag.NewFlagSet("setup-git", flag.ExitOnError)
-	host := fs.String("host", "jinko-git-server-prd-32362200361.europe-west3.run.app", "jynko Git Server hostname")
+	host := fs.String("host", defaultHost, "jynko Git Server hostname")
 	_ = fs.Parse(args)
 
 	if err := desktopauth.SetupGitConfig(*host); err != nil {
