@@ -190,10 +190,10 @@ gcloud iam service-accounts add-iam-policy-binding \
 
 ## 4. Manual Deployment via Cloud Build CLI
 
-To deploy manually from your local terminal using [cloudbuild.yaml](../cloudbuild.yaml):
+To deploy manually from your local terminal using [cloudbuild.yaml](../cloudbuild.yaml) (passing Desktop OAuth credentials at build time via substitutions so they are never stored in Git):
 ```bash
 gcloud builds submit --config=cloudbuild.yaml \
-  --substitutions=_REGION=$REGION,_SERVICE_NAME=jynko-git-server,_PROJECT_PREFIX=$PROJECT_PREFIX,_ENV_PREFIX=$ENV_PREFIX,_GCS_BUCKET=$GCS_BUCKET
+  --substitutions=_REGION=$REGION,_SERVICE_NAME=jynko-git-server,_PROJECT_PREFIX=$PROJECT_PREFIX,_ENV_PREFIX=$ENV_PREFIX,_GCS_BUCKET=$GCS_BUCKET,_DESKTOP_CLIENT_ID=$DESKTOP_CLIENT_ID,_DESKTOP_CLIENT_SECRET=$DESKTOP_CLIENT_SECRET
 ```
 
 Or using the helper script [scripts/deploy-cloudrun.sh](../scripts/deploy-cloudrun.sh):
@@ -221,7 +221,7 @@ Automate deployments whenever code is pushed to your repository via **GitHub** o
      --build-config="cloudbuild.yaml" \
      --region=$REGION \
      --service-account="projects/${PROJECT_ID}/serviceAccounts/${BUILDER_SA}@${PROJECT_ID}.iam.gserviceaccount.com" \
-     --substitutions=_REGION=$REGION,_SERVICE_NAME=jynko-git-server,_PROJECT_PREFIX=$PROJECT_PREFIX,_ENV_PREFIX=$ENV_PREFIX,_GCS_BUCKET=$GCS_BUCKET
+     --substitutions=_REGION=$REGION,_SERVICE_NAME=jynko-git-server,_PROJECT_PREFIX=$PROJECT_PREFIX,_ENV_PREFIX=$ENV_PREFIX,_GCS_BUCKET=$GCS_BUCKET,_DESKTOP_CLIENT_ID=$DESKTOP_CLIENT_ID,_DESKTOP_CLIENT_SECRET=$DESKTOP_CLIENT_SECRET
    ```
 
 ### Option B: Trigger from Google Cloud Source Repositories (Alternate)
@@ -243,7 +243,7 @@ Automate deployments whenever code is pushed to your repository via **GitHub** o
      --build-config="cloudbuild.yaml" \
      --region=$REGION \
      --service-account="projects/${PROJECT_ID}/serviceAccounts/${BUILDER_SA}@${PROJECT_ID}.iam.gserviceaccount.com" \
-     --substitutions=_REGION=$REGION,_SERVICE_NAME=jynko-git-server,_PROJECT_PREFIX=$PROJECT_PREFIX,_ENV_PREFIX=$ENV_PREFIX,_GCS_BUCKET=$GCS_BUCKET
+     --substitutions=_REGION=$REGION,_SERVICE_NAME=jynko-git-server,_PROJECT_PREFIX=$PROJECT_PREFIX,_ENV_PREFIX=$ENV_PREFIX,_GCS_BUCKET=$GCS_BUCKET,_DESKTOP_CLIENT_ID=$DESKTOP_CLIENT_ID,_DESKTOP_CLIENT_SECRET=$DESKTOP_CLIENT_SECRET
    ```
 
 ---
@@ -270,6 +270,55 @@ Choose either **Method 1 (Native Direct IAP on Cloud Run — No Load Balancer, N
      export CLIENT_ID="your-client-id.apps.googleusercontent.com"
      export CLIENT_SECRET="your-client-secret"
      ```
+
+6. **Create OAuth 2.0 Client ID for Desktop App (Required for Git CLI & Developer Access)**:
+   Google Cloud CLI (`gcloud`) restricts the custom-audience flag (`--audiences`) on identity tokens to service accounts. To allow developers to authenticate via Git CLI (`git clone`, `git push`, `git pull`) using their own individual user accounts without sharing service accounts, create a dedicated Desktop OAuth Client ID:
+   - Navigate to **APIs & Services > Credentials** > **Create Credentials > OAuth client ID**.
+   - **Application type**: `Desktop app`
+   - **Name**: `jynko Desktop Client`
+   - Click **Create** and record the credentials (never commit these to Git; pass them via Cloud Build substitutions `_DESKTOP_CLIENT_ID` and `_DESKTOP_CLIENT_SECRET` so they are injected into the `jynko` CLI binaries at build time via `-ldflags`):
+     ```bash
+     export DESKTOP_CLIENT_ID="your-desktop-client-id.apps.googleusercontent.com"
+     export DESKTOP_CLIENT_SECRET="your-desktop-client-secret"
+     ```
+
+7. **Configure IAP Programmatic Clients Allowlist**:
+   > [!IMPORTANT]
+   > The Google Cloud Console web UI does not expose a "Programmatic Clients" option in the visual interface. Programmatic clients must be configured via `gcloud` settings or the IAP REST API.
+
+   To instruct IAP to accept tokens issued by your Desktop Client ID, create an `iap_settings.yaml` file:
+   ```yaml
+   access_settings:
+     oauth_settings:
+       programmatic_clients:
+         - "PASTE_YOUR_DESKTOP_CLIENT_ID.apps.googleusercontent.com"
+   ```
+
+   Apply this setting based on your chosen deployment method:
+   - **For Method 1 (Direct Cloud Run)**:
+     ```bash
+     gcloud iap settings set iap_settings.yaml \
+       --project=$PROJECT_ID \
+       --resource-type=cloud-run \
+       --region=$REGION \
+       --service=$SERVICE_NAME
+     ```
+   - **For Method 2 (Load Balancer Backend Service)**:
+     ```bash
+     gcloud iap settings set iap_settings.yaml \
+       --project=$PROJECT_ID \
+       --resource-type=backend-services \
+       --service=jynko-git-backend
+     ```
+
+   To verify the settings were applied:
+   ```bash
+   gcloud iap settings get \
+     --project=$PROJECT_ID \
+     --resource-type=cloud-run \
+     --region=$REGION \
+     --service=$SERVICE_NAME
+   ```
 
 ---
 
@@ -432,13 +481,124 @@ gcloud iap web add-iam-policy-binding \
 
 ## 7. Git CLI & MCP Client Authentication Behind IAP
 
-For non-browser clients (`git clone`, `git push`, and `/mcp` AI agents), developers authenticate using short-lived OIDC identity tokens minted by `gcloud`:
+While the Web UI authenticates transparently using Google IAP browser session cookies, command-line tools (`git clone`, `git push`, `git pull`, and `/mcp` AI agents) cannot follow interactive browser redirects.
+
+To authenticate non-browser clients securely while identifying the **real human committer** (without sharing service accounts or impersonation), use the official **`jynko`** CLI tool.
+
+### 7.1 Downloading the `jynko` CLI App
+
+jynko Git Server automatically builds and serves cross-platform CLI binaries directly from the server:
+
+| Platform | Architecture | Direct Download URL |
+| :--- | :--- | :--- |
+| **macOS (Apple Silicon)** | `darwin/arm64` (M1/M2/M3/M4) | `https://${DOMAIN}/downloads/jynko-darwin-arm64` |
+| **macOS (Intel)** | `darwin/amd64` (x86_64) | `https://${DOMAIN}/downloads/jynko-darwin-amd64` |
+| **Windows** | `windows/amd64` (x64) | `https://${DOMAIN}/downloads/jynko-windows-amd64.exe` |
+| **Linux** | `linux/amd64` (x64) | `https://${DOMAIN}/downloads/jynko-linux-amd64` |
+
+#### Quick Install (macOS / Linux):
+```bash
+# 1. Download for your platform (example: macOS Apple Silicon)
+curl -fsSL https://${DOMAIN}/downloads/jynko-darwin-arm64 -o jynko
+
+# 2. Make executable and install to PATH
+chmod +x jynko
+sudo mv jynko /usr/local/bin/jynko
+
+# 3. Verify installation
+jynko version
+```
+
+---
+
+### 7.2 Authenticate with Google (`jynko login` & `status`)
+
+1. **One-Time Login**:
+   ```bash
+   jynko login
+   ```
+   - Automatically opens your default browser with Google's sign-in screen.
+   - Sign in with your authorized Google account (`alice@yourcompany.com`).
+   - Browser displays *"Authentication Successful!"*.
+   - Stores `{ refresh_token, id_token, expires_at }` securely in `~/.config/jynko/auth.json` (chmod `0600`).
+2. **Verify Session & Token Status**:
+   ```bash
+   jynko status
+   ```
+   Outputs:
+   ```text
+   Authenticated User : alice@yourcompany.com
+   OAuth Client ID    : your-desktop-client-id.apps.googleusercontent.com
+   ID Token Status    : Valid (expires in 58m 22s at 22:30:15)
+   Refresh Token      : Yes (silent auto-refresh enabled)
+   Config File        : /Users/alice/.config/jynko/auth.json
+   ```
+3. **Silent Background Renewal**:
+   - The 1-hour ID token is refreshed automatically in the background (~150ms).
+   - **The browser is never opened again during daily work.**
+
+---
+
+### 7.3 Cloning Without Aliases (Using Only `http.extraHeader`)
+
+You do not need to configure global aliases if you prefer standard Git commands. Clone any repository by passing the bearer token directly via `-c http.extraHeader`:
 
 ```bash
-# Configure Git Credential Helper for your jynko Git Server URL
-git config --global credential."https://${DOMAIN}".helper \
-  '!f() { test "$1" = get && echo "username=oauth2" && echo "password=$(gcloud auth print-identity-token)"; }; f'
+git -c http.extraHeader="Authorization: Bearer $(jynko token)" \
+  clone https://${DOMAIN}/git/owner/my-repo.git
 ```
+
+This passes the verified Google ID token on the initial HTTP request, satisfying Google Cloud IAP at the edge without triggering 302 redirects.
+
+---
+
+### 7.4 Configuring Local Repository (`git config http.extraHeader`)
+
+After cloning, configure the repository's local `.git/config` so that standard `git push`, `git pull`, and `git fetch` work transparently:
+
+```bash
+cd my-repo
+
+# Configure repository to dynamically fetch the token on every operation
+git config http.extraHeader "Authorization: Bearer $(jynko token)"
+```
+
+From now on, run standard Git commands inside this repository without any flags or aliases:
+```bash
+git pull
+git checkout -b feature/awesome
+git commit -am "feat: implement feature"
+git push -u origin feature/awesome
+```
+
+---
+
+### 7.5 Automated Git Credential Helper Configuration (Optional)
+
+Alternatively, run `jynko setup-git` to configure Git's credential helper globally for your server domain:
+
+```bash
+jynko setup-git --host="${DOMAIN}"
+```
+
+This registers `jynko credential-helper` in `~/.gitconfig` for `https://${DOMAIN}`, enabling transparent credential lookup across all repositories on that host.
+
+---
+
+### 7.6 Verifying User Attribution & Storage Write Separation
+
+When a developer pushes to jynko Git Server:
+1. Google Cloud IAP verifies the Bearer ID token at the edge, checks that `alice@yourcompany.com` has `roles/iap.httpsResourceAccessor`, and injects `X-Goog-IAP-JWT-Assertion` into the backend request.
+2. jynko Git Server extracts `alice@yourcompany.com`, validates repository RBAC (e.g. Write access), and evaluates branch protection rules for `alice@yourcompany.com`.
+3. The push operation is finalized, and **only the runtime runner service account (`jynko-git-runner`)** writes the packfile to Google Cloud Storage.
+4. Cloud Logging records the push with full human auditability:
+   ```json
+   {
+     "repoId": "yourcompany__my-repo",
+     "pusherEmail": "alice@yourcompany.com",
+     "message": "git push flushed successfully"
+   }
+   ```
 
 ---
 

@@ -157,16 +157,16 @@ import { BlobResponse, BranchItem, CommitInfo, TreeEntry } from '../../../core/m
               <div class="space-y-4">
                 <div class="space-y-1.5">
                   <div class="flex items-center justify-between text-xs">
-                    <span class="font-semibold text-slate-800">1. One-time Setup: Git Credential Helper (via gcloud)</span>
-                    <button type="button" (click)="copySnippet(credentialHelperCmd(), 'helper')"
+                    <span class="font-semibold text-slate-800">1. Authenticate with jynko CLI (Run once)</span>
+                    <button type="button" (click)="copySnippet(jynkoAuthCmd(), 'helper')"
                             class="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 font-medium transition cursor-pointer">
-                      {{ copiedHelper() ? 'Copied!' : 'Copy Helper' }}
+                      {{ copiedHelper() ? 'Copied!' : 'Copy Command' }}
                     </button>
                   </div>
                   <p class="text-xs text-slate-600">
-                    Configures Git to automatically fetch authenticated Google identity tokens for every pull and push:
+                    Runs one-time Google login. Tokens auto-refresh silently in the background (~150ms):
                   </p>
-                  <pre class="code-font text-xs bg-slate-900 text-slate-100 p-3.5 rounded-lg overflow-x-auto whitespace-pre-wrap">{{ credentialHelperCmd() }}</pre>
+                  <pre class="code-font text-xs bg-slate-900 text-slate-100 p-3 rounded-lg overflow-x-auto whitespace-pre-wrap">{{ jynkoAuthCmd() }}</pre>
                 </div>
 
                 <div class="space-y-1.5">
@@ -177,17 +177,12 @@ import { BlobResponse, BranchItem, CommitInfo, TreeEntry } from '../../../core/m
                       {{ copiedPush() ? 'Copied!' : 'Copy Commands' }}
                     </button>
                   </div>
-                  <pre class="code-font text-xs bg-slate-900 text-slate-100 p-4 rounded-lg overflow-x-auto whitespace-pre-wrap">git clone {{ origin }}/git/{{ owner() }}/{{ repoName() }}.git
-cd {{ repoName() }}
-echo "# {{ repoName() }}" &gt; README.md
-git add README.md
-git commit -m "chore: initial commit"
-git push -u origin main</pre>
+                  <pre class="code-font text-xs bg-slate-900 text-slate-100 p-4 rounded-lg overflow-x-auto whitespace-pre-wrap">{{ pushCommands() }}</pre>
                 </div>
 
                 <div class="text-[11px] text-slate-600 bg-sky-50/70 border border-sky-100 rounded-lg p-3 space-y-1">
                   <div class="flex items-center justify-between">
-                    <span class="font-medium text-slate-800">💡 Or single-command quick clone without global config:</span>
+                    <span class="font-medium text-slate-800">💡 Quick clone command (using http.extraHeader — no alias required):</span>
                     <button type="button" (click)="copySnippet(singleCloneCmd(), 'single')"
                             class="px-2 py-0.5 rounded bg-white hover:bg-slate-50 text-slate-700 border border-sky-200 font-medium transition cursor-pointer">
                       {{ copiedSingle() ? 'Copied!' : 'Copy Single Command' }}
@@ -295,17 +290,18 @@ export class CodeBrowserComponent implements OnInit {
   readonly copiedPush = signal<boolean>(false);
   readonly copiedSingle = signal<boolean>(false);
 
-  credentialHelperCmd(): string {
-    return `git config --global credential."${this.origin}".helper '!f() { test "$1" = get && echo "username=oauth2" && echo "password=$(gcloud auth print-identity-token)"; }; f'`;
+  jynkoAuthCmd(): string {
+    return `jynko login`;
   }
 
   singleCloneCmd(): string {
-    return `git -c http.extraHeader="Authorization: Bearer $(gcloud auth print-identity-token)" clone ${this.origin}/git/${this.owner()}/${this.repoName()}.git`;
+    return `git -c http.extraHeader="Authorization: Bearer $(jynko token)" clone ${this.origin}/git/${this.owner()}/${this.repoName()}.git`;
   }
 
   pushCommands(): string {
-    return `git clone ${this.origin}/git/${this.owner()}/${this.repoName()}.git
+    return `git -c http.extraHeader="Authorization: Bearer $(jynko token)" clone ${this.origin}/git/${this.owner()}/${this.repoName()}.git
 cd ${this.repoName()}
+git config http.extraHeader "Authorization: Bearer $(jynko token)"
 echo "# ${this.repoName()}" > README.md
 git add README.md
 git commit -m "chore: initial commit"

@@ -73,7 +73,7 @@ import { RepoContextService } from '../../core/services/repo-context.service';
                       <h3 class="text-base sm:text-lg font-bold text-slate-900">Git Authentication with Identity-Aware Proxy (IAP)</h3>
                     </div>
                     <p class="text-xs text-slate-500">
-                      When accessing Jinko Git Server behind Google Cloud IAP, terminal Git operations require an authenticated Google Cloud identity token.
+                      When accessing Jynko Git Server behind Google Cloud IAP, Git operations require an authenticated Google user identity token. Use the <strong class="text-slate-700">jynko</strong> CLI app to authenticate seamlessly.
                     </p>
                   </div>
                   <button type="button" (click)="showIapModal.set(false)"
@@ -82,48 +82,74 @@ import { RepoContextService } from '../../core/services/repo-context.service';
                   </button>
                 </div>
 
-                <!-- Option 1: Automatic Credential Helper (Recommended) -->
+                <!-- Step 1: Download the jynko CLI -->
                 <div class="space-y-2 bg-slate-50 border border-slate-200 rounded-xl p-3 sm:p-4">
                   <div class="flex items-center justify-between">
-                    <span class="text-xs font-semibold text-slate-800">1. Automatic Credential Helper (Recommended — run once)</span>
-                    <button type="button" (click)="copyText(credentialHelperCmd(), 'helper')"
-                            class="px-2 py-0.5 text-xs rounded bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 font-medium transition cursor-pointer">
-                      {{ copiedHelper() ? 'Copied!' : 'Copy' }}
+                    <span class="text-xs font-semibold text-slate-800">1. Download jynko CLI</span>
+                    <span class="text-[11px] text-slate-500">Zero dependencies</span>
+                  </div>
+                  <p class="text-xs text-slate-600">Download the lightweight standalone binary for your operating system:</p>
+                  <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
+                    @for (dl of downloads; track dl.file) {
+                      <a [href]="dl.url" [download]="dl.file"
+                         class="flex flex-col items-center justify-center p-2.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-center transition group shadow-2xs hover:border-slate-300">
+                        <span class="text-base mb-0.5">{{ dl.icon }}</span>
+                        <span class="text-xs font-semibold text-slate-800 group-hover:text-sky-600">{{ dl.name }}</span>
+                        <span class="text-[10px] text-slate-400">{{ dl.arch }}</span>
+                      </a>
+                    }
+                  </div>
+                  <div class="pt-2 text-[11px] text-slate-500 flex items-center justify-between">
+                    <span>Install to PATH (macOS / Linux):</span>
+                    <button type="button" (click)="copyText(installSnippet(), 'install')"
+                            class="px-2 py-0.5 text-[11px] rounded bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 font-medium transition cursor-pointer">
+                      {{ copiedInstall() ? 'Copied!' : 'Copy install command' }}
                     </button>
                   </div>
-                  <p class="text-xs text-slate-600">
-                    Configures Git to dynamically generate fresh identity tokens using the Google Cloud CLI (<code class="code-font bg-white px-1 py-0.5 rounded border border-slate-200">gcloud</code>) for all pushes and pulls:
-                  </p>
-                  <pre class="code-font text-xs bg-slate-900 text-slate-100 p-3 rounded-lg overflow-x-auto whitespace-pre-wrap break-all sm:break-normal">{{ credentialHelperCmd() }}</pre>
+                  <pre class="code-font text-xs bg-slate-900 text-slate-100 p-2.5 rounded-lg overflow-x-auto whitespace-pre-wrap">{{ installSnippet() }}</pre>
                 </div>
 
-                <!-- Option 2: Single-Command Quick Clone -->
+                <!-- Step 2: Authenticate and Configure Git -->
                 <div class="space-y-2 bg-slate-50 border border-slate-200 rounded-xl p-3 sm:p-4">
                   <div class="flex items-center justify-between">
-                    <span class="text-xs font-semibold text-slate-800">2. Quick Clone (Single command with inline token)</span>
-                    <button type="button" (click)="copyText(singleCloneCmd(repo.owner, repo.name), 'clone')"
+                    <span class="text-xs font-semibold text-slate-800">2. Login & Configure Credentials (Run once)</span>
+                    <button type="button" (click)="copyText(jynkoSetupCmd(), 'setup')"
                             class="px-2 py-0.5 text-xs rounded bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 font-medium transition cursor-pointer">
-                      {{ copiedClone() ? 'Copied!' : 'Copy' }}
+                      {{ copiedSetup() ? 'Copied!' : 'Copy Commands' }}
                     </button>
                   </div>
-                  <p class="text-xs text-slate-600">Injects the identity token directly via an HTTP header for this clone:</p>
+                  <p class="text-xs text-slate-600">Opens browser for one-time Google login. Tokens auto-refresh silently in the background:</p>
+                  <pre class="code-font text-xs bg-slate-900 text-slate-100 p-3 rounded-lg overflow-x-auto whitespace-pre-wrap break-all sm:break-normal">{{ jynkoSetupCmd() }}</pre>
+                </div>
+
+                <!-- Step 3: Clone with extraHeader -->
+                <div class="space-y-2 bg-slate-50 border border-slate-200 rounded-xl p-3 sm:p-4">
+                  <div class="flex items-center justify-between">
+                    <span class="text-xs font-semibold text-slate-800">3. Clone Repository (Using http.extraHeader — no alias)</span>
+                    <button type="button" (click)="copyText(singleCloneCmd(repo.owner, repo.name), 'clone')"
+                            class="px-2 py-0.5 text-xs rounded bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 font-medium transition cursor-pointer">
+                      {{ copiedClone() ? 'Copied!' : 'Copy Clone Command' }}
+                    </button>
+                  </div>
+                  <p class="text-xs text-slate-600">Injects your authenticated user token into the clone request:</p>
                   <pre class="code-font text-xs bg-slate-900 text-slate-100 p-3 rounded-lg overflow-x-auto whitespace-pre-wrap break-all sm:break-normal">{{ singleCloneCmd(repo.owner, repo.name) }}</pre>
                 </div>
 
-                <!-- Option 3: Per-Repository Config -->
+                <!-- Step 4: Configure Local Repository extraHeader -->
                 <div class="space-y-2 bg-slate-50 border border-slate-200 rounded-xl p-3 sm:p-4">
                   <div class="flex items-center justify-between">
-                    <span class="text-xs font-semibold text-slate-800">3. Per-Repository Config (Run inside cloned directory)</span>
-                    <button type="button" (click)="copyText(repoConfigCmd(), 'repoCfg')"
+                    <span class="text-xs font-semibold text-slate-800">4. Configure Local Repository (Run inside cloned directory)</span>
+                    <button type="button" (click)="copyText(repoConfigCmd(repo.name), 'repoCfg')"
                             class="px-2 py-0.5 text-xs rounded bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 font-medium transition cursor-pointer">
-                      {{ copiedRepoCfg() ? 'Copied!' : 'Copy' }}
+                      {{ copiedRepoCfg() ? 'Copied!' : 'Copy Config' }}
                     </button>
                   </div>
-                  <pre class="code-font text-xs bg-slate-900 text-slate-100 p-3 rounded-lg overflow-x-auto whitespace-pre-wrap break-all sm:break-normal">{{ repoConfigCmd() }}</pre>
+                  <p class="text-xs text-slate-600">Configures the repository so standard <code class="code-font bg-white px-1 py-0.5 rounded border border-slate-200">git push</code> and <code class="code-font bg-white px-1 py-0.5 rounded border border-slate-200">git pull</code> work seamlessly without extra flags:</p>
+                  <pre class="code-font text-xs bg-slate-900 text-slate-100 p-3 rounded-lg overflow-x-auto whitespace-pre-wrap break-all sm:break-normal">{{ repoConfigCmd(repo.name) }}</pre>
                 </div>
 
                 <div class="text-[11px] text-slate-600 bg-sky-50/70 border border-sky-100 rounded-lg p-3">
-                  💡 <strong>Prerequisite:</strong> Ensure you are logged into Google Cloud via <code class="code-font bg-white px-1.5 py-0.5 rounded border border-sky-200">gcloud auth login</code> and your Google account has been granted access to the IAP service.
+                  💡 <strong>Silent Auto-Refresh:</strong> The 1-hour ID token is refreshed automatically in the background (~150ms). You will never be interrupted by browser login popups during daily Git pushes and pulls.
                 </div>
 
                 <div class="flex justify-end pt-1">
@@ -177,9 +203,17 @@ export class RepoShellComponent implements OnInit {
   readonly ctx = inject(RepoContextService);
   readonly copied = signal<boolean>(false);
   readonly showIapModal = signal<boolean>(false);
-  readonly copiedHelper = signal<boolean>(false);
+  readonly copiedSetup = signal<boolean>(false);
   readonly copiedClone = signal<boolean>(false);
   readonly copiedRepoCfg = signal<boolean>(false);
+  readonly copiedInstall = signal<boolean>(false);
+
+  readonly downloads = [
+    { name: 'macOS (Apple Silicon)', arch: 'ARM64', icon: '🍏', url: '/downloads/jynko-darwin-arm64', file: 'jynko-darwin-arm64' },
+    { name: 'macOS (Intel)', arch: 'x64', icon: '🍏', url: '/downloads/jynko-darwin-amd64', file: 'jynko-darwin-amd64' },
+    { name: 'Windows', arch: 'x64', icon: '🪟', url: '/downloads/jynko-windows-amd64.exe', file: 'jynko-windows-amd64.exe' },
+    { name: 'Linux', arch: 'x64', icon: '🐧', url: '/downloads/jynko-linux-amd64', file: 'jynko-linux-amd64' },
+  ];
 
   ngOnInit(): void {
     this.route.paramMap.subscribe((params) => {
@@ -195,36 +229,54 @@ export class RepoShellComponent implements OnInit {
     return typeof window !== 'undefined' ? window.location.origin : 'http://localhost:8084';
   }
 
+  originHost(): string {
+    const url = this.originUrl();
+    try {
+      return new URL(url).host;
+    } catch {
+      return url.replace(/^https?:\/\//, '');
+    }
+  }
+
   cloneUrl(owner: string, repo: string): string {
     return `${this.originUrl()}/git/${owner}/${repo}.git`;
   }
 
-  credentialHelperCmd(): string {
-    const origin = this.originUrl();
-    return `git config --global credential."${origin}".helper '!f() { test "$1" = get && echo "username=oauth2" && echo "password=$(gcloud auth print-identity-token)"; }; f'`;
+  installSnippet(): string {
+    return `chmod +x jynko-darwin-arm64 && sudo mv jynko-darwin-arm64 /usr/local/bin/jynko`;
+  }
+
+  jynkoSetupCmd(): string {
+    return `jynko login
+jynko status
+jynko setup-git --host="${this.originHost()}"`;
   }
 
   singleCloneCmd(owner: string, repo: string): string {
     const url = this.cloneUrl(owner, repo);
-    return `git -c http.extraHeader="Authorization: Bearer $(gcloud auth print-identity-token)" clone ${url}`;
+    return `git -c http.extraHeader="Authorization: Bearer $(jynko token)" clone ${url}`;
   }
 
-  repoConfigCmd(): string {
-    return `git config http.extraHeader "Authorization: Bearer $(gcloud auth print-identity-token)"`;
+  repoConfigCmd(repoName: string): string {
+    return `cd ${repoName}
+git config http.extraHeader "Authorization: Bearer $(jynko token)"`;
   }
 
-  copyText(text: string, type: 'helper' | 'clone' | 'repoCfg'): void {
+  copyText(text: string, type: 'setup' | 'clone' | 'repoCfg' | 'install'): void {
     if (typeof navigator !== 'undefined' && navigator.clipboard) {
       navigator.clipboard.writeText(text);
-      if (type === 'helper') {
-        this.copiedHelper.set(true);
-        setTimeout(() => this.copiedHelper.set(false), 1800);
+      if (type === 'setup') {
+        this.copiedSetup.set(true);
+        setTimeout(() => this.copiedSetup.set(false), 1800);
       } else if (type === 'clone') {
         this.copiedClone.set(true);
         setTimeout(() => this.copiedClone.set(false), 1800);
       } else if (type === 'repoCfg') {
         this.copiedRepoCfg.set(true);
         setTimeout(() => this.copiedRepoCfg.set(false), 1800);
+      } else if (type === 'install') {
+        this.copiedInstall.set(true);
+        setTimeout(() => this.copiedInstall.set(false), 1800);
       }
     }
   }

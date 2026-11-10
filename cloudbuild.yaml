@@ -8,23 +8,41 @@ steps:
       - '-c'
       - 'apk add --no-cache git && go test ./...'
 
-  # 2. Build multi-stage container image (Angular SPA + Go Gin Server + native git)
+  # 2. Build cross-platform jynko CLI binaries (darwin x64/arm, windows x64, linux x64)
+  - name: 'golang:1.27-alpine'
+    id: 'build-jynko-cli'
+    entrypoint: 'sh'
+    args:
+      - '-c'
+      - |
+        mkdir -p bin/downloads
+        LDFLAGS="-s -w -X github.com/gabihodoroaga/jynko-git-server/internal/desktopauth.DefaultClientID=${_DESKTOP_CLIENT_ID} -X github.com/gabihodoroaga/jynko-git-server/internal/desktopauth.DefaultClientSecret=${_DESKTOP_CLIENT_SECRET}"
+        CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build -trimpath -ldflags="$${LDFLAGS}" -o bin/downloads/jynko-darwin-amd64 ./cmd/jynko
+        CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags="$${LDFLAGS}" -o bin/downloads/jynko-darwin-arm64 ./cmd/jynko
+        CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="$${LDFLAGS}" -o bin/downloads/jynko-windows-amd64.exe ./cmd/jynko
+        CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="$${LDFLAGS}" -o bin/downloads/jynko-linux-amd64 ./cmd/jynko
+
+  # 3. Build multi-stage container image (Angular SPA + Go Gin Server + native git + CLI downloads)
   - name: 'gcr.io/cloud-builders/docker'
     id: 'docker-build'
     args:
       - 'build'
+      - '--build-arg'
+      - 'DESKTOP_CLIENT_ID=${_DESKTOP_CLIENT_ID}'
+      - '--build-arg'
+      - 'DESKTOP_CLIENT_SECRET=${_DESKTOP_CLIENT_SECRET}'
       - '-t'
       - 'eu.gcr.io/$PROJECT_ID/${_SERVICE_NAME}:$SHORT_SHA'
       - '.'
 
-  # 3. Push container image to Artifact Registry / Container Registry
+  # 4. Push container image to Artifact Registry / Container Registry
   - name: 'gcr.io/cloud-builders/docker'
     id: 'docker-push'
     args:
       - 'push'
       - 'eu.gcr.io/$PROJECT_ID/${_SERVICE_NAME}:$SHORT_SHA'
 
-  # 4. Deploy to Google Cloud Run (Gen2 execution environment with 2Gi RAM for /tmp bare-repo cache)
+  # 5. Deploy to Google Cloud Run (Gen2 execution environment with 2Gi RAM for /tmp bare-repo cache)
   - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk'
     id: 'cloud-run-deploy'
     entrypoint: 'gcloud'
@@ -55,6 +73,8 @@ substitutions:
   _FIRESTORE_DATABASE: '(default)'
   _GCS_BUCKET: ''
   _IAP_AUDIENCE: ''
+  _DESKTOP_CLIENT_ID: ''
+  _DESKTOP_CLIENT_SECRET: ''
   _LOG_LEVEL: 'INFO'
 
 options:

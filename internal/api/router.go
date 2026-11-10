@@ -259,6 +259,10 @@ func (s *Server) registerRoutes() {
 				} else if cleanRel == "manifest.webmanifest" || cleanRel == "manifest.json" {
 					c.Header("Content-Type", "application/manifest+json")
 					c.Header("Cache-Control", "no-cache")
+				} else if strings.HasPrefix(cleanRel, "downloads/") {
+					c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=%q", filepath.Base(cleanRel)))
+					c.Header("Content-Type", "application/octet-stream")
+					c.Header("Cache-Control", "public, max-age=3600")
 				}
 				c.File(candidate)
 				return
