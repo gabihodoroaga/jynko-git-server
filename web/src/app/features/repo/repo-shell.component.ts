@@ -112,40 +112,40 @@ import { RepoContextService } from '../../core/services/repo-context.service';
                 <!-- Step 2: Authenticate and Configure Git -->
                 <div class="space-y-2 bg-slate-50 border border-slate-200 rounded-xl p-3 sm:p-4">
                   <div class="flex items-center justify-between">
-                    <span class="text-xs font-semibold text-slate-800">2. Login & Configure Credentials (Run once)</span>
+                    <span class="text-xs font-semibold text-slate-800">2. Login &amp; Configure Auto-Refreshing Git Auth (Run once)</span>
                     <button type="button" (click)="copyText(jynkoSetupCmd(), 'setup')"
                             class="px-2 py-0.5 text-xs rounded bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 font-medium transition cursor-pointer">
                       {{ copiedSetup() ? 'Copied!' : 'Copy Commands' }}
                     </button>
                   </div>
-                  <p class="text-xs text-slate-600">Opens browser for one-time Google login. Tokens auto-refresh silently in the background:</p>
+                  <p class="text-xs text-slate-600">Opens your browser once for Google login and registers <code class="code-font bg-white px-1 py-0.5 rounded border border-slate-200">git-remote-jynko</code> so tokens refresh dynamically on every fetch, pull, and push:</p>
                   <pre class="code-font text-xs bg-slate-900 text-slate-100 p-3 rounded-lg overflow-x-auto whitespace-pre-wrap break-all sm:break-normal">{{ jynkoSetupCmd() }}</pre>
                 </div>
 
-                <!-- Step 3: Clone with extraHeader -->
+                <!-- Step 3: Standard Git Clone / Push / Pull -->
                 <div class="space-y-2 bg-slate-50 border border-slate-200 rounded-xl p-3 sm:p-4">
                   <div class="flex items-center justify-between">
-                    <span class="text-xs font-semibold text-slate-800">3. Clone Repository (Using http.extraHeader — no alias)</span>
-                    <button type="button" (click)="copyText(singleCloneCmd(repo.owner, repo.name), 'clone')"
+                    <span class="text-xs font-semibold text-slate-800">3. Clone &amp; Work Using Standard Git</span>
+                    <button type="button" (click)="copyText(standardGitCloneCmd(repo.owner, repo.name), 'clone')"
                             class="px-2 py-0.5 text-xs rounded bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 font-medium transition cursor-pointer">
                       {{ copiedClone() ? 'Copied!' : 'Copy Clone Command' }}
                     </button>
                   </div>
-                  <p class="text-xs text-slate-600">Injects your authenticated user token into the clone request:</p>
-                  <pre class="code-font text-xs bg-slate-900 text-slate-100 p-3 rounded-lg overflow-x-auto whitespace-pre-wrap break-all sm:break-normal">{{ singleCloneCmd(repo.owner, repo.name) }}</pre>
+                  <p class="text-xs text-slate-600">Standard <code class="code-font bg-white px-1 py-0.5 rounded border border-slate-200">git clone</code>, <code class="code-font bg-white px-1 py-0.5 rounded border border-slate-200">git pull</code>, and <code class="code-font bg-white px-1 py-0.5 rounded border border-slate-200">git push</code> work seamlessly across terminals and IDEs without expiring headers:</p>
+                  <pre class="code-font text-xs bg-slate-900 text-slate-100 p-3 rounded-lg overflow-x-auto whitespace-pre-wrap break-all sm:break-normal">{{ standardGitCloneCmd(repo.owner, repo.name) }}</pre>
                 </div>
 
-                <!-- Step 4: Configure Local Repository extraHeader -->
+                <!-- Step 4: Optional One-Off Clone / Per-Repo Local Setup -->
                 <div class="space-y-2 bg-slate-50 border border-slate-200 rounded-xl p-3 sm:p-4">
                   <div class="flex items-center justify-between">
-                    <span class="text-xs font-semibold text-slate-800">4. Configure Local Repository (Run inside cloned directory)</span>
-                    <button type="button" (click)="copyText(repoConfigCmd(repo.name), 'repoCfg')"
+                    <span class="text-xs font-semibold text-slate-800">Optional: One-Off Clone or Per-Repository Local Setup</span>
+                    <button type="button" (click)="copyText(repoConfigCmd(repo.owner, repo.name), 'repoCfg')"
                             class="px-2 py-0.5 text-xs rounded bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 font-medium transition cursor-pointer">
-                      {{ copiedRepoCfg() ? 'Copied!' : 'Copy Config' }}
+                      {{ copiedRepoCfg() ? 'Copied!' : 'Copy Commands' }}
                     </button>
                   </div>
-                  <p class="text-xs text-slate-600">Configures the repository so standard <code class="code-font bg-white px-1 py-0.5 rounded border border-slate-200">git push</code> and <code class="code-font bg-white px-1 py-0.5 rounded border border-slate-200">git pull</code> work seamlessly without extra flags:</p>
-                  <pre class="code-font text-xs bg-slate-900 text-slate-100 p-3 rounded-lg overflow-x-auto whitespace-pre-wrap break-all sm:break-normal">{{ repoConfigCmd(repo.name) }}</pre>
+                  <p class="text-xs text-slate-600">If you prefer not to modify <code class="code-font bg-white px-1 py-0.5 rounded border border-slate-200">~/.gitconfig</code> globally, clone with <code class="code-font bg-white px-1 py-0.5 rounded border border-slate-200">-c http.extraHeader</code> and configure only this repository:</p>
+                  <pre class="code-font text-xs bg-slate-900 text-slate-100 p-3 rounded-lg overflow-x-auto whitespace-pre-wrap break-all sm:break-normal">{{ repoConfigCmd(repo.owner, repo.name) }}</pre>
                 </div>
 
                 <div class="text-[11px] text-slate-600 bg-sky-50/70 border border-sky-100 rounded-lg p-3">
@@ -243,7 +243,7 @@ export class RepoShellComponent implements OnInit {
   }
 
   installSnippet(): string {
-    return `chmod +x jynko-darwin-arm64 && sudo mv jynko-darwin-arm64 /usr/local/bin/jynko`;
+    return `chmod +x jynko-darwin-arm64 && sudo install -m 755 jynko-darwin-arm64 /usr/local/bin/jynko && sudo ln -sf /usr/local/bin/jynko /usr/local/bin/git-remote-jynko`;
   }
 
   jynkoSetupCmd(): string {
@@ -252,14 +252,15 @@ jynko status
 jynko setup-git --host="${this.originHost()}"`;
   }
 
-  singleCloneCmd(owner: string, repo: string): string {
-    const url = this.cloneUrl(owner, repo);
-    return `git -c http.extraHeader="Authorization: Bearer $(jynko token)" clone ${url}`;
+  standardGitCloneCmd(owner: string, repo: string): string {
+    return `git clone ${this.cloneUrl(owner, repo)}`;
   }
 
-  repoConfigCmd(repoName: string): string {
-    return `cd ${repoName}
-git config http.extraHeader "Authorization: Bearer $(jynko token)"`;
+  repoConfigCmd(owner: string, repoName: string): string {
+    const url = this.cloneUrl(owner, repoName);
+    return `git -c http.extraHeader="Authorization: Bearer $(jynko token)" clone ${url}
+cd ${repoName}
+jynko setup-git --local`;
   }
 
   copyText(text: string, type: 'setup' | 'clone' | 'repoCfg' | 'install'): void {

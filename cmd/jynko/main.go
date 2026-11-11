@@ -6,21 +6,30 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/gabihodoroaga/jynko-git-server/internal/desktopauth"
 )
 
-const version = "1.0.0"
+const version = "1.1.0"
 
 func main() {
+	ctx := context.Background()
+
+	// When invoked by Git via `git-remote-jynko` symlink/binary (`jynko::https://...`),
+	// immediately handle the Smart HTTP remote transport with dynamic token refresh.
+	exeBase := strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe")
+	if exeBase == "git-remote-jynko" {
+		runGitRemoteHelper(ctx, os.Args[1:])
+		return
+	}
+
 	if len(os.Args) < 2 {
 		printUsage()
 		os.Exit(1)
 	}
-
-	ctx := context.Background()
 
 	switch os.Args[1] {
 	case "login":
@@ -33,6 +42,8 @@ func main() {
 		runLogout()
 	case "credential-helper":
 		runCredentialHelper(ctx, os.Args[2:])
+	case "git-remote-jynko":
+		runGitRemoteHelper(ctx, os.Args[2:])
 	case "setup-git":
 		runSetupGit(os.Args[2:])
 	case "version", "--version", "-v":
@@ -47,35 +58,38 @@ func main() {
 }
 
 func printUsage() {
-	fmt.Println(`jynko - Developer CLI & Git Credential Helper for jynko Git Server
+	fmt.Println(`jynko - Developer CLI & Git Remote Auth Helper for jynko Git Server
 
 Usage:
   jynko <command> [arguments]
 
 Available Commands:
-  login              Authenticate with Google via Desktop OAuth flow
+  login              Authenticate with Google via Desktop OAuth PKCE flow
   token              Print a valid Google OIDC ID token (auto-refreshes if needed)
   whoami / status    Show the currently authenticated user and token status
   logout             Clear locally stored credentials
-  credential-helper  Git credential helper protocol handler (called automatically by Git)
-  setup-git          Configure local Git credentials and aliases for jynko Git Server
+  setup-git          Configure auto-refreshing Git transport (--global or --local)
+  git-remote-jynko   Git Smart HTTP remote helper (invoked automatically by Git)
+  credential-helper  Git credential helper protocol handler
   version            Print CLI version
 
 Examples:
-  # 1. Login once (embedded Desktop OAuth credentials used automatically)
+  # 1. Login once in your browser
   jynko login
 
-  # 2. Configure Git to automatically authenticate with your server
+  # 2. Configure Git once globally (auto-refreshes tokens on every fetch/pull/push)
   jynko setup-git --host="jynko-git-server-prd-32362200361.europe-west3.run.app"
 
-  # 3. Clone and push using standard Git!
-  git jclone https://jynko-git-server-prd-32362200361.europe-west3.run.app/git/gabriel/test.git`)
+  # 3. Use standard Git commands forever — tokens never expire!
+  git clone https://jynko-git-server-prd-32362200361.europe-west3.run.app/git/gabriel/test.git
+  git pull
+  git push`)
 }
 
 func runLogin(ctx context.Context, args []string) {
 	fs := flag.NewFlagSet("login", flag.ExitOnError)
-	clientID := fs.String("client-id", "", "Google Desktop OAuth Client ID (optional, defaults to embedded client ID)")
-	clientSecret := fs.String("client-secret", "", "Google Desktop OAuth Client Secret (optional, defaults to embedded secret)")
+	clientID := fs.String("client-id", "", "Google Desktop OAuth Client ID (optional, defaults to build-time client ID)")
+	clientSecret := fs.String("client-secret", "", "Google Desktop OAuth Client Secret (optional, defaults to build-time secret)")
 	port := fs.Int("port", desktopauth.DefaultPort, "Local callback port")
 	_ = fs.Parse(args)
 
@@ -204,18 +218,32 @@ func runCredentialHelper(ctx context.Context, args []string) {
 	}
 }
 
+func runGitRemoteHelper(ctx context.Context, args []string) {
+	if err := desktopauth.RunGitRemoteHelper(ctx, args); err != nil {
+		fmt.Fprintf(os.Stderr, "git-remote-jynko: %v\n", err)
+		os.Exit(1)
+	}
+}
+
 func runSetupGit(args []string) {
 	defaultHost := os.Getenv("JYNKO_HOST")
-	if defaultHost == "" {
-		defaultHost = "jynko-git-server-prd-32362200361.europe-west3.run.app"
-	}
 	fs := flag.NewFlagSet("setup-git", flag.ExitOnError)
-	host := fs.String("host", defaultHost, "jynko Git Server hostname")
+	local := fs.Bool("local", false, "Configure only the current Git repository (.git/config) instead of ~/.gitconfig")
+	host := fs.String("host", defaultHost, "jynko Git Server hostname (auto-detected from origin when --local is used)")
 	_ = fs.Parse(args)
 
-	if err := desktopauth.SetupGitConfig(*host); err != nil {
+	targetHost := strings.TrimSpace(*host)
+	if targetHost == "" && !*local {
+		targetHost = "jynko-git-server-prd-32362200361.europe-west3.run.app"
+	}
+
+	err := desktopauth.SetupGitConfigWithOptions(desktopauth.SetupGitOptions{
+		Host:  targetHost,
+		Local: *local,
+	})
+	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error configuring Git: %v\n", err)
 		os.Exit(1)
 	}
-	fmt.Printf("\nGit is now configured to authenticate with %s.\n", *host)
+	fmt.Println("\nStandard 'git clone', 'git pull', and 'git push' now authenticate automatically with non-expiring token refresh.")
 }

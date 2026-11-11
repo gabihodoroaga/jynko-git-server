@@ -157,14 +157,14 @@ import { BlobResponse, BranchItem, CommitInfo, TreeEntry } from '../../../core/m
               <div class="space-y-4">
                 <div class="space-y-1.5">
                   <div class="flex items-center justify-between text-xs">
-                    <span class="font-semibold text-slate-800">1. Authenticate with jynko CLI (Run once)</span>
+                    <span class="font-semibold text-slate-800">1. Authenticate &amp; configure Git once</span>
                     <button type="button" (click)="copySnippet(jynkoAuthCmd(), 'helper')"
                             class="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 font-medium transition cursor-pointer">
-                      {{ copiedHelper() ? 'Copied!' : 'Copy Command' }}
+                      {{ copiedHelper() ? 'Copied!' : 'Copy Commands' }}
                     </button>
                   </div>
                   <p class="text-xs text-slate-600">
-                    Runs one-time Google login. Tokens auto-refresh silently in the background (~150ms):
+                    Runs one-time Google login and configures <code class="code-font bg-slate-100 px-1 py-0.5 rounded">git-remote-jynko</code> so tokens auto-refresh silently (~150ms) and never expire:
                   </p>
                   <pre class="code-font text-xs bg-slate-900 text-slate-100 p-3 rounded-lg overflow-x-auto whitespace-pre-wrap">{{ jynkoAuthCmd() }}</pre>
                 </div>
@@ -182,7 +182,7 @@ import { BlobResponse, BranchItem, CommitInfo, TreeEntry } from '../../../core/m
 
                 <div class="text-[11px] text-slate-600 bg-sky-50/70 border border-sky-100 rounded-lg p-3 space-y-1">
                   <div class="flex items-center justify-between">
-                    <span class="font-medium text-slate-800">💡 Quick clone command (using http.extraHeader — no alias required):</span>
+                    <span class="font-medium text-slate-800">💡 One-off clone without global ~/.gitconfig setup:</span>
                     <button type="button" (click)="copySnippet(singleCloneCmd(), 'single')"
                             class="px-2 py-0.5 rounded bg-white hover:bg-slate-50 text-slate-700 border border-sky-200 font-medium transition cursor-pointer">
                       {{ copiedSingle() ? 'Copied!' : 'Copy Single Command' }}
@@ -195,17 +195,12 @@ import { BlobResponse, BranchItem, CommitInfo, TreeEntry } from '../../../core/m
               <div class="space-y-2">
                 <div class="flex items-center justify-between text-xs">
                   <span class="font-semibold text-slate-800">Clone and push initial commit</span>
-                  <button type="button" (click)="copySnippet(pushCommands(), 'push')"
+                  <button type="button" (click)="copySnippet(standardPushCommands(), 'push')"
                           class="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 font-medium transition cursor-pointer">
                     {{ copiedPush() ? 'Copied!' : 'Copy Commands' }}
                   </button>
                 </div>
-                <pre class="code-font text-xs bg-slate-900 text-slate-100 p-4 rounded-lg overflow-x-auto whitespace-pre-wrap">git clone {{ origin }}/git/{{ owner() }}/{{ repoName() }}.git
-cd {{ repoName() }}
-echo "# {{ repoName() }}" &gt; README.md
-git add README.md
-git commit -m "chore: initial commit"
-git push -u origin main</pre>
+                <pre class="code-font text-xs bg-slate-900 text-slate-100 p-4 rounded-lg overflow-x-auto whitespace-pre-wrap">{{ standardPushCommands() }}</pre>
               </div>
             }
           </div>
@@ -290,8 +285,17 @@ export class CodeBrowserComponent implements OnInit {
   readonly copiedPush = signal<boolean>(false);
   readonly copiedSingle = signal<boolean>(false);
 
+  originHost(): string {
+    try {
+      return new URL(this.origin).host;
+    } catch {
+      return this.origin.replace(/^https?:\/\//, '');
+    }
+  }
+
   jynkoAuthCmd(): string {
-    return `jynko login`;
+    return `jynko login
+jynko setup-git --host="${this.originHost()}"`;
   }
 
   singleCloneCmd(): string {
@@ -299,13 +303,16 @@ export class CodeBrowserComponent implements OnInit {
   }
 
   pushCommands(): string {
-    return `git -c http.extraHeader="Authorization: Bearer $(jynko token)" clone ${this.origin}/git/${this.owner()}/${this.repoName()}.git
+    return `git clone ${this.origin}/git/${this.owner()}/${this.repoName()}.git
 cd ${this.repoName()}
-git config http.extraHeader "Authorization: Bearer $(jynko token)"
 echo "# ${this.repoName()}" > README.md
 git add README.md
 git commit -m "chore: initial commit"
 git push -u origin main`;
+  }
+
+  standardPushCommands(): string {
+    return this.pushCommands();
   }
 
   copySnippet(text: string, type: 'helper' | 'push' | 'single'): void {

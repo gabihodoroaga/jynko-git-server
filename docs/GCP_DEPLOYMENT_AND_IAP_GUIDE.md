@@ -497,15 +497,15 @@ jynko Git Server automatically builds and serves cross-platform CLI binaries dir
 | **Linux** | `linux/amd64` (x64) | `https://${DOMAIN}/downloads/jynko-linux-amd64` |
 
 #### Quick Install (macOS / Linux):
+1. Open your jynko Git Server Web UI in your browser, click **🔑 Git Auth (IAP)**, and download the binary for your OS (since `/downloads/*` sits behind your IAP browser session).
+2. Install `jynko` and link the `git-remote-jynko` helper onto your `PATH`:
 ```bash
-# 1. Download for your platform (example: macOS Apple Silicon)
-curl -fsSL https://${DOMAIN}/downloads/jynko-darwin-arm64 -o jynko
+# Make executable, install to /usr/local/bin, and link git-remote-jynko
+chmod +x jynko-darwin-arm64
+sudo install -m 755 jynko-darwin-arm64 /usr/local/bin/jynko
+sudo ln -sf /usr/local/bin/jynko /usr/local/bin/git-remote-jynko
 
-# 2. Make executable and install to PATH
-chmod +x jynko
-sudo mv jynko /usr/local/bin/jynko
-
-# 3. Verify installation
+# Verify installation
 jynko version
 ```
 
@@ -517,7 +517,7 @@ jynko version
    ```bash
    jynko login
    ```
-   - Automatically opens your default browser with Google's sign-in screen.
+   - Automatically opens your default browser with Google's sign-in screen (with PKCE `S256`).
    - Sign in with your authorized Google account (`alice@yourcompany.com`).
    - Browser displays *"Authentication Successful!"*.
    - Stores `{ refresh_token, id_token, expires_at }` securely in `~/.config/jynko/auth.json` (chmod `0600`).
@@ -539,53 +539,43 @@ jynko version
 
 ---
 
-### 7.3 Cloning Without Aliases (Using Only `http.extraHeader`)
+### 7.3 Configure Auto-Refreshing Git Authentication (`jynko setup-git`)
 
-You do not need to configure global aliases if you prefer standard Git commands. Clone any repository by passing the bearer token directly via `-c http.extraHeader`:
+> [!IMPORTANT]
+> Do **not** run `git config http.extraHeader "Authorization: Bearer $(jynko token)"`. Shell command substitution inside double quotes runs only once and writes a static 1-hour JWT into `.git/config` that permanently expires after 60 minutes. Instead, use `jynko setup-git`, which registers the `git-remote-jynko` Smart HTTP transport wrapper so Git fetches a fresh token dynamically on every operation across all Git versions (including macOS Apple Git `2.39.x`) and IDEs.
 
-```bash
-git -c http.extraHeader="Authorization: Bearer $(jynko token)" \
-  clone https://${DOMAIN}/git/owner/my-repo.git
-```
-
-This passes the verified Google ID token on the initial HTTP request, satisfying Google Cloud IAP at the edge without triggering 302 redirects.
-
----
-
-### 7.4 Configuring Local Repository (`git config http.extraHeader`)
-
-After cloning, configure the repository's local `.git/config` so that standard `git push`, `git pull`, and `git fetch` work transparently:
-
-```bash
-cd my-repo
-
-# Configure repository to dynamically fetch the token on every operation
-git config http.extraHeader "Authorization: Bearer $(jynko token)"
-```
-
-From now on, run standard Git commands inside this repository without any flags or aliases:
-```bash
-git pull
-git checkout -b feature/awesome
-git commit -am "feat: implement feature"
-git push -u origin feature/awesome
-```
-
----
-
-### 7.5 Automated Git Credential Helper Configuration (Optional)
-
-Alternatively, run `jynko setup-git` to configure Git's credential helper globally for your server domain:
-
+#### Option A: Global Setup (Recommended — Run Once per Machine)
 ```bash
 jynko setup-git --host="${DOMAIN}"
 ```
+- Configures `url.jynko::https://${DOMAIN}/.insteadOf = https://${DOMAIN}/` in `~/.gitconfig` and automatically removes any expired static `Authorization: Bearer` headers from earlier manual setups.
+- Standard Git commands now work across **all** repositories on `${DOMAIN}` with zero extra flags and non-expiring background token refresh:
+  ```bash
+  git clone https://${DOMAIN}/git/owner/my-repo.git
+  cd my-repo
+  git pull
+  git checkout -b feature/awesome
+  git commit -am "feat: implement feature"
+  git push -u origin feature/awesome
+  ```
 
-This registers `jynko credential-helper` in `~/.gitconfig` for `https://${DOMAIN}`, enabling transparent credential lookup across all repositories on that host.
+#### Option B: One-Off Clone & Per-Repository Local Setup (`--local`)
+If you prefer not to modify `~/.gitconfig` globally:
+1. **Clone using a one-time command-line `-c http.extraHeader` flag**:
+   ```bash
+   git -c http.extraHeader="Authorization: Bearer $(jynko token)" \
+     clone https://${DOMAIN}/git/owner/my-repo.git
+   ```
+2. **Configure auto-refreshing transport locally inside that repository only**:
+   ```bash
+   cd my-repo
+   jynko setup-git --local
+   ```
+   `jynko setup-git --local` auto-detects the host from `remote.origin.url` and writes the `jynko::` transport rule strictly into `my-repo/.git/config` (with zero tokens stored in `.git/config`).
 
 ---
 
-### 7.6 Verifying User Attribution & Storage Write Separation
+### 7.4 Verifying User Attribution & Storage Write Separation
 
 When a developer pushes to jynko Git Server:
 1. Google Cloud IAP verifies the Bearer ID token at the edge, checks that `alice@yourcompany.com` has `roles/iap.httpsResourceAccessor`, and injects `X-Goog-IAP-JWT-Assertion` into the backend request.
