@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"os"
@@ -147,4 +148,217 @@ func runGitCmd(t *testing.T, dir, name string, args ...string) {
 	if err != nil {
 		t.Fatalf("%s %v failed: %v\n%s", name, args, err, string(out))
 	}
+}
+
+func TestFlushFailureCleansOrphanPacksReleasesLeaseAndInvalidatesCache(t *testing.T) {
+	ctx := context.Background()
+	rootDir := t.TempDir()
+	gcsMockDir := filepath.Join(rootDir, "gcs-bucket")
+	tmpDir := filepath.Join(rootDir, "tmp-repos")
+	workDir := filepath.Join(rootDir, "work")
+
+	meta := NewMemoryStore()
+	objStore, err := NewLocalObjectStorage(gcsMockDir)
+	if err != nil {
+		t.Fatalf("NewLocalObjectStorage: %v", err)
+	}
+	syncMgr, err := NewSyncManager(meta, objStore, tmpDir, 500, 10, 30*time.Second)
+	if err != nil {
+		t.Fatalf("NewSyncManager: %v", err)
+	}
+
+	repo := &Repository{
+		Owner:         "alice",
+		OwnerEmail:    "alice@company.com",
+		Name:          "atomic-test",
+		Visibility:    VisibilityPrivate,
+		DefaultBranch: "refs/heads/main",
+	}
+	if err := meta.CreateRepository(ctx, repo); err != nil {
+		t.Fatalf("CreateRepository: %v", err)
+	}
+
+	// Commit 1 succeeds
+	_, err = syncMgr.WithWriteLockAndFlush(ctx, repo.ID, "alice@company.com", func(repoDir string, _ *Repository) error {
+		runGitCmd(t, rootDir, "git", "clone", repoDir, workDir)
+		runGitCmd(t, workDir, "git", "config", "user.name", "Alice")
+		runGitCmd(t, workDir, "git", "config", "user.email", "alice@company.com")
+		runGitCmd(t, workDir, "git", "checkout", "-b", "main")
+		if err := os.WriteFile(filepath.Join(workDir, "ok.txt"), []byte("durable\n"), 0o644); err != nil {
+			return err
+		}
+		runGitCmd(t, workDir, "git", "add", ".")
+		runGitCmd(t, workDir, "git", "commit", "-m", "Commit 1")
+		runGitCmd(t, workDir, "git", "push", "origin", "main")
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("Commit 1 failed: %v", err)
+	}
+
+	// 1. Simulate mutateFn failing AFTER pushing uncommitted objects into /tmp repoDir
+	_, err = syncMgr.WithWriteLockAndFlush(ctx, repo.ID, "alice@company.com", func(_ string, _ *Repository) error {
+		if err := os.WriteFile(filepath.Join(workDir, "aborted.txt"), []byte("should-not-persist\n"), 0o644); err != nil {
+			return err
+		}
+		runGitCmd(t, workDir, "git", "add", ".")
+		runGitCmd(t, workDir, "git", "commit", "-m", "Aborted commit")
+		runGitCmd(t, workDir, "git", "push", "origin", "main")
+		return errors.New("simulated mid-merge failure")
+	})
+	if err == nil {
+		t.Fatalf("expected error from failing mutateFn")
+	}
+
+	// HydrateRepo must NOT serve aborted.txt!
+	hydratedDir, _, release, err := syncMgr.HydrateRepo(ctx, repo.ID)
+	if err != nil {
+		t.Fatalf("HydrateRepo after aborted mutateFn: %v", err)
+	}
+	if _, showErr := runStoreGit(ctx, hydratedDir, "show", "refs/heads/main:aborted.txt"); showErr == nil {
+		release()
+		t.Fatalf("expected aborted.txt NOT to exist after aborted mutateFn")
+	}
+	release()
+
+	// 2. Simulate CommitRepoFlush failing (e.g. stale expectedGen) AFTER uploading new pack to GCS
+	_, _, _, releaseRef, _, err := syncMgr.HydrateForWrite(ctx, repo.ID, "holder-stale")
+	if err != nil {
+		t.Fatalf("HydrateForWrite: %v", err)
+	}
+	// Push aborted.txt commit into local /tmp bare repo
+	runGitCmd(t, workDir, "git", "push", "-f", "origin", "main")
+
+	// Pass wrong expectedGen (999) so CommitRepoFlush fails AFTER uploadPackPair uploads the 2nd pack!
+	_, err = syncMgr.FlushHydratedRepo(ctx, repo.ID, "holder-stale", "alice@company.com", 999, releaseRef)
+	if !errors.Is(err, ErrCASConflict) {
+		t.Fatalf("expected ErrCASConflict, got %v", err)
+	}
+
+	// Verify only 1 pack pair (2 files: .pack + .idx) exists in GCS — orphan uploaded pack was cleaned up!
+	gcsPackDir := filepath.Join(gcsMockDir, "repos", repo.ID, "packs")
+	entries, err := os.ReadDir(gcsPackDir)
+	if err != nil {
+		t.Fatalf("ReadDir gcsPackDir: %v", err)
+	}
+	if len(entries) != 2 {
+		var names []string
+		for _, e := range entries {
+			names = append(names, e.Name())
+		}
+		t.Fatalf("expected exactly 2 files (1 pack + 1 idx) in GCS after rollback, got %d: %v", len(entries), names)
+	}
+
+	// Verify lease was released (a new writer can immediately acquire the lease)
+	if _, err := meta.AcquireWriteLease(ctx, repo.ID, "next-writer", 30*time.Second); err != nil {
+		t.Fatalf("expected write lease to be released on CommitRepoFlush failure, got: %v", err)
+	}
+	_ = meta.ReleaseWriteLease(ctx, repo.ID, "next-writer")
+}
+
+func TestSyncManagerMaxCacheBytesAndLRUEviction(t *testing.T) {
+	ctx := context.Background()
+	rootDir := t.TempDir()
+	gcsMockDir := filepath.Join(rootDir, "gcs-bucket")
+	tmpDir := filepath.Join(rootDir, "tmp-repos")
+
+	meta := NewMemoryStore()
+	objStore, err := NewLocalObjectStorage(gcsMockDir)
+	if err != nil {
+		t.Fatalf("NewLocalObjectStorage: %v", err)
+	}
+
+	// Verify 750 MB converts to exactly 750 * 1024 * 1024 bytes (786,432,000 bytes), not 750 TiB.
+	defaultSync, err := NewSyncManager(meta, objStore, filepath.Join(rootDir, "default-tmp"), 750, 10, 30*time.Second)
+	if err != nil {
+		t.Fatalf("NewSyncManager(750): %v", err)
+	}
+	const expected750MiB = int64(750) * 1024 * 1024
+	if defaultSync.MaxCacheBytes() != expected750MiB {
+		t.Fatalf("MaxCacheBytes() = %d, want %d", defaultSync.MaxCacheBytes(), expected750MiB)
+	}
+
+	// Configure a 1 MiB budget so two ~650 KiB incompressible repos exceed the cache limit and trigger LRU eviction.
+	syncMgr, err := NewSyncManager(meta, objStore, tmpDir, 1, 10, 30*time.Second)
+	if err != nil {
+		t.Fatalf("NewSyncManager(1): %v", err)
+	}
+
+	pushRandomRepo := func(name string) *Repository {
+		repo := &Repository{
+			Owner:         "alice",
+			Name:          name,
+			OwnerEmail:    "alice@company.com",
+			Visibility:    VisibilityPrivate,
+			DefaultBranch: "refs/heads/main",
+		}
+		if err := meta.CreateRepository(ctx, repo); err != nil {
+			t.Fatalf("CreateRepository(%s): %v", name, err)
+		}
+
+		blob := make([]byte, 680*1024)
+		if _, err := rand.Read(blob); err != nil {
+			t.Fatalf("rand.Read: %v", err)
+		}
+
+		workDir := filepath.Join(rootDir, "work-"+name)
+		_, err := syncMgr.WithWriteLockAndFlush(ctx, repo.ID, "alice@company.com", func(repoDir string, _ *Repository) error {
+			runGitCmd(t, rootDir, "git", "init", workDir)
+			runGitCmd(t, workDir, "git", "config", "user.name", "Alice")
+			runGitCmd(t, workDir, "git", "config", "user.email", "alice@company.com")
+			runGitCmd(t, workDir, "git", "checkout", "-b", "main")
+			if err := os.WriteFile(filepath.Join(workDir, "payload.bin"), blob, 0o644); err != nil {
+				return err
+			}
+			runGitCmd(t, workDir, "git", "add", ".")
+			runGitCmd(t, workDir, "git", "commit", "-m", "Add random payload")
+			runGitCmd(t, workDir, "git", "remote", "add", "origin", repoDir)
+			runGitCmd(t, workDir, "git", "push", "-u", "origin", "main")
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("WithWriteLockAndFlush(%s): %v", name, err)
+		}
+		return repo
+	}
+
+	repoA := pushRandomRepo("repo-a")
+	if _, err := os.Stat(syncMgr.RepoDir(repoA.ID)); err != nil {
+		t.Fatalf("expected repoA to exist in /tmp cache after push: %v", err)
+	}
+
+	// Ensure lastUsedAt ordering is strictly repoA < repoB, then push repoB (~1.36 MiB total > 1 MiB budget).
+	time.Sleep(10 * time.Millisecond)
+	repoB := pushRandomRepo("repo-b")
+
+	// Inactive older repoA MUST be evicted from /tmp, while active/new repoB remains cached!
+	if _, err := os.Stat(syncMgr.RepoDir(repoA.ID)); !os.IsNotExist(err) {
+		t.Fatalf("expected LRU-evicted repoA directory to be removed from /tmp, got err=%v", err)
+	}
+	if _, err := os.Stat(syncMgr.RepoDir(repoB.ID)); err != nil {
+		t.Fatalf("expected repoB to remain in /tmp cache: %v", err)
+	}
+
+	// Hold an active reader ref on repoB, then re-hydrate repoA -> repoB has activeRefs > 0 so it MUST NOT be evicted!
+	_, _, releaseB, err := syncMgr.HydrateRepo(ctx, repoB.ID)
+	if err != nil {
+		t.Fatalf("HydrateRepo(repoB): %v", err)
+	}
+	hydratedADir, _, releaseA, err := syncMgr.HydrateRepo(ctx, repoA.ID)
+	if err != nil {
+		releaseB()
+		t.Fatalf("re-hydrating evicted repoA from GCS failed: %v", err)
+	}
+	if _, err := os.Stat(syncMgr.RepoDir(repoB.ID)); err != nil {
+		releaseA()
+		releaseB()
+		t.Fatalf("expected pinned repoB (activeRefs=1) NOT to be evicted while in use: %v", err)
+	}
+	if _, err := runStoreGit(ctx, hydratedADir, "rev-parse", "refs/heads/main"); err != nil {
+		releaseA()
+		releaseB()
+		t.Fatalf("expected re-hydrated repoA to resolve refs/heads/main: %v", err)
+	}
+	releaseB()
+	releaseA()
 }

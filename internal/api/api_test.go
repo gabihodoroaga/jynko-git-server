@@ -80,7 +80,7 @@ func TestGinRESTAPIEndpointsAndPersistence(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewLocalObjectStorage: %v", err)
 	}
-	syncMgr, err := store.NewSyncManager(meta, obj, t.TempDir(), 512*1024*1024, 50, 30*time.Second)
+	syncMgr, err := store.NewSyncManager(meta, obj, t.TempDir(), 512, 50, 30*time.Second)
 	if err != nil {
 		t.Fatalf("NewSyncManager: %v", err)
 	}

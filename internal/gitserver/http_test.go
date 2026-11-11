@@ -5,11 +5,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -213,4 +215,138 @@ func buildReceivePackPayload(t *testing.T, clientDir, oldSHA, newSHA, refName st
 	}
 	buf.Write(packBytes)
 	return buf.Bytes()
+}
+
+type faultyObjectStorage struct {
+	inner       store.ObjectStorage
+	failUploads atomic.Bool
+}
+
+func (f *faultyObjectStorage) UploadObject(ctx context.Context, objectKey string, r io.Reader) error {
+	if f.failUploads.Load() {
+		return errors.New("simulated GCS upload outage")
+	}
+	return f.inner.UploadObject(ctx, objectKey, r)
+}
+
+func (f *faultyObjectStorage) DownloadObject(ctx context.Context, objectKey string) (io.ReadCloser, error) {
+	return f.inner.DownloadObject(ctx, objectKey)
+}
+
+func (f *faultyObjectStorage) DeleteObject(ctx context.Context, objectKey string) error {
+	return f.inner.DeleteObject(ctx, objectKey)
+}
+
+func TestPushFlushFailureRejectsClientAckAndDoesNotPoisonTmpCache(t *testing.T) {
+	ctx := context.Background()
+	rootDir := t.TempDir()
+	tmpReposDir := filepath.Join(rootDir, "tmp-repos")
+	gcsBucketDir := filepath.Join(rootDir, "gcs-bucket")
+
+	meta := store.NewMemoryStore()
+	baseObj, err := store.NewLocalObjectStorage(gcsBucketDir)
+	if err != nil {
+		t.Fatalf("NewLocalObjectStorage: %v", err)
+	}
+	objStore := &faultyObjectStorage{inner: baseObj}
+
+	syncMgr, err := store.NewSyncManager(meta, objStore, tmpReposDir, 500, 10, 30*time.Second)
+	if err != nil {
+		t.Fatalf("NewSyncManager: %v", err)
+	}
+
+	repo := &store.Repository{
+		Owner:         "alice",
+		OwnerEmail:    "alice@company.com",
+		Name:          "durable-repo",
+		Visibility:    store.VisibilityPrivate,
+		DefaultBranch: "refs/heads/main",
+	}
+	if err := meta.CreateRepository(ctx, repo); err != nil {
+		t.Fatalf("CreateRepository: %v", err)
+	}
+
+	authn := auth.NewAuthenticator("test-aud", false, "", func(_ context.Context, token, _ string) (string, error) {
+		if token == "tok.alice.jwt" {
+			return "alice@company.com", nil
+		}
+		return "", errors.New("invalid token")
+	})
+
+	gitHandler, err := NewHTTPHandler(meta, syncMgr, authn, tmpReposDir)
+	if err != nil {
+		t.Fatalf("NewHTTPHandler: %v", err)
+	}
+	defer func() { _ = gitHandler.Close() }()
+
+	var postReceiveCalls int
+	gitHandler.SetPostReceiveHook(func(_ *store.Repository, repoDir string, _ string, _ []store.RefUpdate) {
+		postReceiveCalls++
+		// Verify repoDir still exists while postReceiveFn runs
+		if _, statErr := ResolveRef(ctx, repoDir, "refs/heads/main"); statErr != nil {
+			t.Errorf("expected repoDir to remain accessible during postReceiveFn: %v", statErr)
+		}
+	})
+
+	// Push 1 succeeds
+	clientDir := filepath.Join(rootDir, "client")
+	runCmd(t, rootDir, "git", "init", clientDir)
+	runCmd(t, clientDir, "git", "config", "user.name", "Alice")
+	runCmd(t, clientDir, "git", "config", "user.email", "alice@company.com")
+	runCmd(t, clientDir, "git", "checkout", "-b", "main")
+	writeTestFile(t, filepath.Join(clientDir, "v1.txt"), "v1\n")
+	runCmd(t, clientDir, "git", "add", ".")
+	runCmd(t, clientDir, "git", "commit", "-m", "v1")
+	commit1SHA, _ := ResolveRef(ctx, clientDir, "HEAD")
+
+	payload1 := buildReceivePackPayload(t, clientDir, ZeroSHA, commit1SHA, "refs/heads/main")
+	rec := sendSmartHTTPRequest(gitHandler, http.MethodPost, "/git/alice/durable-repo.git/git-receive-pack", "tok.alice.jwt", payload1)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "ok refs/heads/main") {
+		t.Fatalf("Push 1 failed: code=%d body=%q", rec.Code, rec.Body.String())
+	}
+	if postReceiveCalls != 1 {
+		t.Fatalf("expected postReceiveCalls=1, got %d", postReceiveCalls)
+	}
+
+	// Push 2 encounters simulated GCS outage: MUST return 500 (never "ok") and MUST NOT poison /tmp cache
+	writeTestFile(t, filepath.Join(clientDir, "v2.txt"), "v2-uncommitted\n")
+	runCmd(t, clientDir, "git", "add", ".")
+	runCmd(t, clientDir, "git", "commit", "-m", "v2")
+	commit2SHA, _ := ResolveRef(ctx, clientDir, "HEAD")
+
+	objStore.failUploads.Store(true)
+	payload2 := buildReceivePackPayload(t, clientDir, commit1SHA, commit2SHA, "refs/heads/main")
+	rec = sendSmartHTTPRequest(gitHandler, http.MethodPost, "/git/alice/durable-repo.git/git-receive-pack", "tok.alice.jwt", payload2)
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("expected 500 Internal Server Error when GCS flush fails, got %d: %q", rec.Code, rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), "ok refs/heads/main") {
+		t.Fatalf("client MUST NOT receive 'ok refs/heads/main' when storage flush failed: %q", rec.Body.String())
+	}
+	if postReceiveCalls != 1 {
+		t.Fatalf("postReceiveHook must not fire on failed flush, got %d", postReceiveCalls)
+	}
+
+	// Verify /tmp cache is NOT serving uncommitted commit2SHA
+	recRefs := sendSmartHTTPRequest(gitHandler, http.MethodGet, "/git/alice/durable-repo.git/info/refs?service=git-upload-pack", "tok.alice.jwt", nil)
+	if recRefs.Code != http.StatusOK {
+		t.Fatalf("info/refs after failed push returned %d", recRefs.Code)
+	}
+	if strings.Contains(recRefs.Body.String(), commit2SHA) {
+		t.Fatalf("poisoned /tmp cache leaked uncommitted commit2SHA %s in info/refs!", commit2SHA)
+	}
+	if !strings.Contains(recRefs.Body.String(), commit1SHA) {
+		t.Fatalf("expected canonical commit1SHA %s in info/refs, got %q", commit1SHA, recRefs.Body.String())
+	}
+
+	// Restore GCS and retry Push 2 -> write lease was cleanly released so retry succeeds!
+	objStore.failUploads.Store(false)
+	recRetry := sendSmartHTTPRequest(gitHandler, http.MethodPost, "/git/alice/durable-repo.git/git-receive-pack", "tok.alice.jwt", payload2)
+	if recRetry.Code != http.StatusOK || !strings.Contains(recRetry.Body.String(), "ok refs/heads/main") {
+		t.Fatalf("expected retry push after GCS recovery to succeed, got code=%d body=%q", recRetry.Code, recRetry.Body.String())
+	}
+	storedRepo, _ := meta.GetRepository(ctx, repo.ID)
+	if storedRepo.Generation != 2 {
+		t.Fatalf("expected generation=2 after retry push, got %d", storedRepo.Generation)
+	}
 }

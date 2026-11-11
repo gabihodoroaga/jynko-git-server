@@ -128,9 +128,10 @@ func (h *HTTPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Case 2: Push (`POST /git-receive-pack`) — acquire write lease, hydrate, install pre-receive hook, execute, and flush!
+	// Case 2: Push (`POST /git-receive-pack`) — acquire write lease, hydrate, run pre-receive + receive-pack
+	// into an in-memory response buffer, durably flush to GCS + Firestore BEFORE acknowledging "ok" to the client!
 	holder := fmt.Sprintf("push-%d", time.Now().UnixNano())
-	repoDir, _, leaseGen, abort, err := h.syncMgr.HydrateForWrite(r.Context(), repoID, holder)
+	repoDir, _, leaseGen, releaseRef, abort, err := h.syncMgr.HydrateForWrite(r.Context(), repoID, holder)
 	if err != nil {
 		if errors.Is(err, store.ErrLeaseLocked) {
 			http.Error(w, err.Error(), http.StatusConflict)
@@ -149,34 +150,53 @@ func (h *HTTPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	beforeRefs, _ := ShowRefs(r.Context(), repoDir)
 
-	h.gitkitServer.ServeHTTP(w, r2)
+	bufW := newBufferedResponseWriter()
+	h.gitkitServer.ServeHTTP(bufW, r2)
 
 	stopWatcher()
 	_ = os.RemoveAll(ipcDir)
 
-	afterRefs, err := ShowRefs(r.Context(), repoDir)
-	if err != nil {
+	if bufW.code >= http.StatusBadRequest {
+		h.syncMgr.InvalidateCache(repoID)
 		abort()
+		bufW.FlushTo(w)
+		return
+	}
+
+	// Detach from client request cancellation so an in-flight GCS/Firestore commit cannot be torn mid-write.
+	flushCtx, flushCancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Minute)
+	defer flushCancel()
+
+	afterRefs, err := ShowRefs(flushCtx, repoDir)
+	if err != nil {
+		h.syncMgr.InvalidateCache(repoID)
+		abort()
+		http.Error(w, fmt.Sprintf("inspect pushed refs: %v", err), http.StatusInternalServerError)
 		return
 	}
 
 	changedUpdates := computeRefDiff(beforeRefs, afterRefs, userEmail)
 	if len(changedUpdates) == 0 {
-		// Push was rejected by pre-receive hook or was a no-op; release lease without flushing.
+		// Push was rejected by pre-receive hook or was a no-op; release lease and send gitkit's response.
 		abort()
+		bufW.FlushTo(w)
 		return
 	}
 
-	updatedRepo, err := h.syncMgr.FlushHydratedRepo(r.Context(), repoID, holder, userEmail, leaseGen, nil)
-	abort()
+	updatedRepo, err := h.syncMgr.FlushHydratedRepo(flushCtx, repoID, holder, userEmail, leaseGen, nil)
 	if err != nil {
+		releaseRef()
 		slog.ErrorContext(r.Context(), "failed to flush pushed objects to storage",
 			slog.String("repoId", repoID),
 			slog.String("pusherEmail", userEmail),
 			slog.Any("error", err),
 		)
+		http.Error(w, fmt.Sprintf("failed to persist pushed objects to storage: %v", err), http.StatusInternalServerError)
 		return
 	}
+
+	// Storage commit succeeded: now acknowledge "ok" to the Git client!
+	bufW.FlushTo(w)
 
 	slog.InfoContext(r.Context(), "git push flushed successfully",
 		slog.String("repoId", repoID),
@@ -188,6 +208,45 @@ func (h *HTTPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if h.postReceiveFn != nil {
 		h.postReceiveFn(updatedRepo, repoDir, userEmail, changedUpdates)
 	}
+	releaseRef()
+}
+
+type bufferedResponseWriter struct {
+	header http.Header
+	body   bytes.Buffer
+	code   int
+}
+
+func newBufferedResponseWriter() *bufferedResponseWriter {
+	return &bufferedResponseWriter{
+		header: make(http.Header),
+		code:   http.StatusOK,
+	}
+}
+
+func (b *bufferedResponseWriter) Header() http.Header {
+	return b.header
+}
+
+func (b *bufferedResponseWriter) WriteHeader(statusCode int) {
+	b.code = statusCode
+}
+
+func (b *bufferedResponseWriter) Write(p []byte) (int, error) {
+	return b.body.Write(p)
+}
+
+// Flush satisfies http.Flusher (required by gitkit's writeFlusher) while keeping bytes buffered
+// in memory until FlushTo is explicitly called after durable GCS/Firestore commit.
+func (b *bufferedResponseWriter) Flush() {}
+
+func (b *bufferedResponseWriter) FlushTo(w http.ResponseWriter) {
+	dst := w.Header()
+	for k, vals := range b.header {
+		dst[k] = append([]string(nil), vals...)
+	}
+	w.WriteHeader(b.code)
+	_, _ = w.Write(b.body.Bytes())
 }
 
 // setupPreReceiveIPC installs a POSIX `/bin/sh` pre-receive script in `<repoDir>/hooks/pre-receive`

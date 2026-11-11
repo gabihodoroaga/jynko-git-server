@@ -109,7 +109,7 @@ func main() {
 		metaStore,
 		objStore,
 		cfg.TmpReposDir,
-		cfg.MaxTmpCacheMB*1024*1024,
+		cfg.MaxTmpCacheMB,
 		cfg.CompactionThreshold,
 		cfg.WriteLeaseDuration,
 	)
@@ -166,6 +166,7 @@ func main() {
 		slog.InfoContext(ctx, "jynko-git-server listening",
 			slog.String("port", cfg.Port),
 			slog.String("tmpReposDir", cfg.TmpReposDir),
+			slog.Int64("maxTmpCacheMB", cfg.MaxTmpCacheMB),
 			slog.Bool("allowDevAuth", cfg.AllowDevAuth),
 			slog.String("spaDistDir", cfg.SPADistDir),
 		)

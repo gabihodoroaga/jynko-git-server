@@ -187,6 +187,11 @@ func (s *SyncManager) SetAfterFlushHook(fn AfterFlushHook) {
 	s.onAfterFlush = fn
 }
 
+// MaxCacheBytes returns the configured `/tmp` repository cache budget in bytes.
+func (s *SyncManager) MaxCacheBytes() int64 {
+	return s.maxCacheBytes
+}
+
 // RepoDir returns the local `/tmp` filesystem path for a bare repository.
 func (s *SyncManager) RepoDir(repoID string) string {
 	return filepath.Join(s.tmpReposDir, repoID+".git")
@@ -272,39 +277,65 @@ func (s *SyncManager) HydrateRepo(ctx context.Context, repoID string) (string, *
 	entry.lastUsedAt = time.Now().UTC()
 	s.entriesMu.Unlock()
 
+	s.evictLRUIfNeeded(repoID)
+
 	return repoDir, repo, release, nil
 }
 
+// InvalidateCache removes `<tmpReposDir>/<repoID>.git` and resets its cached generation to 0
+// so subsequent reads/writes re-hydrate canonical state from Firestore and GCS.
+func (s *SyncManager) InvalidateCache(repoID string) {
+	entry := s.getEntry(repoID)
+	entry.mu.Lock()
+	defer entry.mu.Unlock()
+	s.invalidateEntryLocked(entry)
+}
+
+func (s *SyncManager) invalidateEntryLocked(entry *repoCacheEntry) {
+	repoDir := s.RepoDir(entry.repoID)
+	_ = os.RemoveAll(repoDir)
+	s.entriesMu.Lock()
+	entry.localGeneration = 0
+	entry.sizeBytes = 0
+	entry.lastUsedAt = time.Now().UTC()
+	s.entriesMu.Unlock()
+}
+
 // HydrateForWrite acquires a Firestore distributed write lease and hydrates `/tmp` for a write operation.
-// If the caller does not proceed to FlushHydratedRepo, it MUST call `abort()`.
-func (s *SyncManager) HydrateForWrite(ctx context.Context, repoID, holder string) (string, *Repository, int64, func(), error) {
+// Callers that commit via FlushHydratedRepo should call `releaseRef()` when completely done reading `repoDir`;
+// callers that abort before FlushHydratedRepo MUST call `abort()`.
+func (s *SyncManager) HydrateForWrite(ctx context.Context, repoID, holder string) (string, *Repository, int64, func(), func(), error) {
 	if holder == "" {
 		holder = fmt.Sprintf("writer-%d", time.Now().UnixNano())
 	}
 	leaseGen, err := s.meta.AcquireWriteLease(ctx, repoID, holder, s.leaseTTL)
 	if err != nil {
-		return "", nil, 0, nil, err
+		return "", nil, 0, nil, nil, err
 	}
 
 	repoDir, repo, release, err := s.HydrateRepo(ctx, repoID)
 	if err != nil {
-		_ = s.meta.ReleaseWriteLease(ctx, repoID, holder)
-		return "", nil, 0, nil, err
+		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		_ = s.meta.ReleaseWriteLease(cleanupCtx, repoID, holder)
+		cancel()
+		return "", nil, 0, nil, nil, err
 	}
 
 	aborted := int32(0)
 	abort := func() {
+		release()
 		if atomic.CompareAndSwapInt32(&aborted, 0, 1) {
-			release()
-			_ = s.meta.ReleaseWriteLease(context.Background(), repoID, holder)
+			cleanupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			_ = s.meta.ReleaseWriteLease(cleanupCtx, repoID, holder)
+			cancel()
 		}
 	}
-	return repoDir, repo, leaseGen, abort, nil
+	return repoDir, repo, leaseGen, release, abort, nil
 }
 
 // FlushHydratedRepo packs newly written objects in `/tmp` (incrementally or with full compaction if >= threshold),
 // uploads new `.pack`/`.idx` files to GCS, commits the updated `refs` and `packs` in a Firestore transaction,
-// and releases the active session.
+// and releases the active session. On any failure, uncommitted `/tmp` state and orphan GCS packs are cleaned up.
 func (s *SyncManager) FlushHydratedRepo(ctx context.Context, repoID, holder, updatedByEmail string, leaseGen int64, releaseFn func()) (*Repository, error) {
 	if releaseFn != nil {
 		defer releaseFn()
@@ -314,10 +345,23 @@ func (s *SyncManager) FlushHydratedRepo(ctx context.Context, repoID, holder, upd
 	entry.mu.Lock()
 	defer entry.mu.Unlock()
 
+	var uploadedPacks []string
+	failFlush := func(flushErr error) (*Repository, error) {
+		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+		defer cancel()
+
+		for _, packBase := range uploadedPacks {
+			_ = s.obj.DeleteObject(cleanupCtx, packObjectKey(repoID, packBase, ".pack"))
+			_ = s.obj.DeleteObject(cleanupCtx, packObjectKey(repoID, packBase, ".idx"))
+		}
+		s.invalidateEntryLocked(entry)
+		_ = s.meta.ReleaseWriteLease(cleanupCtx, repoID, holder)
+		return nil, flushErr
+	}
+
 	repo, err := s.meta.GetRepository(ctx, repoID)
 	if err != nil {
-		_ = s.meta.ReleaseWriteLease(ctx, repoID, holder)
-		return nil, err
+		return failFlush(err)
 	}
 
 	repoDir := s.RepoDir(repoID)
@@ -330,27 +374,23 @@ func (s *SyncManager) FlushHydratedRepo(ctx context.Context, repoID, holder, upd
 	compacted := false
 	hasLoose, err := hasLooseObjects(repoDir)
 	if err != nil {
-		_ = s.meta.ReleaseWriteLease(ctx, repoID, holder)
-		return nil, err
+		return failFlush(err)
 	}
 
 	if len(repo.Packs)+1 >= s.compactionThreshold && (hasLoose || len(repo.Packs) >= s.compactionThreshold) {
 		if err := repackAll(ctx, repoDir); err != nil {
-			_ = s.meta.ReleaseWriteLease(ctx, repoID, holder)
-			return nil, err
+			return failFlush(err)
 		}
 		compacted = true
 	} else if hasLoose {
 		if err := repackIncremental(ctx, repoDir); err != nil {
-			_ = s.meta.ReleaseWriteLease(ctx, repoID, holder)
-			return nil, err
+			return failFlush(err)
 		}
 	}
 
 	currentPacks, err := listPackBases(repoDir)
 	if err != nil {
-		_ = s.meta.ReleaseWriteLease(ctx, repoID, holder)
-		return nil, err
+		return failFlush(err)
 	}
 
 	// Upload any newly created `.pack` and `.idx` files to GCS.
@@ -358,17 +398,16 @@ func (s *SyncManager) FlushHydratedRepo(ctx context.Context, repoID, holder, upd
 		if oldPacksSet[packBase] {
 			continue
 		}
+		uploadedPacks = append(uploadedPacks, packBase)
 		if err := s.uploadPackPair(ctx, repoID, repoDir, packBase); err != nil {
-			_ = s.meta.ReleaseWriteLease(ctx, repoID, holder)
-			return nil, err
+			return failFlush(err)
 		}
 	}
 
 	// Read current refs from the bare repo.
 	currentRefs, err := showRefs(ctx, repoDir)
 	if err != nil {
-		_ = s.meta.ReleaseWriteLease(ctx, repoID, holder)
-		return nil, err
+		return failFlush(err)
 	}
 
 	defaultBranch := repo.DefaultBranch
@@ -393,7 +432,7 @@ func (s *SyncManager) FlushHydratedRepo(ctx context.Context, repoID, holder, upd
 	// Commit atomic transaction in Firestore.
 	updatedRepo, err := s.meta.CommitRepoFlush(ctx, repoID, holder, leaseGen, currentPacks, currentRefs, defaultBranch, updatedByEmail)
 	if err != nil {
-		return nil, err
+		return failFlush(err)
 	}
 
 	// Rewrite packed-refs cleanly so local repo is canonical.
@@ -420,6 +459,8 @@ func (s *SyncManager) FlushHydratedRepo(ctx context.Context, repoID, holder, upd
 	entry.lastUsedAt = time.Now().UTC()
 	s.entriesMu.Unlock()
 
+	s.evictLRUIfNeeded(repoID)
+
 	if s.onAfterFlush != nil {
 		s.onAfterFlush(ctx, updatedRepo, repoDir)
 	}
@@ -431,25 +472,26 @@ func (s *SyncManager) FlushHydratedRepo(ctx context.Context, repoID, holder, upd
 // and flushes any new objects and ref updates to GCS and Firestore.
 func (s *SyncManager) WithWriteLockAndFlush(ctx context.Context, repoID, updatedByEmail string, mutateFn func(repoDir string, repo *Repository) error) (*Repository, error) {
 	holder := fmt.Sprintf("tx-%d", time.Now().UnixNano())
-	repoDir, repo, leaseGen, abort, err := s.HydrateForWrite(ctx, repoID, holder)
+	repoDir, repo, leaseGen, releaseRef, abort, err := s.HydrateForWrite(ctx, repoID, holder)
 	if err != nil {
 		return nil, err
 	}
 
 	if err := mutateFn(repoDir, repo); err != nil {
+		s.InvalidateCache(repoID)
+		abort()
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		s.InvalidateCache(repoID)
 		abort()
 		return nil, err
 	}
 
-	// Pass nil for releaseFn and call abort's release part via a wrapper that only decrements activeRefs.
-	entry := s.getEntry(repoID)
-	releaseOnly := func() {
-		s.entriesMu.Lock()
-		entry.lastUsedAt = time.Now().UTC()
-		s.entriesMu.Unlock()
-		atomic.AddInt32(&entry.activeRefs, -1)
-	}
-	return s.FlushHydratedRepo(ctx, repoID, holder, updatedByEmail, leaseGen, releaseOnly)
+	flushCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Minute)
+	defer cancel()
+
+	return s.FlushHydratedRepo(flushCtx, repoID, holder, updatedByEmail, leaseGen, releaseRef)
 }
 
 func packObjectKey(repoID, packBase, ext string) string {
