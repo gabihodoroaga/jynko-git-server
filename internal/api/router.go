@@ -324,7 +324,13 @@ func (s *Server) checkAccess(c *gin.Context, requiredRole string) (*store.Reposi
 	ctx := c.Request.Context()
 	userEmail := auth.UserFromContext(ctx)
 	owner := strings.TrimSpace(c.Param("owner"))
-	repoName := strings.TrimSpace(c.Param("repo"))
+	repoName := strings.TrimSuffix(strings.TrimSpace(c.Param("repo")), ".git")
+	if err := store.ValidateOwnerAndRepo(owner, repoName); err != nil {
+		_ = c.Error(err)
+		c.Set("handlerError", err.Error())
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return nil, "", "", false
+	}
 	repoID := store.RepoID(owner, repoName)
 
 	repo, actualRole, err := auth.CheckRepoAccess(ctx, s.cfg.Meta, repoID, userEmail, requiredRole)
@@ -347,10 +353,35 @@ func (s *Server) handleGetMe(c *gin.Context) {
 	if at := strings.IndexByte(userEmail, '@'); at > 0 {
 		defaultOwner = userEmail[:at]
 	}
+	defaultOwner = sanitizeDefaultOwner(defaultOwner)
 	c.JSON(http.StatusOK, gin.H{
 		"email":        userEmail,
 		"defaultOwner": defaultOwner,
 	})
+}
+
+func sanitizeDefaultOwner(raw string) string {
+	var b strings.Builder
+	for i := 0; i < len(raw); i++ {
+		c := raw[i]
+		isAlphaNum := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+		if isAlphaNum || c == '.' || c == '_' || c == '-' {
+			b.WriteByte(c)
+		} else {
+			b.WriteByte('-')
+		}
+	}
+	out := strings.TrimLeft(b.String(), "-")
+	for strings.Contains(out, "__") {
+		out = strings.ReplaceAll(out, "__", "_")
+	}
+	if out == "" || out == "." || out == ".." {
+		return "user"
+	}
+	if len(out) > 128 {
+		out = out[:128]
+	}
+	return out
 }
 
 func (s *Server) handleListRepos(c *gin.Context) {
@@ -388,9 +419,13 @@ func (s *Server) handleCreateRepo(c *gin.Context) {
 		return
 	}
 	owner := strings.TrimSpace(body.Owner)
-	name := strings.TrimSpace(body.Name)
+	name := strings.TrimSuffix(strings.TrimSpace(body.Name), ".git")
 	if owner == "" || name == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "owner and name are required"})
+		return
+	}
+	if err := store.ValidateOwnerAndRepo(owner, name); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 	vis := strings.TrimSpace(body.Visibility)

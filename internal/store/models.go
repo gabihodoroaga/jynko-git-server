@@ -18,6 +18,8 @@ var (
 	ErrLeaseLocked = errors.New("repository write lease is currently locked")
 	// ErrCASConflict is returned when a compare-and-swap ref or generation check fails.
 	ErrCASConflict = errors.New("concurrent modification conflict")
+	// ErrInvalidIdentifier is returned when an owner or repository name violates character or safety rules.
+	ErrInvalidIdentifier = errors.New("invalid identifier")
 )
 
 const (
@@ -162,6 +164,46 @@ type PRComment struct {
 	Line        int       `firestore:"line,omitempty" json:"line,omitempty"`
 	Side        string    `firestore:"side,omitempty" json:"side,omitempty"` // "LEFT" | "RIGHT"
 	CreatedAt   time.Time `firestore:"createdAt" json:"createdAt"`
+}
+
+// ValidateIdentifier checks that an owner or repository name matches `^[a-zA-Z0-9._-]+$`
+// (length 1..128) and rejects `.`, `..`, leading `-`, and `__` (which is reserved as the RepoID separator).
+func ValidateIdentifier(kind, raw string) error {
+	val := strings.TrimSpace(raw)
+	if len(val) == 0 || len(val) > 128 {
+		return fmt.Errorf("%w: %s must be between 1 and 128 characters", ErrInvalidIdentifier, kind)
+	}
+	if val == "." || val == ".." {
+		return fmt.Errorf("%w: %s cannot be '.' or '..'", ErrInvalidIdentifier, kind)
+	}
+	if strings.HasPrefix(val, "-") {
+		return fmt.Errorf("%w: %s cannot start with '-'", ErrInvalidIdentifier, kind)
+	}
+	if strings.Contains(val, "__") {
+		return fmt.Errorf("%w: %s cannot contain '__'", ErrInvalidIdentifier, kind)
+	}
+	for i := 0; i < len(val); i++ {
+		c := val[i]
+		isAlphaNum := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+		if !isAlphaNum && c != '.' && c != '_' && c != '-' {
+			return fmt.Errorf("%w: %s may only contain letters, digits, '.', '_', or '-'", ErrInvalidIdentifier, kind)
+		}
+	}
+	return nil
+}
+
+// ValidateOwnerAndRepo validates both the owner and repository name.
+func ValidateOwnerAndRepo(owner, repo string) error {
+	if err := ValidateIdentifier("owner", owner); err != nil {
+		return err
+	}
+	if err := ValidateIdentifier("repository name", repo); err != nil {
+		return err
+	}
+	if strings.HasSuffix(strings.ToLower(strings.TrimSpace(repo)), ".git") {
+		return fmt.Errorf("%w: repository name cannot end with '.git'", ErrInvalidIdentifier)
+	}
+	return nil
 }
 
 // RepoID returns the canonical Firestore document ID for an owner and repository name.

@@ -270,24 +270,30 @@ func (h *HTTPHandler) setupPreReceiveIPC(ctx context.Context, repoDir, repoID, p
 	respMsg := filepath.Join(ipcDir, "resp.msg")
 	respCode := filepath.Join(ipcDir, "resp.code")
 
+	quotedIPCDir, err := shellQuotePOSIX(ipcDir)
+	if err != nil {
+		return "", nil, err
+	}
+
 	script := fmt.Sprintf(`#!/bin/sh
-cat > %q
+IPC_DIR=%s
+cat > "$IPC_DIR/stdin"
 {
   [ -n "$GIT_OBJECT_DIRECTORY" ] && printf "GIT_OBJECT_DIRECTORY=%%s\n" "$GIT_OBJECT_DIRECTORY"
   [ -n "$GIT_ALTERNATE_OBJECT_DIRECTORIES" ] && printf "GIT_ALTERNATE_OBJECT_DIRECTORIES=%%s\n" "$GIT_ALTERNATE_OBJECT_DIRECTORIES"
   [ -n "$GIT_QUARANTINE_PATH" ] && printf "GIT_QUARANTINE_PATH=%%s\n" "$GIT_QUARANTINE_PATH"
-} > %q
-: > %q
-while [ ! -f %q ]; do
+} > "$IPC_DIR/git.env"
+: > "$IPC_DIR/req.ready"
+while [ ! -f "$IPC_DIR/resp.code" ]; do
   sleep 0.01
 done
-CODE=$(cat %q)
+CODE=$(cat "$IPC_DIR/resp.code")
 if [ "$CODE" != "0" ]; then
-  cat %q >&2
+  cat "$IPC_DIR/resp.msg" >&2
   exit 1
 fi
 exit 0
-`, reqFile, envFile, reqReady, respCode, respCode, respMsg)
+`, quotedIPCDir)
 
 	scriptPath := filepath.Join(hooksDir, "pre-receive")
 	if err := atomicWriteFile(scriptPath, []byte(script), 0o755); err != nil {
@@ -408,6 +414,15 @@ func isGitWriteRequest(r *http.Request, subPath string) bool {
 	return false
 }
 
+// shellQuotePOSIX wraps `s` in POSIX single quotes (`'...'`), where every character except `'`
+// is strictly literal (preventing `$(...)`, backtick, and `$VAR` expansion), and escapes `'` as `'\''`.
+func shellQuotePOSIX(s string) (string, error) {
+	if strings.ContainsRune(s, 0) {
+		return "", errors.New("path contains NUL byte")
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'", nil
+}
+
 // parseGitHTTPPath parses `/git/{owner}/{repo}[.git]/{subPath}` into (owner, repo, subPath, ok).
 func parseGitHTTPPath(urlPath string) (string, string, string, bool) {
 	trimmed := strings.TrimPrefix(urlPath, "/git/")
@@ -424,7 +439,7 @@ func parseGitHTTPPath(urlPath string) (string, string, string, bool) {
 			}
 			owner := parts[0]
 			repo := strings.TrimSuffix(parts[1], ".git")
-			if owner == "" || repo == "" {
+			if err := store.ValidateOwnerAndRepo(owner, repo); err != nil {
 				return "", "", "", false
 			}
 			return owner, repo, suffix, true

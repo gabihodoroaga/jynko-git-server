@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -348,5 +349,63 @@ func TestPushFlushFailureRejectsClientAckAndDoesNotPoisonTmpCache(t *testing.T) 
 	storedRepo, _ := meta.GetRepository(ctx, repo.ID)
 	if storedRepo.Generation != 2 {
 		t.Fatalf("expected generation=2 after retry push, got %d", storedRepo.Generation)
+	}
+}
+
+func TestSetupPreReceiveIPCShellInjectionResistance(t *testing.T) {
+	ctx := context.Background()
+	rootDir := t.TempDir()
+	markerFile := filepath.Join(rootDir, "pwned.marker")
+
+	// Construct a bare repo path containing $(...), backticks, $HOME, double quotes, and single quotes!
+	evilRepoDir := filepath.Join(
+		rootDir,
+		fmt.Sprintf(`repo-$(touch %s)-`+"`touch %s`"+`-$HOME-"dq"-'sq'.git`, markerFile, markerFile),
+	)
+	if err := os.MkdirAll(evilRepoDir, 0o755); err != nil {
+		t.Fatalf("MkdirAll evilRepoDir: %v", err)
+	}
+
+	h := &HTTPHandler{}
+	var seenUpdates []store.RefUpdate
+	h.SetPreReceiveHook(func(_ context.Context, _ string, _ string, _ string, updates []store.RefUpdate) error {
+		seenUpdates = append(seenUpdates, updates...)
+		return nil
+	})
+
+	ipcDir, stopWatcher, err := h.setupPreReceiveIPC(ctx, evilRepoDir, "alice__test", "alice@company.com")
+	if err != nil {
+		t.Fatalf("setupPreReceiveIPC failed: %v", err)
+	}
+	defer func() {
+		stopWatcher()
+		_ = os.RemoveAll(ipcDir)
+	}()
+
+	scriptPath := filepath.Join(evilRepoDir, "hooks", "pre-receive")
+	cmd := exec.CommandContext(ctx, "/bin/sh", scriptPath)
+	cmd.Stdin = strings.NewReader(ZeroSHA + " 1111111111111111111111111111111111111111 refs/heads/main\n")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("executing generated pre-receive hook failed: %v (output=%q)", err, string(out))
+	}
+
+	if _, statErr := os.Stat(markerFile); !os.IsNotExist(statErr) {
+		t.Fatalf("RCE DETECTED: shell metacharacters in repoDir executed touch %s!", markerFile)
+	}
+	if len(seenUpdates) != 1 || seenUpdates[0].RefName != "refs/heads/main" {
+		t.Fatalf("expected preReceiveFn to receive refs/heads/main cleanly, got: %+v", seenUpdates)
+	}
+
+	// Verify parseGitHTTPPath rejects invalid owner/repo segments
+	for _, badPath := range []string{
+		"/git/alice/pwn$(id).git/info/refs",
+		"/git/a__b/repo.git/info/refs",
+		"/git/../repo.git/git-receive-pack",
+		"/git/alice/-flag.git/git-upload-pack",
+	} {
+		if _, _, _, ok := parseGitHTTPPath(badPath); ok {
+			t.Fatalf("expected parseGitHTTPPath(%q) to reject invalid identifier", badPath)
+		}
 	}
 }

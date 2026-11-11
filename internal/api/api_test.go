@@ -116,6 +116,19 @@ func TestGinRESTAPIEndpointsAndPersistence(t *testing.T) {
 		return rec
 	}
 
+	// 0. Reject invalid / shell-injection / collision repository identifiers with 400 Bad Request
+	for _, bad := range []map[string]any{
+		{"owner": "acme", "name": "pwn$(id)"},
+		{"owner": "a__b", "name": "service"},
+		{"owner": "acme", "name": ".."},
+		{"owner": "acme", "name": "-bad-flag"},
+	} {
+		badRec := doJSON(http.MethodPost, "/api/v1/repos", bad)
+		if badRec.Code != http.StatusBadRequest {
+			t.Fatalf("POST /api/v1/repos(%v) expected 400, got %d: %s", bad, badRec.Code, badRec.Body.String())
+		}
+	}
+
 	// 1. Create repository via POST /api/v1/repos
 	rec := doJSON(http.MethodPost, "/api/v1/repos", map[string]any{
 		"owner":       "acme",

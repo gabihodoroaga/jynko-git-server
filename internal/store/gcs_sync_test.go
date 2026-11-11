@@ -362,3 +362,62 @@ func TestSyncManagerMaxCacheBytesAndLRUEviction(t *testing.T) {
 	releaseB()
 	releaseA()
 }
+
+func TestValidateOwnerAndRepoAndCreateRepository(t *testing.T) {
+	ctx := context.Background()
+	meta := NewMemoryStore()
+
+	validCases := [][2]string{
+		{"alice", "cloud-app"},
+		{"org_1", "my.service-v2"},
+		{"acme", ".github"},
+	}
+	for _, tc := range validCases {
+		if err := ValidateOwnerAndRepo(tc[0], tc[1]); err != nil {
+			t.Fatalf("expected (%q, %q) to be valid, got: %v", tc[0], tc[1], err)
+		}
+	}
+
+	invalidCases := [][2]string{
+		{"", "repo"},
+		{"alice", ""},
+		{"alice", "."},
+		{"alice", ".."},
+		{"..", "repo"},
+		{"alice", "-upload-pack"},
+		{"-alice", "repo"},
+		{"a__b", "c"},
+		{"a", "b__c"},
+		{"alice", "foo.git"},
+		{"alice", "pwn$(id)"},
+		{"alice", "pwn`id`"},
+		{"alice", `pwn"quote`},
+		{"alice", "pwn'quote"},
+		{"alice", "sub/dir"},
+		{"alice", "space name"},
+	}
+	for _, tc := range invalidCases {
+		if err := ValidateOwnerAndRepo(tc[0], tc[1]); !errors.Is(err, ErrInvalidIdentifier) {
+			t.Fatalf("expected ErrInvalidIdentifier for (%q, %q), got: %v", tc[0], tc[1], err)
+		}
+		err := meta.CreateRepository(ctx, &Repository{
+			Owner:      tc[0],
+			Name:       tc[1] + ".extra",
+			OwnerEmail: "alice@company.com",
+		})
+		if tc[0] != "alice" && !errors.Is(err, ErrInvalidIdentifier) {
+			t.Fatalf("expected CreateRepository to reject invalid owner %q, got: %v", tc[0], err)
+		}
+	}
+
+	// Reject mismatched explicit repo.ID smuggling
+	err := meta.CreateRepository(ctx, &Repository{
+		ID:         "alice__$(touch /tmp/pwn)",
+		Owner:      "alice",
+		Name:       "clean-repo",
+		OwnerEmail: "alice@company.com",
+	})
+	if !errors.Is(err, ErrInvalidIdentifier) {
+		t.Fatalf("expected mismatched repo.ID to fail with ErrInvalidIdentifier, got: %v", err)
+	}
+}

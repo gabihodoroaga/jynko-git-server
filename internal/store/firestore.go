@@ -145,7 +145,9 @@ func (fs *FirestoreStore) repoDoc(repoID string) *firestore.DocumentRef {
 }
 
 func (fs *FirestoreStore) CreateRepository(ctx context.Context, repo *Repository) error {
-	applyRepoDefaults(repo)
+	if err := validateAndApplyRepoDefaults(repo); err != nil {
+		return err
+	}
 	docRef := fs.repoDoc(repo.ID)
 
 	err := fs.client.RunTransaction(ctx, func(ctx context.Context, tx *firestore.Transaction) error {

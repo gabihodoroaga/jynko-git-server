@@ -666,9 +666,12 @@ func (s *Server) toolMergePullRequest(ctx context.Context, userEmail string, arg
 
 func repoIDFromArgs(args map[string]any) (string, error) {
 	owner := strArg(args, "owner")
-	repo := strArg(args, "repo")
+	repo := strings.TrimSuffix(strArg(args, "repo"), ".git")
 	if owner == "" || repo == "" {
 		return "", fmt.Errorf("owner and repo are required")
+	}
+	if err := store.ValidateOwnerAndRepo(owner, repo); err != nil {
+		return "", err
 	}
 	return store.RepoID(owner, repo), nil
 }

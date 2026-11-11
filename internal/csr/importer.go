@@ -206,13 +206,19 @@ func (s *Service) ImportRepository(ctx context.Context, req ImportRequest) (*sto
 		return nil, fmt.Errorf("gcpProject and csrRepoName are required")
 	}
 
-	targetName := strings.TrimSpace(req.TargetRepoName)
+	targetName := strings.TrimSuffix(strings.TrimSpace(req.TargetRepoName), ".git")
 	if targetName == "" {
-		targetName = strings.ReplaceAll(req.CSRRepoName, "/", "-")
+		targetName = strings.TrimSuffix(strings.ReplaceAll(req.CSRRepoName, "/", "-"), ".git")
+		for strings.Contains(targetName, "__") {
+			targetName = strings.ReplaceAll(targetName, "__", "_")
+		}
 	}
 	owner := strings.TrimSpace(req.Owner)
 	if owner == "" {
 		owner = req.GCPProject
+	}
+	if err := store.ValidateOwnerAndRepo(owner, targetName); err != nil {
+		return nil, err
 	}
 	visibility := strings.TrimSpace(req.Visibility)
 	if visibility == "" {

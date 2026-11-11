@@ -169,11 +169,31 @@ func applyRepoDefaults(repo *Repository) {
 	repo.UpdatedAt = now
 }
 
+func validateAndApplyRepoDefaults(repo *Repository) error {
+	if repo == nil {
+		return fmt.Errorf("%w: repository is nil", ErrInvalidIdentifier)
+	}
+	repo.Owner = strings.TrimSpace(repo.Owner)
+	repo.Name = strings.TrimSuffix(strings.TrimSpace(repo.Name), ".git")
+	if err := ValidateOwnerAndRepo(repo.Owner, repo.Name); err != nil {
+		return err
+	}
+	canonicalID := RepoID(repo.Owner, repo.Name)
+	if repo.ID != "" && repo.ID != canonicalID {
+		return fmt.Errorf("%w: repository id %q does not match %q", ErrInvalidIdentifier, repo.ID, canonicalID)
+	}
+	repo.ID = canonicalID
+	applyRepoDefaults(repo)
+	return nil
+}
+
 func (m *MemoryStore) CreateRepository(_ context.Context, repo *Repository) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	applyRepoDefaults(repo)
+	if err := validateAndApplyRepoDefaults(repo); err != nil {
+		return err
+	}
 	if _, exists := m.repos[repo.ID]; exists {
 		return ErrAlreadyExists
 	}
