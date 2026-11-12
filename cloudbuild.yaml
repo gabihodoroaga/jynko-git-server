@@ -49,6 +49,10 @@ steps:
     args:
       - '-c'
       - |
+        if [ -z "${_GCS_BUCKET}" ]; then
+          echo "ERROR: _GCS_BUCKET substitution must be non-empty in production to prevent ephemeral /tmp packfile loss" >&2
+          exit 1
+        fi
         IAP_AUD="${_IAP_AUDIENCE}"
         if [ -z "$${IAP_AUD}" ]; then
           IAP_AUD="/projects/${PROJECT_NUMBER}/locations/${_REGION}/services/${_SERVICE_NAME}-${_ENV_PREFIX}"

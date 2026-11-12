@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strconv"
@@ -59,17 +60,35 @@ func (c *Config) RootCollection(baseName string) string {
 	return fmt.Sprintf("%s-%s-%s", proj, env, base)
 }
 
+// Validate checks that required production storage settings are consistent and prevents
+// pairing persistent Cloud Firestore metadata with ephemeral `/tmp` packfile storage.
+func (c *Config) Validate() error {
+	if !c.UseInMemoryStore {
+		if strings.TrimSpace(c.GCPProjectID) == "" {
+			return errors.New("GCP_PROJECT_ID is required when USE_IN_MEMORY_STORE=false")
+		}
+		if strings.TrimSpace(c.GCSBucket) == "" {
+			return errors.New("GCS_BUCKET is required when USE_IN_MEMORY_STORE=false (refusing to pair Cloud Firestore with ephemeral local packfile storage)")
+		}
+	}
+	return nil
+}
+
 // LoadFromEnv loads configuration from environment variables with sensible defaults.
 func LoadFromEnv() *Config {
 	localGCSDir := getEnv("LOCAL_GCS_DIR", "/tmp/git-cloud-gcs")
 	envPrefix := getEnv("ENV_PREFIX", getEnv("APP_ENV", "dev"))
+	rawBucket := strings.TrimSpace(getEnv("GCS_BUCKET", ""))
+	rawBucket = strings.TrimPrefix(rawBucket, "gs://")
+	rawBucket = strings.Trim(rawBucket, "/")
+
 	cfg := &Config{
-		Port:                getEnv("PORT", "8084"),
-		GCPProjectID:        getEnv("GCP_PROJECT_ID", ""),
-		FirestoreDatabase:   getEnv("FIRESTORE_DATABASE", "(default)"),
-		ProjectPrefix:       getEnv("PROJECT_PREFIX", "jg"),
-		EnvPrefix:           NormalizeEnvPrefix(envPrefix),
-		GCSBucket:           getEnv("GCS_BUCKET", ""),
+		Port:                 getEnv("PORT", "8084"),
+		GCPProjectID:         strings.TrimSpace(getEnv("GCP_PROJECT_ID", "")),
+		FirestoreDatabase:    getEnv("FIRESTORE_DATABASE", "(default)"),
+		ProjectPrefix:        getEnv("PROJECT_PREFIX", "jg"),
+		EnvPrefix:            NormalizeEnvPrefix(envPrefix),
+		GCSBucket:            rawBucket,
 		TmpReposDir:         getEnv("TMP_REPOS_DIR", "/tmp/git-cloud-repos"),
 		MaxTmpCacheMB:       getEnvInt64("MAX_TMP_CACHE_MB", 750),
 		CompactionThreshold:  int(getEnvInt64("PACK_COMPACTION_THRESHOLD", 10)),

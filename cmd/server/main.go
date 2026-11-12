@@ -29,6 +29,11 @@ func main() {
 	cfg := config.LoadFromEnv()
 	logging.InitDefault(cfg.GCPProjectID, logging.ParseLevel(cfg.LogLevel))
 
+	if err := cfg.Validate(); err != nil {
+		slog.ErrorContext(ctx, "invalid server configuration", slog.Any("error", err))
+		os.Exit(1)
+	}
+
 	var (
 		metaStore store.MetadataStore
 		objStore  store.ObjectStorage
@@ -82,7 +87,7 @@ func main() {
 		closers = append(closers, fsStore.Close)
 	}
 
-	if cfg.GCSBucket != "" && !cfg.UseInMemoryStore {
+	if !cfg.UseInMemoryStore {
 		slog.InfoContext(ctx, "connecting to Google Cloud Storage bucket",
 			slog.String("bucket", cfg.GCSBucket),
 		)
@@ -94,7 +99,7 @@ func main() {
 		objStore = gcsStore
 		closers = append(closers, gcsStore.Close)
 	} else {
-		slog.InfoContext(ctx, "using local packfile object storage",
+		slog.InfoContext(ctx, "using local packfile object storage (local/dev mode)",
 			slog.String("localGcsDir", cfg.LocalGCSDir),
 		)
 		localObj, err := store.NewLocalObjectStorage(cfg.LocalGCSDir)
