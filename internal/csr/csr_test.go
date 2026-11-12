@@ -2,6 +2,7 @@ package csr
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gabihodoroaga/jynko-git-server/internal/auth"
 	"github.com/gabihodoroaga/jynko-git-server/internal/gitserver"
 	"github.com/gabihodoroaga/jynko-git-server/internal/store"
 )
@@ -99,7 +101,7 @@ func TestCSRDiscoveryImportAndWriteThroughMirror(t *testing.T) {
 	svc.SetAPIBaseURL("https://sourcerepo.googleapis.com", mockHTTPClient)
 
 	// 3. Test CSR Discovery before import.
-	discovered, err := svc.ListProjectRepos(ctx, "acme-prod")
+	discovered, err := svc.ListProjectRepos(ctx, "acme-prod", "alice@company.com")
 	if err != nil {
 		t.Fatalf("ListProjectRepos failed: %v", err)
 	}
@@ -136,7 +138,7 @@ func TestCSRDiscoveryImportAndWriteThroughMirror(t *testing.T) {
 	}
 
 	// Discovery now marks `AlreadyImported: true`.
-	discoveredAfter, err := svc.ListProjectRepos(ctx, "acme-prod")
+	discoveredAfter, err := svc.ListProjectRepos(ctx, "acme-prod", "alice@company.com")
 	if err != nil {
 		t.Fatalf("ListProjectRepos after import failed: %v", err)
 	}
@@ -179,6 +181,81 @@ func TestCSRDiscoveryImportAndWriteThroughMirror(t *testing.T) {
 	}
 	if disconnected.CSRWriteThroughMirror || disconnected.CSRRepoName != "" {
 		t.Fatalf("expected CSR mirror disconnected, got %+v", disconnected)
+	}
+
+	// 7. Security (C-6): Prevent overwrite / mirror-hijack of existing repositories, enforce RBAC on ListProjectRepos, and validate GCP project / CSR repo names!
+	_, err = svc.ImportRepository(ctx, ImportRequest{
+		GCPProject:               "acme-prod",
+		CSRRepoName:              "billing-service",
+		Owner:                    "acme",
+		TargetRepoName:           "billing-service",
+		OwnerEmail:               "mallory@company.com",
+		EnableWriteThroughMirror: true,
+	})
+	if !errors.Is(err, auth.ErrForbidden) {
+		t.Fatalf("expected non-admin overwrite/hijack attempt to fail with ErrForbidden, got: %v", err)
+	}
+
+	// Even admin cannot destructively re-import over a non-empty repository (generation > 0)
+	_, err = svc.ImportRepository(ctx, ImportRequest{
+		GCPProject:               "acme-prod",
+		CSRRepoName:              "billing-service",
+		Owner:                    "acme",
+		TargetRepoName:           "billing-service",
+		OwnerEmail:               "alice@company.com",
+		EnableWriteThroughMirror: true,
+	})
+	if !errors.Is(err, store.ErrAlreadyExists) {
+		t.Fatalf("expected re-import over non-empty repo to fail with ErrAlreadyExists, got: %v", err)
+	}
+
+	// Verify victim repo mirror remained disconnected (not hijacked)
+	afterAttempt, _ := meta.GetRepository(ctx, importedRepo.ID)
+	if afterAttempt.CSRWriteThroughMirror || afterAttempt.CSRProject != "" {
+		t.Fatalf("victim repository mirror config was hijacked: %+v", afterAttempt)
+	}
+
+	// Private repo visibility in ListProjectRepos: link a private repo owned by Alice and ensure Mallory cannot see its metadata
+	privImported, err := svc.ImportRepository(ctx, ImportRequest{
+		GCPProject:               "acme-prod",
+		CSRRepoName:              "billing-service",
+		Owner:                    "alice",
+		TargetRepoName:           "private-billing",
+		OwnerEmail:               "alice@company.com",
+		Visibility:               store.VisibilityPrivate,
+		EnableWriteThroughMirror: true,
+	})
+	if err != nil {
+		t.Fatalf("ImportRepository private-billing: %v", err)
+	}
+	aliceView, err := svc.ListProjectRepos(ctx, "acme-prod", "alice@company.com")
+	if err != nil || !aliceView[0].AlreadyImported || aliceView[0].ImportedRepoID != privImported.ID {
+		t.Fatalf("expected Alice to see her private imported repo in ListProjectRepos, got err=%v view=%+v", err, aliceView)
+	}
+	malloryView, err := svc.ListProjectRepos(ctx, "acme-prod", "mallory@company.com")
+	if err != nil {
+		t.Fatalf("ListProjectRepos(mallory): %v", err)
+	}
+	if malloryView[0].AlreadyImported || malloryView[0].ImportedRepoID != "" || malloryView[0].CSRWriteThroughMirror {
+		t.Fatalf("RBAC leak: Mallory saw Alice's private imported repo metadata: %+v", malloryView[0])
+	}
+
+	// Reject invalid GCP project IDs and CSR repo names
+	for _, badProj := range []string{"../evil", "UPPERCASE-1", "short", "-leading", "trailing-", "proj?x=1"} {
+		if _, err := svc.ListProjectRepos(ctx, badProj, "alice@company.com"); !errors.Is(err, store.ErrInvalidIdentifier) {
+			t.Fatalf("expected invalid gcpProject %q to fail with ErrInvalidIdentifier, got: %v", badProj, err)
+		}
+	}
+	for _, badCSRRepo := range []string{"../secret", "-upload-pack", "a//b", "/leading", "repo?token=leak"} {
+		_, err := svc.ImportRepository(ctx, ImportRequest{
+			GCPProject:  "acme-prod",
+			CSRRepoName: badCSRRepo,
+			Owner:       "alice",
+			OwnerEmail:  "alice@company.com",
+		})
+		if !errors.Is(err, store.ErrInvalidIdentifier) {
+			t.Fatalf("expected invalid csrRepoName %q to fail with ErrInvalidIdentifier, got: %v", badCSRRepo, err)
+		}
 	}
 }
 

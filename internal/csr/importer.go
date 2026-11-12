@@ -4,19 +4,59 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"os/exec"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/gabihodoroaga/jynko-git-server/internal/auth"
 	"github.com/gabihodoroaga/jynko-git-server/internal/gitserver"
 	"github.com/gabihodoroaga/jynko-git-server/internal/store"
 	"golang.org/x/oauth2/google"
 )
+
+var gcpProjectIDRegex = regexp.MustCompile(`^[a-z][a-z0-9-]{4,28}[a-z0-9]$`)
+
+// ValidateGCPProjectID ensures `gcpProject` matches Google Cloud's project ID format (`^[a-z][a-z0-9-]{4,28}[a-z0-9]$`).
+func ValidateGCPProjectID(gcpProject string) error {
+	p := strings.TrimSpace(gcpProject)
+	if !gcpProjectIDRegex.MatchString(p) {
+		return fmt.Errorf("%w: invalid gcpProject %q (must match ^[a-z][a-z0-9-]{4,28}[a-z0-9]$)", store.ErrInvalidIdentifier, gcpProject)
+	}
+	return nil
+}
+
+// ValidateCSRRepoName validates a Cloud Source Repository name (`[a-zA-Z0-9._-]+` segments separated by `/`),
+// rejecting path traversal, leading `-`, URL query/fragment characters, and empty segments.
+func ValidateCSRRepoName(csrRepoName string) error {
+	name := strings.TrimSpace(csrRepoName)
+	if len(name) == 0 || len(name) > 128 {
+		return fmt.Errorf("%w: csrRepoName must be between 1 and 128 characters", store.ErrInvalidIdentifier)
+	}
+	if strings.HasPrefix(name, "/") || strings.HasSuffix(name, "/") {
+		return fmt.Errorf("%w: csrRepoName cannot start or end with '/'", store.ErrInvalidIdentifier)
+	}
+	segments := strings.Split(name, "/")
+	for _, seg := range segments {
+		if seg == "" || seg == "." || seg == ".." || strings.HasPrefix(seg, "-") {
+			return fmt.Errorf("%w: invalid csrRepoName segment %q", store.ErrInvalidIdentifier, seg)
+		}
+		for i := 0; i < len(seg); i++ {
+			c := seg[i]
+			isAlphaNum := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+			if !isAlphaNum && c != '.' && c != '_' && c != '-' {
+				return fmt.Errorf("%w: csrRepoName contains invalid character %q", store.ErrInvalidIdentifier, c)
+			}
+		}
+	}
+	return nil
+}
 
 // TokenProvider returns a short-lived GCP OAuth2 Bearer access token for authenticating with
 // `sourcerepo.googleapis.com` and `source.developers.google.com`.
@@ -119,11 +159,11 @@ type csrListResponse struct {
 }
 
 // ListProjectRepos queries `GET /v1/projects/{gcpProject}/repos` on `sourcerepo.googleapis.com`
-// and annotates each repository with its current import/mirror status in `git-cloud-server`.
-func (s *Service) ListProjectRepos(ctx context.Context, gcpProject string) ([]CSRRepoInfo, error) {
+// and annotates each repository with its current import/mirror status visible to `userEmail`.
+func (s *Service) ListProjectRepos(ctx context.Context, gcpProject, userEmail string) ([]CSRRepoInfo, error) {
 	gcpProject = strings.TrimSpace(gcpProject)
-	if gcpProject == "" {
-		return nil, fmt.Errorf("gcpProject is required")
+	if err := ValidateGCPProjectID(gcpProject); err != nil {
+		return nil, err
 	}
 
 	token, err := s.tokenProvider(ctx)
@@ -159,8 +199,8 @@ func (s *Service) ListProjectRepos(ctx context.Context, gcpProject string) ([]CS
 		return nil, fmt.Errorf("decode sourcerepo response: %w", err)
 	}
 
-	// Cross-reference against existing repositories in MetadataStore.
-	existingRepos, _ := s.meta.ListRepositories(ctx, "")
+	// Cross-reference only against repositories visible to the authenticated caller (`userEmail`).
+	existingRepos, _ := s.meta.ListRepositories(ctx, userEmail)
 	byCSRKey := make(map[string]*store.Repository)
 	for _, r := range existingRepos {
 		if r.CSRProject != "" && r.CSRRepoName != "" {
@@ -200,10 +240,20 @@ func (s *Service) ListProjectRepos(ctx context.Context, gcpProject string) ([]CS
 // consolidates its objects into a single `.pack` + `.idx` pair (`git repack -ad`),
 // uploads them to GCS, and commits all refs and CSR metadata to Firestore.
 func (s *Service) ImportRepository(ctx context.Context, req ImportRequest) (*store.Repository, error) {
+	req.OwnerEmail = strings.ToLower(strings.TrimSpace(req.OwnerEmail))
+	if req.OwnerEmail == "" {
+		return nil, auth.ErrUnauthenticated
+	}
 	req.GCPProject = strings.TrimSpace(req.GCPProject)
 	req.CSRRepoName = strings.TrimSpace(req.CSRRepoName)
 	if req.GCPProject == "" || req.CSRRepoName == "" {
-		return nil, fmt.Errorf("gcpProject and csrRepoName are required")
+		return nil, fmt.Errorf("%w: gcpProject and csrRepoName are required", store.ErrInvalidIdentifier)
+	}
+	if err := ValidateGCPProjectID(req.GCPProject); err != nil {
+		return nil, err
+	}
+	if err := ValidateCSRRepoName(req.CSRRepoName); err != nil {
+		return nil, err
 	}
 
 	targetName := strings.TrimSuffix(strings.TrimSpace(req.TargetRepoName), ".git")
@@ -230,25 +280,29 @@ func (s *Service) ImportRepository(ctx context.Context, req ImportRequest) (*sto
 	}
 
 	repoID := store.RepoID(owner, targetName)
-	repo, err := s.meta.GetRepository(ctx, repoID)
-	if err != nil {
-		if err != store.ErrNotFound {
-			return nil, err
-		}
-		repo = &store.Repository{
-			ID:                    repoID,
-			Owner:                 owner,
-			OwnerEmail:            req.OwnerEmail,
-			Name:                  targetName,
-			Description:           desc,
-			Visibility:            visibility,
-			DefaultBranch:         "refs/heads/main",
-			CSRProject:            req.GCPProject,
-			CSRRepoName:           req.CSRRepoName,
-			CSRWriteThroughMirror: false,
-		}
-		if err := s.meta.CreateRepository(ctx, repo); err != nil {
+	repo := &store.Repository{
+		ID:                    repoID,
+		Owner:                 owner,
+		OwnerEmail:            req.OwnerEmail,
+		Name:                  targetName,
+		Description:           desc,
+		Visibility:            visibility,
+		DefaultBranch:         "refs/heads/main",
+		CSRProject:            req.GCPProject,
+		CSRRepoName:           req.CSRRepoName,
+		CSRWriteThroughMirror: false,
+	}
+	if err := s.meta.CreateRepository(ctx, repo); err != nil {
+		if !errors.Is(err, store.ErrAlreadyExists) {
 			return nil, fmt.Errorf("create target repository %s: %w", repoID, err)
+		}
+		// Repository already exists: require RoleAdmin via CheckRepoAccess AND only allow retrying an empty (generation == 0) skeleton.
+		existing, _, accessErr := auth.CheckRepoAccess(ctx, s.meta, repoID, req.OwnerEmail, store.RoleAdmin)
+		if accessErr != nil {
+			return nil, accessErr
+		}
+		if existing.Generation > 0 {
+			return nil, fmt.Errorf("%w: repository %s already exists and contains commits", store.ErrAlreadyExists, repoID)
 		}
 	}
 

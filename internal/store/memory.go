@@ -241,9 +241,12 @@ func (m *MemoryStore) ListRepositories(_ context.Context, userEmail string) ([]*
 	defer m.mu.RUnlock()
 
 	email := strings.ToLower(strings.TrimSpace(userEmail))
+	if email == "" {
+		return []*Repository{}, nil
+	}
 	var out []*Repository
 	for id, r := range m.repos {
-		if email == "" || r.Visibility == VisibilityInternal || strings.EqualFold(r.OwnerEmail, email) {
+		if r.Visibility == VisibilityInternal || strings.EqualFold(r.OwnerEmail, email) {
 			out = append(out, cloneRepo(r))
 			continue
 		}

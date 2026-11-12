@@ -216,6 +216,9 @@ func (fs *FirestoreStore) UpdateRepository(ctx context.Context, repo *Repository
 
 func (fs *FirestoreStore) ListRepositories(ctx context.Context, userEmail string) ([]*Repository, error) {
 	email := strings.ToLower(strings.TrimSpace(userEmail))
+	if email == "" {
+		return []*Repository{}, nil
+	}
 	collName := fs.RootCollectionName("repositories")
 	iter := fs.client.Collection(collName).Documents(ctx)
 	defer iter.Stop()
@@ -237,7 +240,7 @@ func (fs *FirestoreStore) ListRepositories(ctx context.Context, userEmail string
 			fs.logError(ctx, "ListRepositories:decode", wrapped, slog.String("collection", collName), slog.String("docId", doc.Ref.ID))
 			return nil, wrapped
 		}
-		if email == "" || repo.Visibility == VisibilityInternal || strings.EqualFold(repo.OwnerEmail, email) {
+		if repo.Visibility == VisibilityInternal || strings.EqualFold(repo.OwnerEmail, email) {
 			result = append(result, &repo)
 			continue
 		}

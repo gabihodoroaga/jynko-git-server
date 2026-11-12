@@ -1112,8 +1112,13 @@ func (s *Server) handleListCSRRepos(c *gin.Context) {
 		s.respondClientError(c, http.StatusBadRequest, "project query parameter is required", nil)
 		return
 	}
-	repos, err := s.cfg.CSRSvc.ListProjectRepos(c.Request.Context(), project)
+	userEmail := auth.UserFromContext(c.Request.Context())
+	repos, err := s.cfg.CSRSvc.ListProjectRepos(c.Request.Context(), project, userEmail)
 	if err != nil {
+		if errors.Is(err, store.ErrInvalidIdentifier) {
+			s.respondClientError(c, http.StatusBadRequest, err.Error(), err)
+			return
+		}
 		s.respondInternalError(c, "failed to list Cloud Source Repositories", err)
 		return
 	}
@@ -1137,7 +1142,16 @@ func (s *Server) handleImportCSRRepo(c *gin.Context) {
 	req.OwnerEmail = userEmail
 	imported, err := s.cfg.CSRSvc.ImportRepository(c.Request.Context(), req)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		switch {
+		case errors.Is(err, auth.ErrUnauthenticated):
+			c.JSON(http.StatusUnauthorized, gin.H{"error": err.Error()})
+		case errors.Is(err, auth.ErrForbidden):
+			c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
+		case errors.Is(err, store.ErrAlreadyExists):
+			c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+		default:
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		}
 		return
 	}
 	c.JSON(http.StatusCreated, imported)

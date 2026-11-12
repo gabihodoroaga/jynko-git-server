@@ -306,7 +306,7 @@ func (s *Server) CallTool(ctx context.Context, name string, args map[string]any)
 	case "compare_branches":
 		payload, err = s.toolCompareBranches(ctx, userEmail, args)
 	case "list_csr_repositories":
-		payload, err = s.toolListCSRRepositories(ctx, args)
+		payload, err = s.toolListCSRRepositories(ctx, userEmail, args)
 	case "import_csr_repository":
 		payload, err = s.toolImportCSRRepository(ctx, userEmail, args)
 	case "list_pull_requests":
@@ -490,12 +490,12 @@ func (s *Server) toolCompareBranches(ctx context.Context, userEmail string, args
 	}, nil
 }
 
-func (s *Server) toolListCSRRepositories(ctx context.Context, args map[string]any) (any, error) {
+func (s *Server) toolListCSRRepositories(ctx context.Context, userEmail string, args map[string]any) (any, error) {
 	if s.csrSvc == nil {
 		return nil, fmt.Errorf("CSR integration service is not configured")
 	}
 	gcpProject := strArg(args, "gcp_project")
-	return s.csrSvc.ListProjectRepos(ctx, gcpProject)
+	return s.csrSvc.ListProjectRepos(ctx, gcpProject, userEmail)
 }
 
 func (s *Server) toolImportCSRRepository(ctx context.Context, userEmail string, args map[string]any) (any, error) {

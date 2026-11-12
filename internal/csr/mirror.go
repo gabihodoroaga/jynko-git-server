@@ -27,6 +27,12 @@ func (s *Service) MirrorToCSR(ctx context.Context, repo *store.Repository, repoD
 	if repo == nil || repo.CSRProject == "" || repo.CSRRepoName == "" {
 		return fmt.Errorf("repository is not linked to a Cloud Source Repository")
 	}
+	if err := ValidateGCPProjectID(repo.CSRProject); err != nil {
+		return err
+	}
+	if err := ValidateCSRRepoName(repo.CSRRepoName); err != nil {
+		return err
+	}
 
 	token, err := s.tokenProvider(ctx)
 	if err != nil {
@@ -76,12 +82,23 @@ func (s *Service) SyncRepoNow(ctx context.Context, repoID string) (*store.Reposi
 // ConfigureMirror updates the CSR project/repo linkage and toggles `CSRWriteThroughMirror` on or off.
 // Passing `csrProject == ""` and `csrRepoName == ""` with `enabled == false` disconnects CSR after migration is complete.
 func (s *Service) ConfigureMirror(ctx context.Context, repoID, csrProject, csrRepoName string, enabled bool) (*store.Repository, error) {
+	csrProject = strings.TrimSpace(csrProject)
+	csrRepoName = strings.TrimSpace(csrRepoName)
+	if csrProject != "" || csrRepoName != "" || enabled {
+		if err := ValidateGCPProjectID(csrProject); err != nil {
+			return nil, err
+		}
+		if err := ValidateCSRRepoName(csrRepoName); err != nil {
+			return nil, err
+		}
+	}
+
 	repo, err := s.meta.GetRepository(ctx, repoID)
 	if err != nil {
 		return nil, err
 	}
-	repo.CSRProject = strings.TrimSpace(csrProject)
-	repo.CSRRepoName = strings.TrimSpace(csrRepoName)
+	repo.CSRProject = csrProject
+	repo.CSRRepoName = csrRepoName
 	repo.CSRWriteThroughMirror = enabled && repo.CSRProject != "" && repo.CSRRepoName != ""
 	if err := s.meta.UpdateRepository(ctx, repo); err != nil {
 		return nil, err
