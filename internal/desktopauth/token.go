@@ -13,13 +13,22 @@ import (
 
 // GetValidIDToken returns a valid Google OIDC ID token, silently refreshing it if expired.
 func GetValidIDToken(ctx context.Context) (string, error) {
+	return getIDToken(ctx, false)
+}
+
+// ForceRefreshIDToken forces an immediate silent OAuth token refresh using the stored refresh token.
+func ForceRefreshIDToken(ctx context.Context) (string, error) {
+	return getIDToken(ctx, true)
+}
+
+func getIDToken(ctx context.Context, forceRefresh bool) (string, error) {
 	creds, err := LoadCredentials()
 	if err != nil {
 		return "", err
 	}
 
-	// If token has more than 2 minutes of lifetime remaining, return cached token
-	if time.Now().Add(2 * time.Minute).Before(creds.ExpiresAt) && creds.IDToken != "" {
+	// If token has more than 2 minutes of lifetime remaining (and caller didn't request forceRefresh), return cached token
+	if !forceRefresh && time.Now().Add(2*time.Minute).Before(creds.ExpiresAt) && creds.IDToken != "" {
 		return creds.IDToken, nil
 	}
 

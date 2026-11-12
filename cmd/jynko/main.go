@@ -6,14 +6,16 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/gabihodoroaga/jynko-git-server/internal/desktopauth"
 )
 
-const version = "1.1.0"
+const version = "1.2.0"
 
 func main() {
 	ctx := context.Background()
@@ -46,6 +48,8 @@ func main() {
 		runGitRemoteHelper(ctx, os.Args[2:])
 	case "setup-git":
 		runSetupGit(os.Args[2:])
+	case "mcp":
+		runMCP(ctx, os.Args[2:])
 	case "version", "--version", "-v":
 		fmt.Printf("jynko version %s\n", version)
 	case "help", "--help", "-h":
@@ -69,6 +73,7 @@ Available Commands:
   whoami / status    Show the currently authenticated user and token status
   logout             Clear locally stored credentials
   setup-git          Configure auto-refreshing Git transport (--global or --local)
+  mcp                Run non-expiring MCP stdio-to-IAP proxy for AI IDEs/agents
   git-remote-jynko   Git Smart HTTP remote helper (invoked automatically by Git)
   credential-helper  Git credential helper protocol handler
   version            Print CLI version
@@ -83,7 +88,11 @@ Examples:
   # 3. Use standard Git commands forever — tokens never expire!
   git clone https://jynko-git-server-prd-32362200361.europe-west3.run.app/git/gabriel/test.git
   git pull
-  git push`)
+  git push
+
+  # 4. Connect any MCP client (Antigravity, Claude Code, Cursor) via stdio bridge:
+  #    {"mcpServers": {"jynko": {"command": "jynko", "args": ["mcp"]}}}
+  jynko mcp`)
 }
 
 func runLogin(ctx context.Context, args []string) {
@@ -234,7 +243,7 @@ func runSetupGit(args []string) {
 
 	targetHost := strings.TrimSpace(*host)
 	if targetHost == "" && !*local {
-		targetHost = "jynko-git-server-prd-32362200361.europe-west3.run.app"
+		targetHost = desktopauth.DefaultServerHost
 	}
 
 	err := desktopauth.SetupGitConfigWithOptions(desktopauth.SetupGitOptions{
@@ -246,4 +255,34 @@ func runSetupGit(args []string) {
 		os.Exit(1)
 	}
 	fmt.Println("\nStandard 'git clone', 'git pull', and 'git push' now authenticate automatically with non-expiring token refresh.")
+}
+
+func runMCP(ctx context.Context, args []string) {
+	defaultHost := os.Getenv("JYNKO_HOST")
+	defaultURL := os.Getenv("JYNKO_MCP_URL")
+
+	fs := flag.NewFlagSet("mcp", flag.ExitOnError)
+	host := fs.String("host", defaultHost, "jynko Git Server hostname (defaults to production Cloud Run host)")
+	endpointURL := fs.String("url", defaultURL, "Explicit MCP endpoint URL (overrides --host, e.g. http://localhost:8084/mcp)")
+	_ = fs.Parse(args)
+
+	resolvedURL, err := desktopauth.ResolveMCPURL(*endpointURL, *host)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "jynko mcp: %v\n", err)
+		os.Exit(1)
+	}
+
+	sigCtx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	err = desktopauth.RunMCPStdioBridge(sigCtx, desktopauth.MCPBridgeOptions{
+		EndpointURL: resolvedURL,
+		In:          os.Stdin,
+		Out:         os.Stdout,
+		ErrOut:      os.Stderr,
+	})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "jynko mcp: %v\n", err)
+		os.Exit(1)
+	}
 }

@@ -594,6 +594,27 @@ When a developer pushes to jynko Git Server:
 
 ---
 
+### 7.5 Connect AI Agents & IDEs via MCP (`jynko mcp`)
+
+`jynko mcp` provides a non-expiring `stdio` ↔ Streamable HTTP (`/mcp`) proxy for desktop MCP clients (Antigravity, Claude Code, Cursor, Windsurf). On every tool call, it attaches a fresh Google OIDC ID token (`Authorization: Bearer <id_token>`) and silently refreshes expired tokens in the background.
+
+Add `jynko` to your IDE's MCP configuration (`mcp_config.json`):
+
+```json
+{
+  "mcpServers": {
+    "jynko": {
+      "command": "jynko",
+      "args": ["mcp", "--host", "jynko-git-server-prd-32362200361.europe-west3.run.app"]
+    }
+  }
+}
+```
+
+*(If connecting to the default production server, `"args": ["mcp"]` alone is sufficient.)*
+
+---
+
 ## 8. Summary Comparison of IAP Options
 
 | Feature | Method 1: Native Direct Cloud Run IAP | Method 2: Load Balancer + Serverless NEG |

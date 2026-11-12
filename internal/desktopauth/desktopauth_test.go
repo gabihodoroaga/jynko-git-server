@@ -5,7 +5,10 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -326,5 +329,155 @@ func TestSetupGitConfigGlobalAndLocalCleansStaleBearerHeader(t *testing.T) {
 	}
 	if headers != "X-Custom-Trace: keep" {
 		t.Errorf("expected non-auth custom header to remain intact, got: %q", headers)
+	}
+}
+
+type mockRoundTripper func(*http.Request) (*http.Response, error)
+
+func (f mockRoundTripper) RoundTrip(r *http.Request) (*http.Response, error) {
+	return f(r)
+}
+
+func TestMCPStdioBridgeAutoRefreshNotificationsAndLargePayloads(t *testing.T) {
+	ctx := context.Background()
+
+	// 1. Verify ResolveMCPURL defaults & localhost handling
+	u, err := ResolveMCPURL("", "")
+	if err != nil || u != "https://"+DefaultServerHost+"/mcp" {
+		t.Fatalf("unexpected default ResolveMCPURL: %q (err=%v)", u, err)
+	}
+	localU, err := ResolveMCPURL("", "localhost:8084")
+	if err != nil || localU != "http://localhost:8084/mcp" {
+		t.Fatalf("unexpected localhost ResolveMCPURL: %q (err=%v)", localU, err)
+	}
+
+	// 2. Test full NDJSON session: initialize -> notifications/initialized (202) -> stale 401 auto-refresh -> >100KB payload
+	largeBlob := strings.Repeat("A", 120*1024)
+	var seenSessionIDs []string
+	var forceRefreshCount int
+	currentToken := "stale-cached-jwt"
+
+	httpClient := &http.Client{
+		Transport: mockRoundTripper(func(r *http.Request) (*http.Response, error) {
+			if r.Header.Get("X-Requested-With") != "XMLHttpRequest" {
+				t.Errorf("expected X-Requested-With: XMLHttpRequest")
+			}
+			seenSessionIDs = append(seenSessionIDs, r.Header.Get("Mcp-Session-Id"))
+
+			if r.Header.Get("Authorization") != "Bearer fresh-refreshed-jwt" {
+				return &http.Response{
+					StatusCode: http.StatusUnauthorized,
+					Header:     make(http.Header),
+					Body:       io.NopCloser(strings.NewReader("expired token")),
+				}, nil
+			}
+
+			bodyBytes, _ := io.ReadAll(r.Body)
+			var rpc struct {
+				ID     json.RawMessage `json:"id"`
+				Method string          `json:"method"`
+			}
+			_ = json.Unmarshal(bodyBytes, &rpc)
+
+			hdr := make(http.Header)
+			switch rpc.Method {
+			case "initialize":
+				hdr.Set("Mcp-Session-Id", "sess-123")
+				// Pretty-printed multiline JSON from server to verify bridge compacts onto 1 NDJSON line!
+				resp := "{\n  \"jsonrpc\": \"2.0\",\n  \"id\": 1,\n  \"result\": {\"protocolVersion\": \"2025-03-26\"}\n}\n"
+				return &http.Response{StatusCode: http.StatusOK, Header: hdr, Body: io.NopCloser(strings.NewReader(resp))}, nil
+			case "notifications/initialized":
+				return &http.Response{StatusCode: http.StatusAccepted, Header: hdr, Body: io.NopCloser(strings.NewReader(""))}, nil
+			case "tools/call":
+				if !bytes.Contains(bodyBytes, []byte(largeBlob)) {
+					t.Errorf("expected >100KB payload to arrive intact without scanner truncation")
+				}
+				resp := fmt.Sprintf(`{"jsonrpc":"2.0","id":2,"result":{"size":%d}}`, len(bodyBytes))
+				return &http.Response{StatusCode: http.StatusOK, Header: hdr, Body: io.NopCloser(strings.NewReader(resp))}, nil
+			default:
+				return &http.Response{StatusCode: http.StatusBadRequest, Header: hdr, Body: io.NopCloser(strings.NewReader("unknown"))}, nil
+			}
+		}),
+	}
+
+	inputStream := strings.Join([]string{
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`,
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		fmt.Sprintf(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"blob":%q}}`, largeBlob),
+	}, "\n") + "\n"
+
+	var stdout, stderr bytes.Buffer
+	err = RunMCPStdioBridge(ctx, MCPBridgeOptions{
+		EndpointURL: "https://example.run.app/mcp",
+		HTTPClient:  httpClient,
+		TokenGetter: func(_ context.Context, forceRefresh bool) (string, error) {
+			if forceRefresh {
+				forceRefreshCount++
+				currentToken = "fresh-refreshed-jwt"
+			}
+			return currentToken, nil
+		},
+		In:     strings.NewReader(inputStream),
+		Out:    &stdout,
+		ErrOut: &stderr,
+	})
+	if err != nil {
+		t.Fatalf("RunMCPStdioBridge failed: %v (stderr=%s)", err, stderr.String())
+	}
+
+	if forceRefreshCount != 1 {
+		t.Fatalf("expected exactly 1 silent forceRefresh after initial 401, got %d", forceRefreshCount)
+	}
+	lines := strings.Split(strings.TrimSpace(stdout.String()), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("expected exactly 2 NDJSON response lines (initialize + tools/call, skipping notification), got %d: %q", len(lines), stdout.String())
+	}
+	if !strings.Contains(lines[0], `"protocolVersion":"2025-03-26"`) {
+		t.Errorf("unexpected line 0: %s", lines[0])
+	}
+	if !strings.Contains(lines[1], `"id":2`) {
+		t.Errorf("unexpected line 1: %s", lines[1])
+	}
+	if len(seenSessionIDs) < 3 || seenSessionIDs[2] != "sess-123" {
+		t.Errorf("expected Mcp-Session-Id sess-123 to be forwarded after initialize, got %v", seenSessionIDs)
+	}
+
+	// 3. Test unauthenticated state (`jynko login` not run yet) returns structured JSON-RPC error instead of hanging
+	var unauthOut, unauthErr bytes.Buffer
+	err = RunMCPStdioBridge(ctx, MCPBridgeOptions{
+		EndpointURL: "https://example.run.app/mcp",
+		HTTPClient:  httpClient,
+		TokenGetter: func(_ context.Context, _ bool) (string, error) {
+			return "", errors.New("not logged in: run 'jynko login' first")
+		},
+		In:     strings.NewReader(`{"jsonrpc":"2.0","id":99,"method":"tools/list"}` + "\n"),
+		Out:    &unauthOut,
+		ErrOut: &unauthErr,
+	})
+	if err != nil {
+		t.Fatalf("RunMCPStdioBridge unauth returned fatal error: %v", err)
+	}
+	if !strings.Contains(unauthOut.String(), `"id":99`) || !strings.Contains(unauthOut.String(), "jynko login") {
+		t.Fatalf("expected structured JSON-RPC error referencing 'jynko login', got %q", unauthOut.String())
+	}
+
+	// 4. Test Content-Length framing compatibility
+	clPayload := `{"jsonrpc":"2.0","id":7,"method":"initialize"}`
+	clInput := fmt.Sprintf("Content-Length: %d\r\n\r\n%s", len(clPayload), clPayload)
+	var clOut bytes.Buffer
+	err = RunMCPStdioBridge(ctx, MCPBridgeOptions{
+		EndpointURL: "https://example.run.app/mcp",
+		HTTPClient:  httpClient,
+		TokenGetter: func(_ context.Context, _ bool) (string, error) {
+			return "fresh-refreshed-jwt", nil
+		},
+		In:  strings.NewReader(clInput),
+		Out: &clOut,
+	})
+	if err != nil {
+		t.Fatalf("Content-Length bridge failed: %v", err)
+	}
+	if !strings.HasPrefix(clOut.String(), "Content-Length: ") {
+		t.Fatalf("expected Content-Length framed reply, got %q", clOut.String())
 	}
 }
