@@ -243,7 +243,7 @@ export class RepoShellComponent implements OnInit {
   }
 
   installSnippet(): string {
-    return `chmod +x jynko-darwin-arm64 && sudo install -m 755 jynko-darwin-arm64 /usr/local/bin/jynko && sudo ln -sf /usr/local/bin/jynko /usr/local/bin/git-remote-jynko`;
+    return `xattr -d com.apple.quarantine jynko-darwin-arm64 2>/dev/null; chmod +x jynko-darwin-arm64 && sudo mkdir -p /usr/local/bin && sudo install -m 755 jynko-darwin-arm64 /usr/local/bin/jynko && sudo ln -sf /usr/local/bin/jynko /usr/local/bin/git-remote-jynko`;
   }
 
   jynkoSetupCmd(): string {

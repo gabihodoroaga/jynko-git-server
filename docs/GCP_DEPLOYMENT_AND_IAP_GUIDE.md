@@ -500,8 +500,10 @@ jynko Git Server automatically builds and serves cross-platform CLI binaries dir
 1. Open your jynko Git Server Web UI in your browser, click **🔑 Git Auth (IAP)**, and download the binary for your OS (since `/downloads/*` sits behind your IAP browser session).
 2. Install `jynko` and link the `git-remote-jynko` helper onto your `PATH`:
 ```bash
-# Make executable, install to /usr/local/bin, and link git-remote-jynko
+# Clear macOS Gatekeeper quarantine (if on macOS), install to /usr/local/bin, and link git-remote-jynko
+xattr -d com.apple.quarantine jynko-darwin-arm64 2>/dev/null || true
 chmod +x jynko-darwin-arm64
+sudo mkdir -p /usr/local/bin
 sudo install -m 755 jynko-darwin-arm64 /usr/local/bin/jynko
 sudo ln -sf /usr/local/bin/jynko /usr/local/bin/git-remote-jynko
 
