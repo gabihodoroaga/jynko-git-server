@@ -118,7 +118,15 @@ func main() {
 		os.Exit(1)
 	}
 
-	authn := auth.NewAuthenticator(cfg.IAPAudience, cfg.AllowDevAuth, cfg.DevUserEmail, nil)
+	if !cfg.AllowDevAuth && cfg.IAPAudience == "" && len(cfg.AllowedOIDCAudiences) == 0 {
+		slog.WarnContext(ctx, "neither IAP_AUDIENCE nor ALLOWED_OIDC_AUDIENCES is set while ALLOW_DEV_AUTH=false; all authenticated requests will be rejected with 401")
+	}
+	authn := auth.NewAuthenticatorWithConfig(auth.AuthenticatorConfig{
+		IAPAudience:          cfg.IAPAudience,
+		AllowedOIDCAudiences: cfg.AllowedOIDCAudiences,
+		AllowDevAuth:         cfg.AllowDevAuth,
+		DevUserEmail:         cfg.DevUserEmail,
+	})
 	govEngine := governance.NewEngine(metaStore, nil)
 	csrSvc := csr.NewService(metaStore, syncMgr, nil, nil)
 	prSvc := pr.NewService(metaStore, syncMgr, govEngine)

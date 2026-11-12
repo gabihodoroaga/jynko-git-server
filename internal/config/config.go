@@ -18,10 +18,11 @@ type Config struct {
 	GCSBucket           string
 	TmpReposDir         string
 	MaxTmpCacheMB       int64
-	CompactionThreshold int
-	WriteLeaseDuration  time.Duration
-	IAPAudience         string
-	AllowDevAuth        bool
+	CompactionThreshold  int
+	WriteLeaseDuration   time.Duration
+	IAPAudience          string
+	AllowedOIDCAudiences []string
+	AllowDevAuth         bool
 	DevUserEmail        string
 	UseInMemoryStore    bool
 	LocalGCSDir         string
@@ -71,10 +72,11 @@ func LoadFromEnv() *Config {
 		GCSBucket:           getEnv("GCS_BUCKET", ""),
 		TmpReposDir:         getEnv("TMP_REPOS_DIR", "/tmp/git-cloud-repos"),
 		MaxTmpCacheMB:       getEnvInt64("MAX_TMP_CACHE_MB", 750),
-		CompactionThreshold: int(getEnvInt64("PACK_COMPACTION_THRESHOLD", 10)),
-		WriteLeaseDuration:  time.Duration(getEnvInt64("WRITE_LEASE_SECONDS", 30)) * time.Second,
-		IAPAudience:         getEnv("IAP_AUDIENCE", ""),
-		AllowDevAuth:        getEnvBool("ALLOW_DEV_AUTH", false),
+		CompactionThreshold:  int(getEnvInt64("PACK_COMPACTION_THRESHOLD", 10)),
+		WriteLeaseDuration:   time.Duration(getEnvInt64("WRITE_LEASE_SECONDS", 30)) * time.Second,
+		IAPAudience:          strings.TrimSpace(getEnv("IAP_AUDIENCE", "")),
+		AllowedOIDCAudiences: getEnvCSV("ALLOWED_OIDC_AUDIENCES"),
+		AllowDevAuth:         getEnvBool("ALLOW_DEV_AUTH", false),
 		DevUserEmail:        getEnv("DEV_USER_EMAIL", "dev@localhost"),
 		UseInMemoryStore:    getEnvBool("USE_IN_MEMORY_STORE", false),
 		LocalGCSDir:         localGCSDir,
@@ -111,4 +113,21 @@ func getEnvBool(key string, fallback bool) bool {
 		}
 	}
 	return fallback
+}
+
+func getEnvCSV(key string) []string {
+	raw, ok := os.LookupEnv(key)
+	if !ok || strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	seen := make(map[string]bool)
+	var out []string
+	for _, part := range strings.Split(raw, ",") {
+		trimmed := strings.TrimSpace(part)
+		if trimmed != "" && !seen[trimmed] {
+			seen[trimmed] = true
+			out = append(out, trimmed)
+		}
+	}
+	return out
 }

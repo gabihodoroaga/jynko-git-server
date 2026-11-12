@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/gabihodoroaga/jynko-git-server/internal/store"
+	"google.golang.org/api/idtoken"
 )
 
 func TestIAPAuthenticatorAndRBAC(t *testing.T) {
@@ -98,5 +99,138 @@ func TestIAPAuthenticatorAndRBAC(t *testing.T) {
 	}
 	if _, _, err := CheckRepoAccess(ctx, meta, privRepo.ID, "charlie@company.com", store.RoleWrite); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("expected charlie write on internal repo to fail, got %v", err)
+	}
+}
+
+func TestStrictIAPAndOIDCSeparationAndHeaderHardening(t *testing.T) {
+	const (
+		iapAud     = "/projects/32362200361/locations/europe-west3/services/jynko-git-server-prd"
+		desktopAud = "32362200361-desktop.apps.googleusercontent.com"
+		otherAud   = "99999999999-unrelated.apps.googleusercontent.com"
+	)
+
+	fakePayloads := map[string]*idtoken.Payload{
+		"iap.valid.alice": {
+			Issuer:   IAPIssuer,
+			Audience: iapAud,
+			Claims: map[string]any{
+				"email": "Alice@Company.com",
+			},
+		},
+		"oidc.valid.bob": {
+			Issuer:   "https://accounts.google.com",
+			Audience: desktopAud,
+			Claims: map[string]any{
+				"email":          "Bob@Company.com",
+				"email_verified": true,
+			},
+		},
+		"oidc.unverified.eve": {
+			Issuer:   "https://accounts.google.com",
+			Audience: desktopAud,
+			Claims: map[string]any{
+				"email":          "eve@company.com",
+				"email_verified": false,
+			},
+		},
+		"oidc.otherapp.mallory": {
+			Issuer:   "https://accounts.google.com",
+			Audience: otherAud,
+			Claims: map[string]any{
+				"email":          "mallory@company.com",
+				"email_verified": true,
+			},
+		},
+	}
+
+	pv := func(_ context.Context, token, expectedAud string) (*idtoken.Payload, error) {
+		p, ok := fakePayloads[token]
+		if !ok {
+			return nil, errors.New("invalid signature")
+		}
+		if expectedAud != "" && p.Audience != expectedAud {
+			return nil, errors.New("audience mismatch")
+		}
+		return p, nil
+	}
+
+	authn := NewAuthenticatorWithConfig(AuthenticatorConfig{
+		IAPAudience:          iapAud,
+		AllowedOIDCAudiences: []string{desktopAud},
+		AllowDevAuth:         false,
+		PayloadValidator:     pv,
+	})
+
+	// 1. Valid IAP assertion + forwarded Desktop OIDC Bearer token (real Cloud Run IAP CLI flow) -> succeeds with no Catch-22!
+	reqBoth := httptest.NewRequest(http.MethodGet, "/git/alice/repo.git/info/refs", nil)
+	reqBoth.Header.Set("X-Goog-IAP-JWT-Assertion", "iap.valid.alice")
+	reqBoth.Header.Set("Authorization", "Bearer oidc.valid.bob")
+	email, err := authn.AuthenticateRequest(reqBoth)
+	if err != nil || email != "alice@company.com" {
+		t.Fatalf("expected IAP assertion alice@company.com, got %q (err=%v)", email, err)
+	}
+
+	// 2. Direct OIDC Bearer token (no IAP header) -> succeeds via AllowedOIDCAudiences!
+	reqOIDC := httptest.NewRequest(http.MethodPost, "/mcp", nil)
+	reqOIDC.Header.Set("Authorization", "Bearer oidc.valid.bob")
+	email, err = authn.AuthenticateRequest(reqOIDC)
+	if err != nil || email != "bob@company.com" {
+		t.Fatalf("expected OIDC bearer bob@company.com, got %q (err=%v)", email, err)
+	}
+
+	// 3. Invalid X-Goog-IAP-JWT-Assertion MUST fail closed even if a valid Bearer header or X-Goog-Authenticated-User-Email is present
+	reqForgedIAP := httptest.NewRequest(http.MethodGet, "/api/v1/repos", nil)
+	reqForgedIAP.Header.Set("X-Goog-IAP-JWT-Assertion", "forged.iap.token")
+	reqForgedIAP.Header.Set("Authorization", "Bearer oidc.valid.bob")
+	reqForgedIAP.Header.Set("X-Goog-Authenticated-User-Email", "accounts.google.com:admin@company.com")
+	if _, err := authn.AuthenticateRequest(reqForgedIAP); !errors.Is(err, ErrUnauthenticated) {
+		t.Fatalf("expected forged X-Goog-IAP-JWT-Assertion to fail closed, got %v", err)
+	}
+
+	// 4. Bare X-Goog-Authenticated-User-Email MUST NEVER be trusted (even when IAPAudience == "")
+	unconfiguredAuthn := NewAuthenticatorWithConfig(AuthenticatorConfig{
+		IAPAudience:      "",
+		AllowDevAuth:     false,
+		PayloadValidator: pv,
+	})
+	reqSpoofHeader := httptest.NewRequest(http.MethodGet, "/api/v1/repos", nil)
+	reqSpoofHeader.Header.Set("X-Goog-Authenticated-User-Email", "accounts.google.com:admin@company.com")
+	if _, err := unconfiguredAuthn.AuthenticateRequest(reqSpoofHeader); !errors.Is(err, ErrUnauthenticated) {
+		t.Fatalf("expected bare X-Goog-Authenticated-User-Email to be rejected, got %v", err)
+	}
+	reqEmptyIAPAud := httptest.NewRequest(http.MethodGet, "/api/v1/repos", nil)
+	reqEmptyIAPAud.Header.Set("X-Goog-IAP-JWT-Assertion", "iap.valid.alice")
+	if _, err := unconfiguredAuthn.AuthenticateRequest(reqEmptyIAPAud); !errors.Is(err, ErrUnauthenticated) {
+		t.Fatalf("expected empty IAP_AUDIENCE to reject X-Goog-IAP-JWT-Assertion, got %v", err)
+	}
+
+	// 5. Cross-issuer confusion: OIDC token in X-Goog-IAP-JWT-Assertion or IAP token in Bearer MUST fail
+	crossAuthn := NewAuthenticatorWithConfig(AuthenticatorConfig{
+		IAPAudience:          desktopAud,
+		AllowedOIDCAudiences: []string{iapAud},
+		AllowDevAuth:         false,
+		PayloadValidator:     pv,
+	})
+	reqOIDCAsIAP := httptest.NewRequest(http.MethodGet, "/api/v1/repos", nil)
+	reqOIDCAsIAP.Header.Set("X-Goog-IAP-JWT-Assertion", "oidc.valid.bob")
+	if _, err := crossAuthn.AuthenticateRequest(reqOIDCAsIAP); !errors.Is(err, ErrUnauthenticated) {
+		t.Fatalf("expected OIDC token replayed in X-Goog-IAP-JWT-Assertion to fail issuer check, got %v", err)
+	}
+	reqIAPAsBearer := httptest.NewRequest(http.MethodGet, "/api/v1/repos", nil)
+	reqIAPAsBearer.Header.Set("Authorization", "Bearer iap.valid.alice")
+	if _, err := crossAuthn.AuthenticateRequest(reqIAPAsBearer); !errors.Is(err, ErrUnauthenticated) {
+		t.Fatalf("expected IAP token replayed in Authorization Bearer to fail issuer check, got %v", err)
+	}
+
+	// 6. Unverified email_verified=false and wrong OAuth client aud MUST fail
+	reqUnverified := httptest.NewRequest(http.MethodGet, "/api/v1/repos", nil)
+	reqUnverified.Header.Set("Authorization", "Bearer oidc.unverified.eve")
+	if _, err := authn.AuthenticateRequest(reqUnverified); !errors.Is(err, ErrUnauthenticated) {
+		t.Fatalf("expected email_verified=false to fail, got %v", err)
+	}
+	reqWrongAud := httptest.NewRequest(http.MethodGet, "/api/v1/repos", nil)
+	reqWrongAud.Header.Set("Authorization", "Bearer oidc.otherapp.mallory")
+	if _, err := authn.AuthenticateRequest(reqWrongAud); !errors.Is(err, ErrUnauthenticated) {
+		t.Fatalf("expected unrelated OAuth client audience to fail, got %v", err)
 	}
 }

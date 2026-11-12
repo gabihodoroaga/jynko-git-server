@@ -10,8 +10,16 @@ import (
 	"google.golang.org/api/idtoken"
 )
 
-// ErrUnauthenticated is returned when a request lacks a valid Google Cloud IAP assertion.
-var ErrUnauthenticated = errors.New("unauthenticated request: missing or invalid IAP JWT assertion")
+const (
+	// IAPIssuer is the required `iss` claim for Google Cloud IAP signed assertions (`X-Goog-IAP-JWT-Assertion`).
+	IAPIssuer = "https://cloud.google.com/iap"
+
+	googleOIDCIssuerHTTPS = "https://accounts.google.com"
+	googleOIDCIssuerBare  = "accounts.google.com"
+)
+
+// ErrUnauthenticated is returned when a request lacks a valid Google Cloud IAP or OIDC assertion.
+var ErrUnauthenticated = errors.New("unauthenticated request: missing or invalid identity assertion")
 
 type contextKey string
 
@@ -28,95 +36,224 @@ func UserFromContext(ctx context.Context) string {
 	return val
 }
 
-// TokenValidator validates a signed JWT assertion and returns the verified user or service account email.
+// TokenValidator validates a signed JWT assertion for a single expected audience and returns the verified email.
 type TokenValidator func(ctx context.Context, token, audience string) (string, error)
 
-// DefaultIAPTokenValidator validates Google Cloud IAP / OIDC JWTs using `google.golang.org/api/idtoken`.
+// PayloadValidator cryptographically validates a JWT signature, expiry, and audience and returns its parsed payload.
+type PayloadValidator func(ctx context.Context, token, audience string) (*idtoken.Payload, error)
+
+// DefaultIAPTokenValidator validates Google Cloud IAP JWTs (`X-Goog-IAP-JWT-Assertion`) using `google.golang.org/api/idtoken`,
+// requiring a non-empty `audience` and `iss == "https://cloud.google.com/iap"`.
 func DefaultIAPTokenValidator(ctx context.Context, token, audience string) (string, error) {
-	payload, err := idtoken.Validate(ctx, token, audience)
+	return validateIAPWithPayloadValidator(ctx, idtoken.Validate, token, audience)
+}
+
+// DefaultOIDCTokenValidator validates Google OIDC ID tokens (`Authorization: Bearer <id_token>`) using `google.golang.org/api/idtoken`,
+// requiring a non-empty `audience`, `iss` in `{"https://accounts.google.com", "accounts.google.com"}`, and `email_verified == true`.
+func DefaultOIDCTokenValidator(ctx context.Context, token, audience string) (string, error) {
+	return validateOIDCWithPayloadValidator(ctx, idtoken.Validate, token, audience)
+}
+
+func validateIAPWithPayloadValidator(ctx context.Context, pv PayloadValidator, token, audience string) (string, error) {
+	aud := strings.TrimSpace(audience)
+	if aud == "" {
+		return "", errors.New("iap audience is required")
+	}
+	payload, err := pv(ctx, token, aud)
 	if err != nil {
 		return "", fmt.Errorf("validate iap jwt: %w", err)
 	}
-	email, _ := payload.Claims["email"].(string)
+	if payload == nil {
+		return "", errors.New("iap jwt payload is nil")
+	}
+	if payload.Audience != aud {
+		return "", fmt.Errorf("iap jwt audience %q does not match %q", payload.Audience, aud)
+	}
+	if payload.Issuer != IAPIssuer {
+		return "", fmt.Errorf("unexpected iap jwt issuer %q", payload.Issuer)
+	}
+	return extractEmailClaim(payload.Claims, "iap jwt")
+}
+
+func validateOIDCWithPayloadValidator(ctx context.Context, pv PayloadValidator, token, audience string) (string, error) {
+	aud := strings.TrimSpace(audience)
+	if aud == "" {
+		return "", errors.New("oidc audience is required")
+	}
+	payload, err := pv(ctx, token, aud)
+	if err != nil {
+		return "", fmt.Errorf("validate oidc jwt: %w", err)
+	}
+	if payload == nil {
+		return "", errors.New("oidc jwt payload is nil")
+	}
+	if payload.Audience != aud {
+		return "", fmt.Errorf("oidc jwt audience %q does not match %q", payload.Audience, aud)
+	}
+	if payload.Issuer != googleOIDCIssuerHTTPS && payload.Issuer != googleOIDCIssuerBare {
+		return "", fmt.Errorf("unexpected oidc jwt issuer %q", payload.Issuer)
+	}
+	verified, ok := payload.Claims["email_verified"].(bool)
+	if !ok || !verified {
+		return "", errors.New("oidc jwt email_verified claim must be true")
+	}
+	return extractEmailClaim(payload.Claims, "oidc jwt")
+}
+
+func extractEmailClaim(claims map[string]any, tokenKind string) (string, error) {
+	email, _ := claims["email"].(string)
 	email = strings.ToLower(strings.TrimSpace(email))
-	if email == "" {
-		return "", errors.New("iap jwt payload missing email claim")
+	if email == "" || !strings.Contains(email, "@") {
+		return "", fmt.Errorf("%s payload missing valid email claim", tokenKind)
 	}
 	return email, nil
 }
 
-// Authenticator verifies Google Cloud IAP identity assertions on incoming HTTP requests.
+// AuthenticatorConfig configures separate audience and claim validation for Google Cloud IAP assertions
+// (`X-Goog-IAP-JWT-Assertion`) and Google OIDC Bearer tokens (`Authorization: Bearer`).
+type AuthenticatorConfig struct {
+	IAPAudience          string
+	AllowedOIDCAudiences []string
+	AllowDevAuth         bool
+	DevUserEmail         string
+	PayloadValidator     PayloadValidator
+	IAPValidator         TokenValidator
+	OIDCValidator        TokenValidator
+}
+
+// Authenticator verifies Google Cloud IAP and OIDC identity assertions on incoming HTTP requests.
 type Authenticator struct {
-	iapAudience  string
-	allowDevAuth bool
-	devUserEmail string
-	validator    TokenValidator
+	iapAudience   string
+	oidcAudiences []string
+	allowDevAuth  bool
+	devUserEmail  string
+	iapValidator  TokenValidator
+	oidcValidator TokenValidator
 }
 
-// NewAuthenticator creates a new IAP Authenticator.
-func NewAuthenticator(iapAudience string, allowDevAuth bool, devUserEmail string, validator TokenValidator) *Authenticator {
-	if validator == nil {
-		validator = DefaultIAPTokenValidator
+// NewAuthenticatorWithConfig creates an Authenticator with distinct IAP and OIDC audience/issuer policies.
+func NewAuthenticatorWithConfig(cfg AuthenticatorConfig) *Authenticator {
+	pv := cfg.PayloadValidator
+	if pv == nil {
+		pv = idtoken.Validate
 	}
+
+	iapVal := cfg.IAPValidator
+	if iapVal == nil {
+		iapVal = func(ctx context.Context, token, audience string) (string, error) {
+			return validateIAPWithPayloadValidator(ctx, pv, token, audience)
+		}
+	}
+
+	oidcVal := cfg.OIDCValidator
+	if oidcVal == nil {
+		oidcVal = func(ctx context.Context, token, audience string) (string, error) {
+			return validateOIDCWithPayloadValidator(ctx, pv, token, audience)
+		}
+	}
+
+	var cleanedOIDC []string
+	seen := make(map[string]bool)
+	for _, aud := range cfg.AllowedOIDCAudiences {
+		trimmed := strings.TrimSpace(aud)
+		if trimmed != "" && !seen[trimmed] {
+			seen[trimmed] = true
+			cleanedOIDC = append(cleanedOIDC, trimmed)
+		}
+	}
+
 	return &Authenticator{
-		iapAudience:  iapAudience,
-		allowDevAuth: allowDevAuth,
-		devUserEmail: strings.ToLower(strings.TrimSpace(devUserEmail)),
-		validator:    validator,
+		iapAudience:   strings.TrimSpace(cfg.IAPAudience),
+		oidcAudiences: cleanedOIDC,
+		allowDevAuth:  cfg.AllowDevAuth,
+		devUserEmail:  strings.ToLower(strings.TrimSpace(cfg.DevUserEmail)),
+		iapValidator:  iapVal,
+		oidcValidator: oidcVal,
 	}
 }
 
-// AuthenticateRequest verifies the caller's identity from `X-Goog-IAP-JWT-Assertion`
-// (or dev fallback headers when allowDevAuth is enabled).
-func (a *Authenticator) AuthenticateRequest(r *http.Request) (string, error) {
-	// 1. Primary path: Google Cloud IAP signed JWT header (when IAP_AUDIENCE is configured or JWT is present).
-	if assertion := strings.TrimSpace(r.Header.Get("X-Goog-IAP-JWT-Assertion")); assertion != "" {
-		email, err := a.validator(r.Context(), assertion, a.iapAudience)
+// NewAuthenticator creates an Authenticator. When a custom `validator` is injected (e.g. in unit tests),
+// it is used for both IAP and Bearer validation against `iapAudience`; when `validator` is nil,
+// strict IAP validation is used for `X-Goog-IAP-JWT-Assertion` only.
+func NewAuthenticator(iapAudience string, allowDevAuth bool, devUserEmail string, validator TokenValidator) *Authenticator {
+	cfg := AuthenticatorConfig{
+		IAPAudience:  iapAudience,
+		AllowDevAuth: allowDevAuth,
+		DevUserEmail: devUserEmail,
+	}
+	if validator != nil {
+		cfg.IAPValidator = validator
+		cfg.OIDCValidator = validator
+		if strings.TrimSpace(iapAudience) != "" {
+			cfg.AllowedOIDCAudiences = []string{iapAudience}
+		}
+	}
+	return NewAuthenticatorWithConfig(cfg)
+}
+
+func (a *Authenticator) validateOIDCToken(ctx context.Context, token string) (string, error) {
+	if len(a.oidcAudiences) == 0 {
+		return "", errors.New("ALLOWED_OIDC_AUDIENCES is not configured")
+	}
+	var lastErr error
+	for _, aud := range a.oidcAudiences {
+		email, err := a.oidcValidator(ctx, token, aud)
 		if err == nil && email != "" {
 			return strings.ToLower(strings.TrimSpace(email)), nil
 		}
-		// If strict IAP_AUDIENCE pinning is configured, fail immediately on invalid JWT.
-		if a.iapAudience != "" {
+		lastErr = err
+	}
+	if lastErr == nil {
+		lastErr = errors.New("oidc token validation failed")
+	}
+	return "", lastErr
+}
+
+// AuthenticateRequest verifies the caller's identity from `X-Goog-IAP-JWT-Assertion`,
+// `Authorization: Bearer <OIDC_JWT>`, or development fallback headers when `allowDevAuth` is enabled.
+// Unverified headers (such as bare `X-Goog-Authenticated-User-Email`) are never trusted.
+func (a *Authenticator) AuthenticateRequest(r *http.Request) (string, error) {
+	// 1. Primary path: Google Cloud IAP signed JWT header (`X-Goog-IAP-JWT-Assertion`).
+	// Fails closed whenever the header is present so invalid assertions can never fall through.
+	if assertion := strings.TrimSpace(r.Header.Get("X-Goog-IAP-JWT-Assertion")); assertion != "" {
+		if a.iapAudience == "" {
+			return "", fmt.Errorf("%w: IAP_AUDIENCE is not configured", ErrUnauthenticated)
+		}
+		email, err := a.iapValidator(r.Context(), assertion, a.iapAudience)
+		if err != nil || email == "" {
 			return "", fmt.Errorf("%w: %v", ErrUnauthenticated, err)
 		}
+		return strings.ToLower(strings.TrimSpace(email)), nil
 	}
 
-	// 2. Native Direct Cloud Run IAP / App Engine IAP identity header (`X-Goog-Authenticated-User-Email: accounts.google.com:user@example.com`).
-	if iapEmailHeader := strings.TrimSpace(r.Header.Get("X-Goog-Authenticated-User-Email")); iapEmailHeader != "" && a.iapAudience == "" {
-		clean := iapEmailHeader
-		if idx := strings.LastIndexByte(clean, ':'); idx >= 0 {
-			clean = clean[idx+1:]
-		}
-		clean = strings.ToLower(strings.TrimSpace(clean))
-		if strings.Contains(clean, "@") {
-			return clean, nil
-		}
-	}
-
-	// 3. OIDC Bearer JWT (e.g. Git CLI credential helper or MCP client).
+	// 2. OIDC Bearer JWT (e.g. direct Git CLI / MCP client when not traversing IAP).
 	if authHeader := strings.TrimSpace(r.Header.Get("Authorization")); strings.HasPrefix(strings.ToLower(authHeader), "bearer ") {
 		token := strings.TrimSpace(authHeader[7:])
 		if strings.Count(token, ".") == 2 {
-			email, err := a.validator(r.Context(), token, a.iapAudience)
+			email, err := a.validateOIDCToken(r.Context(), token)
 			if err != nil {
 				return "", fmt.Errorf("%w: %v", ErrUnauthenticated, err)
 			}
-			return strings.ToLower(strings.TrimSpace(email)), nil
+			return email, nil
 		}
 		if a.allowDevAuth && strings.Contains(token, "@") {
 			return strings.ToLower(token), nil
 		}
+		return "", ErrUnauthenticated
 	}
 
-	// 4. Basic Auth credential helper carrying an OIDC JWT as password (e.g. username=oauth2, password=<token>).
+	// 3. Basic Auth credential helper carrying an OIDC JWT as password (e.g. username=oauth2, password=<token>).
 	if _, pass, ok := r.BasicAuth(); ok && strings.Count(pass, ".") == 2 {
-		email, err := a.validator(r.Context(), pass, a.iapAudience)
+		email, err := a.validateOIDCToken(r.Context(), pass)
 		if err == nil && email != "" {
-			return strings.ToLower(strings.TrimSpace(email)), nil
+			return email, nil
+		}
+		if !a.allowDevAuth {
+			return "", fmt.Errorf("%w: %v", ErrUnauthenticated, err)
 		}
 	}
 
-	// 3. Development / local test mode fallback (never enabled in production unless ALLOW_DEV_AUTH=true).
+	// 4. Development / local test mode fallback (never enabled in production unless ALLOW_DEV_AUTH=true).
 	if a.allowDevAuth {
 		if devHeader := strings.TrimSpace(r.Header.Get("X-Dev-User-Email")); devHeader != "" {
 			return strings.ToLower(devHeader), nil
