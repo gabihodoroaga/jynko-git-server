@@ -141,9 +141,7 @@ func cloneRepo(r *Repository) *Repository {
 		return nil
 	}
 	cp := *r
-	if r.Packs != nil {
-		cp.Packs = append([]string(nil), r.Packs...)
-	}
+	cp.Packs = append([]string{}, r.Packs...)
 	return &cp
 }
 
@@ -154,6 +152,9 @@ func applyRepoDefaults(repo *Repository) {
 	}
 	if repo.Visibility == "" {
 		repo.Visibility = VisibilityPrivate
+	}
+	if repo.Packs == nil {
+		repo.Packs = []string{}
 	}
 	repo.DefaultBranch = NormalizeBranchRef(repo.DefaultBranch)
 	if !repo.AllowMergeCommit && !repo.AllowSquashMerge {
@@ -311,7 +312,7 @@ func (m *MemoryStore) CommitRepoFlush(_ context.Context, repoID, holder string, 
 	}
 
 	r.Generation++
-	r.Packs = append([]string(nil), packs...)
+	r.Packs = append([]string{}, packs...)
 	if defaultBranch != "" {
 		r.DefaultBranch = NormalizeBranchRef(defaultBranch)
 	}

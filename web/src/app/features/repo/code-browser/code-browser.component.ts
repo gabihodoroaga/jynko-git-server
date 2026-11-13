@@ -111,12 +111,12 @@ import { BlobResponse, BranchItem, CommitInfo, TreeEntry } from '../../../core/m
                 </button>
                 <span class="code-font font-semibold text-slate-900">{{ blob.path }}</span>
               </div>
-              <span class="text-slate-500 code-font">{{ blob.lines.length }} lines • {{ blob.size }} bytes</span>
+              <span class="text-slate-500 code-font">{{ blob.lines?.length ?? 0 }} lines • {{ blob.size }} bytes</span>
             </div>
             <div class="overflow-x-auto">
               <table class="w-full text-left border-collapse code-font text-xs">
                 <tbody>
-                  @for (line of blob.lines; track line.number) {
+                  @for (line of blob.lines ?? []; track line.number) {
                     <tr class="hover:bg-sky-50/50">
                       <td class="w-12 py-0.5 px-3 text-right select-none text-slate-400 bg-slate-50 border-r border-slate-200">{{ line.number }}</td>
                       <td class="py-0.5 px-4 whitespace-pre text-slate-800">{{ line.text }}</td>

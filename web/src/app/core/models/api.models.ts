@@ -19,7 +19,7 @@ export interface Repository {
   visibility: 'private' | 'internal';
   defaultBranch: string;
   generation: number;
-  packs: string[];
+  packs: string[] | null;
   allowMergeCommit: boolean;
   allowSquashMerge: boolean;
   defaultMergeStrategy: 'merge' | 'squash';
@@ -78,7 +78,7 @@ export interface BlobResponse {
   path: string;
   size: number;
   content: string;
-  lines: BlobLine[];
+  lines: BlobLine[] | null;
 }
 
 export interface PRComment {
@@ -199,7 +199,7 @@ export interface MergeReadiness {
 export interface PRDetailsResponse {
   pullRequest: PullRequest;
   repository: Repository;
-  commits: CommitInfo[];
+  commits: CommitInfo[] | null;
   diff: DiffResult;
   reviews?: PRReview[] | null;
   allComments?: PRComment[] | null;

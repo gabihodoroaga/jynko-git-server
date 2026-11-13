@@ -199,10 +199,16 @@ func (fs *FirestoreStore) GetRepository(ctx context.Context, repoID string) (*Re
 		fs.logError(ctx, "GetRepository:decode", wrapped, slog.String("repoId", repoID), slog.String("collection", collName))
 		return nil, wrapped
 	}
+	if repo.Packs == nil {
+		repo.Packs = []string{}
+	}
 	return &repo, nil
 }
 
 func (fs *FirestoreStore) UpdateRepository(ctx context.Context, repo *Repository) error {
+	if repo.Packs == nil {
+		repo.Packs = []string{}
+	}
 	repo.UpdatedAt = time.Now().UTC()
 	collName := fs.RootCollectionName("repositories")
 	_, err := fs.repoDoc(repo.ID).Set(ctx, repo)
@@ -239,6 +245,9 @@ func (fs *FirestoreStore) ListRepositories(ctx context.Context, userEmail string
 			wrapped := fs.wrapError("ListRepositories:decode", doc.Ref.ID, err)
 			fs.logError(ctx, "ListRepositories:decode", wrapped, slog.String("collection", collName), slog.String("docId", doc.Ref.ID))
 			return nil, wrapped
+		}
+		if repo.Packs == nil {
+			repo.Packs = []string{}
 		}
 		if repo.Visibility == VisibilityInternal || strings.EqualFold(repo.OwnerEmail, email) {
 			result = append(result, &repo)
@@ -381,7 +390,7 @@ func (fs *FirestoreStore) CommitRepoFlush(ctx context.Context, repoID, holder st
 		}
 
 		repo.Generation++
-		repo.Packs = append([]string(nil), packs...)
+		repo.Packs = append([]string{}, packs...)
 		if defaultBranch != "" {
 			repo.DefaultBranch = NormalizeBranchRef(defaultBranch)
 		}

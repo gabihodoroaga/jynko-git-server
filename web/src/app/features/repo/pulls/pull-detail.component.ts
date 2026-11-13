@@ -32,7 +32,7 @@ import { DiffLine, PRDetailsResponse } from '../../../core/models/api.models';
                 </h1>
               </div>
               <div class="text-xs text-slate-500 flex items-center flex-wrap gap-1.5 sm:gap-2">
-                <span class="truncate max-w-[200px]"><strong class="text-slate-800">{{ d.pullRequest.authorEmail }}</strong> wants to merge {{ d.commits.length }} commit(s) into</span>
+                <span class="truncate max-w-[200px]"><strong class="text-slate-800">{{ d.pullRequest.authorEmail }}</strong> wants to merge {{ d.commits?.length ?? 0 }} commit(s) into</span>
                 <code class="code-font px-2 py-0.5 rounded bg-slate-100 text-slate-800 border border-slate-200">{{ shortRef(d.pullRequest.targetBranch) }}</code>
                 <span>from</span>
                 <code class="code-font px-2 py-0.5 rounded bg-slate-100 text-slate-800 border border-slate-200">{{ shortRef(d.pullRequest.sourceBranch) }}</code>

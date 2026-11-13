@@ -305,3 +305,182 @@ func TestPWAStaticRoutes(t *testing.T) {
 	}
 }
 
+func TestCORSOriginAllowlistAndSecretRedaction(t *testing.T) {
+	ctx := context.Background()
+	meta := store.NewMemoryStore()
+	obj, err := store.NewLocalObjectStorage(t.TempDir())
+	if err != nil {
+		t.Fatalf("NewLocalObjectStorage: %v", err)
+	}
+	syncMgr, err := store.NewSyncManager(meta, obj, t.TempDir(), 50, 10, 5*time.Second)
+	if err != nil {
+		t.Fatalf("NewSyncManager: %v", err)
+	}
+	authn := auth.NewAuthenticator("", true, "alice@company.com", nil)
+	srv := NewServer(RouterConfig{
+		AllowedCORSOrigins: []string{"http://localhost:4204/"},
+		Meta:               meta,
+		SyncMgr:            syncMgr,
+		Authn:              authn,
+	})
+
+	// 1. Disallowed cross-origin OPTIONS preflight MUST return 403 without ACAO
+	req := httptest.NewRequest(http.MethodOptions, "https://jynko.example.com/api/v1/repos", nil)
+	req.Host = "jynko.example.com"
+	req.Header.Set("X-Forwarded-Proto", "https")
+	req.Header.Set("Origin", "https://evil.example")
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for untrusted cross-origin OPTIONS, got %d", rec.Code)
+	}
+	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "" {
+		t.Fatalf("expected empty ACAO for untrusted origin, got %q", got)
+	}
+
+	// 2. Disallowed cross-origin POST mutation MUST be blocked with 403
+	req = httptest.NewRequest(http.MethodPost, "https://jynko.example.com/api/v1/repos", strings.NewReader(`{"owner":"alice","name":"csrf-repo","visibility":"private"}`))
+	req.Host = "jynko.example.com"
+	req.Header.Set("X-Forwarded-Proto", "https")
+	req.Header.Set("Origin", "https://evil.example")
+	req.Header.Set("Content-Type", "application/json")
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for untrusted cross-origin POST, got %d", rec.Code)
+	}
+
+	// 3. Disallowed cross-origin GET omits ACAO/ACAC headers
+	req = httptest.NewRequest(http.MethodGet, "https://jynko.example.com/api/v1/repos", nil)
+	req.Host = "jynko.example.com"
+	req.Header.Set("X-Forwarded-Proto", "https")
+	req.Header.Set("Origin", "https://evil.example")
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "" {
+		t.Fatalf("expected no ACAO for untrusted cross-origin GET, got %q", got)
+	}
+	if got := rec.Header().Get("Access-Control-Allow-Credentials"); got != "" {
+		t.Fatalf("expected no ACAC for untrusted cross-origin GET, got %q", got)
+	}
+
+	// 4. Same-origin and allowlisted origins receive exact ACAO + ACAC=true
+	req = httptest.NewRequest(http.MethodGet, "https://jynko.example.com/api/v1/repos", nil)
+	req.Host = "jynko.example.com"
+	req.Header.Set("X-Forwarded-Proto", "https")
+	req.Header.Set("Origin", "https://jynko.example.com")
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for same-origin GET, got %d", rec.Code)
+	}
+	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "https://jynko.example.com" {
+		t.Fatalf("expected same-origin ACAO, got %q", got)
+	}
+
+	req = httptest.NewRequest(http.MethodOptions, "https://jynko.example.com/api/v1/repos", nil)
+	req.Host = "jynko.example.com"
+	req.Header.Set("X-Forwarded-Proto", "https")
+	req.Header.Set("Origin", "http://localhost:4204")
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("expected 204 for allowlisted origin OPTIONS, got %d", rec.Code)
+	}
+	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "http://localhost:4204" {
+		t.Fatalf("expected allowlisted ACAO http://localhost:4204, got %q", got)
+	}
+
+	// 5. Create repo (verifying non-null `"packs":[]` for C-9), save HooksConfig & Webhook secrets -> verify redaction
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/repos", strings.NewReader(`{"owner":"alice","name":"sec-test","visibility":"private"}`))
+	req.Header.Set("Content-Type", "application/json")
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("POST /repos expected 201, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), `"packs":[]`) {
+		t.Fatalf("expected newly created repo JSON to serialize non-null \"packs\":[], got: %s", rec.Body.String())
+	}
+
+	rawHookSecret := "pre-receive-hmac-secret-999"
+	hooksBody, _ := json.Marshal(store.HooksConfig{
+		CommitMsgRegex:       "^feat:",
+		SyncPreReceiveURL:    "https://policy.internal/hook",
+		SyncPreReceiveSecret: rawHookSecret,
+	})
+	req = httptest.NewRequest(http.MethodPut, "/api/v1/repos/alice/sec-test/hooks", bytes.NewReader(hooksBody))
+	req.Header.Set("Content-Type", "application/json")
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT /hooks expected 200, got %d", rec.Code)
+	}
+	if strings.Contains(rec.Body.String(), rawHookSecret) {
+		t.Fatalf("PUT /hooks leaked raw SyncPreReceiveSecret in response: %s", rec.Body.String())
+	}
+
+	rawWebhookSecret := "outbound-webhook-hmac-777"
+	whBody, _ := json.Marshal(map[string]any{
+		"targetUrl": "https://ci.example.com/hook",
+		"secret":    rawWebhookSecret,
+		"events":    []string{"push"},
+	})
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/repos/alice/sec-test/webhooks", bytes.NewReader(whBody))
+	req.Header.Set("Content-Type", "application/json")
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("POST /webhooks expected 201, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), rawWebhookSecret) {
+		t.Fatalf("POST /webhooks leaked raw Webhook.Secret in response: %s", rec.Body.String())
+	}
+
+	// Verify GET /settings, GET /hooks, and GET /webhooks redact secrets
+	for _, endpoint := range []string{
+		"/api/v1/repos/alice/sec-test/settings",
+		"/api/v1/repos/alice/sec-test/hooks",
+		"/api/v1/repos/alice/sec-test/webhooks",
+	} {
+		req = httptest.NewRequest(http.MethodGet, endpoint, nil)
+		rec = httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s expected 200, got %d", endpoint, rec.Code)
+		}
+		bodyStr := rec.Body.String()
+		if strings.Contains(bodyStr, rawHookSecret) || strings.Contains(bodyStr, rawWebhookSecret) {
+			t.Fatalf("GET %s leaked plaintext secret: %s", endpoint, bodyStr)
+		}
+		if !strings.Contains(bodyStr, RedactedSecretPlaceholder) {
+			t.Fatalf("GET %s expected redacted placeholder %q in %s", endpoint, RedactedSecretPlaceholder, bodyStr)
+		}
+	}
+
+	// Re-saving hooks with RedactedSecretPlaceholder preserves the underlying stored secret
+	roundTripBody, _ := json.Marshal(store.HooksConfig{
+		CommitMsgRegex:       "^(feat|fix):",
+		SyncPreReceiveURL:    "https://policy.internal/hook",
+		SyncPreReceiveSecret: RedactedSecretPlaceholder,
+	})
+	req = httptest.NewRequest(http.MethodPut, "/api/v1/repos/alice/sec-test/hooks", bytes.NewReader(roundTripBody))
+	req.Header.Set("Content-Type", "application/json")
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("round-trip PUT /hooks expected 200, got %d", rec.Code)
+	}
+
+	storedHooks, err := meta.GetHooksConfig(ctx, store.RepoID("alice", "sec-test"))
+	if err != nil {
+		t.Fatalf("GetHooksConfig: %v", err)
+	}
+	if storedHooks.SyncPreReceiveSecret != rawHookSecret {
+		t.Fatalf("expected stored SyncPreReceiveSecret %q to be preserved after round-trip, got %q", rawHookSecret, storedHooks.SyncPreReceiveSecret)
+	}
+	if storedHooks.CommitMsgRegex != "^(feat|fix):" {
+		t.Fatalf("expected updated CommitMsgRegex, got %q", storedHooks.CommitMsgRegex)
+	}
+}
+

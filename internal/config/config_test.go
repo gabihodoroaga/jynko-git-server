@@ -48,4 +48,17 @@ func TestConfigLoadAndValidatePreventsEmptyGCSBucketInProduction(t *testing.T) {
 	if got := validProdCfg.RootCollection("repositories"); got != "jg-prd-repositories" {
 		t.Fatalf("expected jg-prd-repositories, got %q", got)
 	}
+
+	// 4. Wildcard '*' in ALLOWED_CORS_ORIGINS MUST be rejected by Validate() (C-8)
+	t.Setenv("ALLOWED_CORS_ORIGINS", "https://app.example.com, *")
+	wildcardCorsCfg := LoadFromEnv()
+	if err := wildcardCorsCfg.Validate(); err == nil || !strings.Contains(err.Error(), "ALLOWED_CORS_ORIGINS") {
+		t.Fatalf("expected wildcard ALLOWED_CORS_ORIGINS to fail Validate(), got: %v", err)
+	}
+
+	t.Setenv("ALLOWED_CORS_ORIGINS", "https://app.example.com, http://localhost:4204")
+	explicitCorsCfg := LoadFromEnv()
+	if err := explicitCorsCfg.Validate(); err != nil {
+		t.Fatalf("expected explicit ALLOWED_CORS_ORIGINS to pass Validate(), got: %v", err)
+	}
 }

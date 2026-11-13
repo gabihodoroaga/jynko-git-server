@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"mime"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -43,18 +44,22 @@ type BranchItem struct {
 	IsDefault bool   `json:"isDefault"`
 }
 
+// RedactedSecretPlaceholder masks non-empty webhook and pre-receive secrets in API responses.
+const RedactedSecretPlaceholder = "••••••••"
+
 // RouterConfig holds dependencies for the Gin HTTP server & REST API.
 type RouterConfig struct {
-	GCPProjectID string
-	Meta         store.MetadataStore
-	SyncMgr      *store.SyncManager
-	PRSvc        *pr.Service
-	CSRSvc       *csr.Service
-	GovEngine    *governance.Engine
-	Authn        *auth.Authenticator
-	GitHandler   http.Handler
-	MCPServer    http.Handler
-	SPADistDir   string
+	GCPProjectID       string
+	AllowedCORSOrigins []string
+	Meta               store.MetadataStore
+	SyncMgr            *store.SyncManager
+	PRSvc              *pr.Service
+	CSRSvc             *csr.Service
+	GovEngine          *governance.Engine
+	Authn              *auth.Authenticator
+	GitHandler         http.Handler
+	MCPServer          http.Handler
+	SPADistDir         string
 }
 
 // Server wraps the Gin Engine and exposes `/api/v1/*`, `/git/*`, `/mcp`, `/healthz`, and the Angular SPA.
@@ -67,7 +72,7 @@ type Server struct {
 func NewServer(cfg RouterConfig) *Server {
 	gin.SetMode(gin.ReleaseMode)
 	engine := gin.New()
-	engine.Use(gcpRequestLoggerMiddleware(cfg.GCPProjectID), gin.Recovery(), versionHeadersMiddleware(), corsMiddleware())
+	engine.Use(gcpRequestLoggerMiddleware(cfg.GCPProjectID), gin.Recovery(), versionHeadersMiddleware(), corsMiddleware(cfg.AllowedCORSOrigins))
 
 	s := &Server{
 		cfg:    cfg,
@@ -151,13 +156,45 @@ func versionHeadersMiddleware() gin.HandlerFunc {
 	}
 }
 
-func corsMiddleware() gin.HandlerFunc {
-	return func(c *gin.Context) {
-		origin := c.GetHeader("Origin")
-		if origin == "" {
-			origin = "*"
+func corsMiddleware(allowedOrigins []string) gin.HandlerFunc {
+	allowlist := make(map[string]bool, len(allowedOrigins))
+	for _, raw := range allowedOrigins {
+		if norm, ok := canonicalOrigin(raw); ok {
+			allowlist[norm] = true
 		}
-		c.Header("Access-Control-Allow-Origin", origin)
+	}
+
+	return func(c *gin.Context) {
+		c.Writer.Header().Add("Vary", "Origin")
+
+		rawOrigin := strings.TrimSpace(c.GetHeader("Origin"))
+		if rawOrigin == "" {
+			if c.Request.Method == http.MethodOptions {
+				c.AbortWithStatus(http.StatusNoContent)
+				return
+			}
+			c.Next()
+			return
+		}
+
+		normOrigin, validOrigin := canonicalOrigin(rawOrigin)
+		allowed := validOrigin && (isSameOrigin(normOrigin, c.Request) || allowlist[normOrigin])
+		if !allowed {
+			if c.Request.Method == http.MethodOptions {
+				c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "CORS origin not allowed"})
+				return
+			}
+			if c.Request.Method != http.MethodGet &&
+				c.Request.Method != http.MethodHead &&
+				strings.HasPrefix(c.Request.URL.Path, "/api/") {
+				c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "cross-origin request blocked"})
+				return
+			}
+			c.Next()
+			return
+		}
+
+		c.Header("Access-Control-Allow-Origin", normOrigin)
 		c.Header("Access-Control-Allow-Credentials", "true")
 		c.Header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Goog-IAP-JWT-Assertion, X-Dev-User-Email, X-Requested-With, Cache-Control")
 		c.Header("Access-Control-Expose-Headers", "X-Jynko-Version, X-Jynko-Build-Id")
@@ -168,6 +205,36 @@ func corsMiddleware() gin.HandlerFunc {
 		}
 		c.Next()
 	}
+}
+
+func canonicalOrigin(raw string) (string, bool) {
+	trimmed := strings.TrimRight(strings.TrimSpace(raw), "/")
+	if trimmed == "" || trimmed == "*" || strings.EqualFold(trimmed, "null") {
+		return "", false
+	}
+	u, err := url.Parse(trimmed)
+	if err != nil || u.Host == "" || u.User != nil || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" {
+		return "", false
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return "", false
+	}
+	return scheme + "://" + strings.ToLower(u.Host), true
+}
+
+func isSameOrigin(normOrigin string, r *http.Request) bool {
+	if r == nil || strings.TrimSpace(r.Host) == "" {
+		return false
+	}
+	reqScheme := "http"
+	if xfp := strings.TrimSpace(strings.Split(r.Header.Get("X-Forwarded-Proto"), ",")[0]); xfp != "" {
+		reqScheme = strings.ToLower(xfp)
+	} else if r.TLS != nil {
+		reqScheme = "https"
+	}
+	reqOrigin := reqScheme + "://" + strings.ToLower(strings.TrimSpace(r.Host))
+	return normOrigin == reqOrigin
 }
 
 func (s *Server) iapAuthMiddleware() gin.HandlerFunc {
@@ -943,8 +1010,8 @@ func (s *Server) handleGetSettingsBundle(c *gin.Context) {
 		"repository":        repo,
 		"collaborators":     collabs,
 		"branchProtections": protections,
-		"hooksConfig":       hooksCfg,
-		"webhooks":          webhooks,
+		"hooksConfig":       redactHooksConfig(hooksCfg),
+		"webhooks":          redactWebhooks(webhooks),
 	})
 }
 
@@ -1057,7 +1124,7 @@ func (s *Server) handleGetHooks(c *gin.Context) {
 		s.respondInternalError(c, "failed to get hooks configuration", err)
 		return
 	}
-	c.JSON(http.StatusOK, cfg)
+	c.JSON(http.StatusOK, redactHooksConfig(cfg))
 }
 
 func (s *Server) handleSaveHooks(c *gin.Context) {
@@ -1070,11 +1137,23 @@ func (s *Server) handleSaveHooks(c *gin.Context) {
 		s.respondClientError(c, http.StatusBadRequest, "invalid hooks configuration body", err)
 		return
 	}
+	if cfg.SyncPreReceiveSecret == RedactedSecretPlaceholder {
+		existing, err := s.cfg.Meta.GetHooksConfig(c.Request.Context(), repoID)
+		if err != nil {
+			s.respondInternalError(c, "failed to load existing hooks configuration", err)
+			return
+		}
+		if existing != nil {
+			cfg.SyncPreReceiveSecret = existing.SyncPreReceiveSecret
+		} else {
+			cfg.SyncPreReceiveSecret = ""
+		}
+	}
 	if err := s.cfg.Meta.SaveHooksConfig(c.Request.Context(), repoID, &cfg); err != nil {
 		s.respondInternalError(c, "failed to save hooks configuration", err)
 		return
 	}
-	c.JSON(http.StatusOK, cfg)
+	c.JSON(http.StatusOK, redactHooksConfig(&cfg))
 }
 
 func (s *Server) handleListWebhooks(c *gin.Context) {
@@ -1083,10 +1162,7 @@ func (s *Server) handleListWebhooks(c *gin.Context) {
 		return
 	}
 	whs, _ := s.cfg.Meta.ListWebhooks(c.Request.Context(), repoID)
-	if whs == nil {
-		whs = []*store.Webhook{}
-	}
-	c.JSON(http.StatusOK, gin.H{"webhooks": whs})
+	c.JSON(http.StatusOK, gin.H{"webhooks": redactWebhooks(whs)})
 }
 
 func (s *Server) handleCreateWebhook(c *gin.Context) {
@@ -1104,6 +1180,10 @@ func (s *Server) handleCreateWebhook(c *gin.Context) {
 		s.respondClientError(c, http.StatusBadRequest, "targetUrl is required", nil)
 		return
 	}
+	if wh.Secret == RedactedSecretPlaceholder {
+		s.respondClientError(c, http.StatusBadRequest, "webhook secret cannot be the redacted placeholder", nil)
+		return
+	}
 	if len(wh.Events) == 0 {
 		wh.Events = []string{"*"}
 	}
@@ -1112,7 +1192,40 @@ func (s *Server) handleCreateWebhook(c *gin.Context) {
 		s.respondInternalError(c, "failed to create webhook", err)
 		return
 	}
-	c.JSON(http.StatusCreated, wh)
+	c.JSON(http.StatusCreated, redactWebhook(&wh))
+}
+
+func redactHooksConfig(cfg *store.HooksConfig) *store.HooksConfig {
+	if cfg == nil {
+		return &store.HooksConfig{}
+	}
+	cp := *cfg
+	if cp.SyncPreReceiveSecret != "" {
+		cp.SyncPreReceiveSecret = RedactedSecretPlaceholder
+	}
+	return &cp
+}
+
+func redactWebhook(wh *store.Webhook) *store.Webhook {
+	if wh == nil {
+		return nil
+	}
+	cp := *wh
+	cp.Events = append([]string(nil), wh.Events...)
+	if cp.Secret != "" {
+		cp.Secret = RedactedSecretPlaceholder
+	}
+	return &cp
+}
+
+func redactWebhooks(whs []*store.Webhook) []*store.Webhook {
+	out := make([]*store.Webhook, 0, len(whs))
+	for _, wh := range whs {
+		if wh != nil {
+			out = append(out, redactWebhook(wh))
+		}
+	}
+	return out
 }
 
 func (s *Server) handleDeleteWebhook(c *gin.Context) {

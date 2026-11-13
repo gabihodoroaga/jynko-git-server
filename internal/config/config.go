@@ -23,6 +23,7 @@ type Config struct {
 	WriteLeaseDuration   time.Duration
 	IAPAudience          string
 	AllowedOIDCAudiences []string
+	AllowedCORSOrigins   []string
 	AllowDevAuth         bool
 	DevUserEmail        string
 	UseInMemoryStore    bool
@@ -71,6 +72,11 @@ func (c *Config) Validate() error {
 			return errors.New("GCS_BUCKET is required when USE_IN_MEMORY_STORE=false (refusing to pair Cloud Firestore with ephemeral local packfile storage)")
 		}
 	}
+	for _, origin := range c.AllowedCORSOrigins {
+		if strings.TrimSpace(origin) == "*" {
+			return errors.New("ALLOWED_CORS_ORIGINS cannot contain wildcard '*' when credentialed requests are enabled")
+		}
+	}
 	return nil
 }
 
@@ -95,6 +101,7 @@ func LoadFromEnv() *Config {
 		WriteLeaseDuration:   time.Duration(getEnvInt64("WRITE_LEASE_SECONDS", 30)) * time.Second,
 		IAPAudience:          strings.TrimSpace(getEnv("IAP_AUDIENCE", "")),
 		AllowedOIDCAudiences: getEnvCSV("ALLOWED_OIDC_AUDIENCES"),
+		AllowedCORSOrigins:   getEnvCSV("ALLOWED_CORS_ORIGINS"),
 		AllowDevAuth:         getEnvBool("ALLOW_DEV_AUTH", false),
 		DevUserEmail:        getEnv("DEV_USER_EMAIL", "dev@localhost"),
 		UseInMemoryStore:    getEnvBool("USE_IN_MEMORY_STORE", false),

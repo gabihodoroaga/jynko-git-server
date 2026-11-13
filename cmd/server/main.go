@@ -158,16 +158,17 @@ func main() {
 
 	mcpServer := mcp.NewServer(metaStore, syncMgr, prSvc, csrSvc, authn)
 	apiServer := api.NewServer(api.RouterConfig{
-		GCPProjectID: cfg.GCPProjectID,
-		Meta:         metaStore,
-		SyncMgr:      syncMgr,
-		PRSvc:        prSvc,
-		CSRSvc:       csrSvc,
-		GovEngine:    govEngine,
-		Authn:        authn,
-		GitHandler:   gitHandler,
-		MCPServer:    mcpServer,
-		SPADistDir:   cfg.SPADistDir,
+		GCPProjectID:       cfg.GCPProjectID,
+		AllowedCORSOrigins: cfg.AllowedCORSOrigins,
+		Meta:               metaStore,
+		SyncMgr:            syncMgr,
+		PRSvc:              prSvc,
+		CSRSvc:             csrSvc,
+		GovEngine:          govEngine,
+		Authn:              authn,
+		GitHandler:         gitHandler,
+		MCPServer:          mcpServer,
+		SPADistDir:         cfg.SPADistDir,
 	})
 
 	srv := &http.Server{
