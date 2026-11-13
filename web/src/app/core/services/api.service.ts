@@ -3,6 +3,7 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import {
   UserMe,
+  AppVersionInfo,
   Repository,
   BranchItem,
   TreeResponse,
@@ -29,6 +30,12 @@ export class ApiService {
 
   getMe(): Observable<UserMe> {
     return this.http.get<UserMe>(`${this.baseUrl}/me`);
+  }
+
+  getVersion(): Observable<AppVersionInfo> {
+    return this.http.get<AppVersionInfo>(`${this.baseUrl}/version`, {
+      headers: { 'Cache-Control': 'no-cache' }
+    });
   }
 
   listRepos(visibility?: string): Observable<{ repositories: Repository[] }> {

@@ -1,4 +1,5 @@
 // jynko Git Server PWA Service Worker
+// CACHE_NAME is stamped with `jynko-shell-<version>-<commit>` during Docker builds.
 const CACHE_NAME = 'jynko-shell-v1';
 
 const STATIC_PRECACHE = [
@@ -13,23 +14,22 @@ const STATIC_PRECACHE = [
   '/icons/favicon.png'
 ];
 
-// Install: Pre-cache static shell assets
+// Install: Pre-cache static shell assets and stay in `waiting` state if an older
+// controller is active so the UI can notify the user and reload cleanly on demand.
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(STATIC_PRECACHE);
-    }).then(() => self.skipWaiting())
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(STATIC_PRECACHE))
   );
 });
 
-// Activate: Clean up old cache versions and take control
+// Activate: Clean up old cache versions and claim clients
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((keys) => {
-      return Promise.all(
+    caches.keys().then((keys) =>
+      Promise.all(
         keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))
-      );
-    }).then(() => self.clients.claim())
+      )
+    ).then(() => self.clients.claim())
   );
 });
 
@@ -38,12 +38,17 @@ self.addEventListener('fetch', (event) => {
   const request = event.request;
   const url = new URL(request.url);
 
-  // Bypass cache completely for API, Git smart-http, MCP and non-GET requests
+  // Bypass cache completely for cross-origin, API, Git smart-http, MCP, CLI downloads, IAP, and healthz
   if (
     request.method !== 'GET' ||
+    url.origin !== self.location.origin ||
     url.pathname.startsWith('/api/') ||
     url.pathname.startsWith('/git/') ||
-    url.pathname.startsWith('/mcp')
+    url.pathname.startsWith('/mcp') ||
+    url.pathname.startsWith('/downloads/') ||
+    url.pathname.startsWith('/_gcp_iap/') ||
+    url.pathname === '/healthz' ||
+    url.pathname === '/sw.js'
   ) {
     return;
   }
@@ -53,15 +58,14 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          // If valid response, clone and update index in cache
-          if (response && response.status === 200) {
+          const contentType = (response && response.headers.get('content-type')) || '';
+          if (response && response.status === 200 && contentType.includes('text/html')) {
             const responseClone = response.clone();
             caches.open(CACHE_NAME).then((cache) => cache.put('/', responseClone));
           }
           return response;
         })
         .catch(async () => {
-          // Fallback to cached root or index.html for SPA offline navigation
           const cachedRoot = await caches.match('/');
           if (cachedRoot) return cachedRoot;
           const cachedIndex = await caches.match('/index.html');
@@ -73,7 +77,7 @@ self.addEventListener('fetch', (event) => {
             <head>
               <meta charset="utf-8">
               <meta name="viewport" content="width=device-width, initial-scale=1">
-              <title>jynko — Offline</title>
+              <title>Offline | jynko Git Server</title>
               <style>
                 body { font-family: ui-sans-serif, system-ui, -apple-system, sans-serif; display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; background-color: #f8fafc; color: #0f172a; text-align: center; padding: 1.5rem; }
                 .card { background: white; padding: 2rem; border-radius: 1rem; border: 1px solid #e2e8f0; max-width: 420px; box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.05); }
@@ -99,8 +103,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Static assets (CSS, JS, Fonts, Images)
-  // Stale-While-Revalidate strategy: return cached immediately, update cache in background
+  // Static assets (CSS, JS, Fonts, Images) — Stale-While-Revalidate
   event.respondWith(
     caches.match(request).then((cachedResponse) => {
       const fetchPromise = fetch(request)
@@ -117,14 +120,14 @@ self.addEventListener('fetch', (event) => {
           }
           return networkResponse;
         })
-        .catch(() => cachedResponse);
+        .catch(() => cachedResponse || Response.error());
 
       return cachedResponse || fetchPromise;
     })
   );
 });
 
-// Handle update check / skip waiting messages from client
+// Handle update activation from client
 self.addEventListener('message', (event) => {
   if (event.data && event.data.action === 'SKIP_WAITING') {
     self.skipWaiting();

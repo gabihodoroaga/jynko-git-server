@@ -19,6 +19,7 @@ import (
 	"github.com/gabihodoroaga/jynko-git-server/internal/governance"
 	"github.com/gabihodoroaga/jynko-git-server/internal/pr"
 	"github.com/gabihodoroaga/jynko-git-server/internal/store"
+	"github.com/gabihodoroaga/jynko-git-server/internal/version"
 )
 
 func runGit(t *testing.T, dir string, args ...string) {
@@ -267,7 +268,7 @@ func TestPWAStaticRoutes(t *testing.T) {
 		t.Errorf("expected Content-Type application/javascript, got %s", rec.Header().Get("Content-Type"))
 	}
 
-	// 3. Test SPA route fallback
+	// 3. Test SPA route fallback & index.html cache-control
 	req = httptest.NewRequest(http.MethodGet, "/repos/owner/repo", nil)
 	rec = httptest.NewRecorder()
 	srv.ServeHTTP(rec, req)
@@ -276,6 +277,31 @@ func TestPWAStaticRoutes(t *testing.T) {
 	}
 	if !strings.Contains(rec.Body.String(), "<!doctype html>") {
 		t.Errorf("expected fallback to index.html, got %s", rec.Body.String())
+	}
+	if !strings.Contains(rec.Header().Get("Cache-Control"), "no-cache") {
+		t.Errorf("expected index.html fallback Cache-Control no-cache, got %q", rec.Header().Get("Cache-Control"))
+	}
+
+	// 4. Test /api/v1/version and X-Jynko-* version headers
+	expectedVer := version.Current()
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/version", nil)
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/v1/version expected 200, got %d", rec.Code)
+	}
+	if rec.Header().Get("X-Jynko-Version") != expectedVer.Version {
+		t.Errorf("expected X-Jynko-Version %q, got %q", expectedVer.Version, rec.Header().Get("X-Jynko-Version"))
+	}
+	if rec.Header().Get("X-Jynko-Build-Id") != expectedVer.BuildID {
+		t.Errorf("expected X-Jynko-Build-Id %q, got %q", expectedVer.BuildID, rec.Header().Get("X-Jynko-Build-Id"))
+	}
+	var verResp version.Info
+	if err := json.Unmarshal(rec.Body.Bytes(), &verResp); err != nil {
+		t.Fatalf("unmarshal /api/v1/version: %v", err)
+	}
+	if verResp.Version != expectedVer.Version || verResp.BuildID != expectedVer.BuildID {
+		t.Errorf("unexpected version payload: %+v (want %+v)", verResp, expectedVer)
 	}
 }
 

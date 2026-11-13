@@ -20,6 +20,7 @@ import (
 	"github.com/gabihodoroaga/jynko-git-server/internal/mcp"
 	"github.com/gabihodoroaga/jynko-git-server/internal/pr"
 	"github.com/gabihodoroaga/jynko-git-server/internal/store"
+	"github.com/gabihodoroaga/jynko-git-server/internal/version"
 )
 
 func main() {
@@ -176,7 +177,11 @@ func main() {
 	}
 
 	go func() {
+		ver := version.Current()
 		slog.InfoContext(ctx, "jynko-git-server listening",
+			slog.String("version", ver.Version),
+			slog.String("commit", ver.Commit),
+			slog.String("buildId", ver.BuildID),
 			slog.String("port", cfg.Port),
 			slog.String("tmpReposDir", cfg.TmpReposDir),
 			slog.Int64("maxTmpCacheMB", cfg.MaxTmpCacheMB),

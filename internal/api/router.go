@@ -21,6 +21,7 @@ import (
 	"github.com/gabihodoroaga/jynko-git-server/internal/logging"
 	"github.com/gabihodoroaga/jynko-git-server/internal/pr"
 	"github.com/gabihodoroaga/jynko-git-server/internal/store"
+	"github.com/gabihodoroaga/jynko-git-server/internal/version"
 	"github.com/gin-gonic/gin"
 )
 
@@ -66,7 +67,7 @@ type Server struct {
 func NewServer(cfg RouterConfig) *Server {
 	gin.SetMode(gin.ReleaseMode)
 	engine := gin.New()
-	engine.Use(gcpRequestLoggerMiddleware(cfg.GCPProjectID), gin.Recovery(), corsMiddleware())
+	engine.Use(gcpRequestLoggerMiddleware(cfg.GCPProjectID), gin.Recovery(), versionHeadersMiddleware(), corsMiddleware())
 
 	s := &Server{
 		cfg:    cfg,
@@ -141,6 +142,15 @@ func gcpRequestLoggerMiddleware(projectID string) gin.HandlerFunc {
 	}
 }
 
+func versionHeadersMiddleware() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		ver := version.Current()
+		c.Header("X-Jynko-Version", ver.Version)
+		c.Header("X-Jynko-Build-Id", ver.BuildID)
+		c.Next()
+	}
+}
+
 func corsMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		origin := c.GetHeader("Origin")
@@ -149,7 +159,8 @@ func corsMiddleware() gin.HandlerFunc {
 		}
 		c.Header("Access-Control-Allow-Origin", origin)
 		c.Header("Access-Control-Allow-Credentials", "true")
-		c.Header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Goog-IAP-JWT-Assertion, X-Dev-User-Email")
+		c.Header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Goog-IAP-JWT-Assertion, X-Dev-User-Email, X-Requested-With, Cache-Control")
+		c.Header("Access-Control-Expose-Headers", "X-Jynko-Version, X-Jynko-Build-Id")
 		c.Header("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 		if c.Request.Method == http.MethodOptions {
 			c.AbortWithStatus(http.StatusNoContent)
@@ -179,7 +190,13 @@ func (s *Server) iapAuthMiddleware() gin.HandlerFunc {
 
 func (s *Server) registerRoutes() {
 	s.engine.GET("/healthz", func(c *gin.Context) {
-		c.JSON(http.StatusOK, gin.H{"status": "ok"})
+		ver := version.Current()
+		c.JSON(http.StatusOK, gin.H{
+			"status":  "ok",
+			"version": ver.Version,
+			"commit":  ver.Commit,
+			"buildId": ver.BuildID,
+		})
 	})
 
 	if s.cfg.GitHandler != nil {
@@ -194,6 +211,7 @@ func (s *Server) registerRoutes() {
 	v1.Use(s.iapAuthMiddleware())
 	{
 		v1.GET("/me", s.handleGetMe)
+		v1.GET("/version", s.handleGetVersion)
 
 		// Repositories
 		v1.GET("/repos", s.handleListRepos)
@@ -256,6 +274,8 @@ func (s *Server) registerRoutes() {
 					c.Header("Service-Worker-Allowed", "/")
 					c.Header("Cache-Control", "no-cache, no-store, must-revalidate")
 					c.Header("Content-Type", "application/javascript; charset=utf-8")
+				} else if cleanRel == "index.html" || cleanRel == "" || cleanRel == "." {
+					c.Header("Cache-Control", "no-cache, must-revalidate")
 				} else if cleanRel == "manifest.webmanifest" || cleanRel == "manifest.json" {
 					c.Header("Content-Type", "application/manifest+json")
 					c.Header("Cache-Control", "no-cache")
@@ -269,6 +289,7 @@ func (s *Server) registerRoutes() {
 			}
 			indexFile := filepath.Join(s.cfg.SPADistDir, "index.html")
 			if _, err := os.Stat(indexFile); err == nil {
+				c.Header("Cache-Control", "no-cache, must-revalidate")
 				c.File(indexFile)
 				return
 			}
@@ -358,6 +379,11 @@ func (s *Server) handleGetMe(c *gin.Context) {
 		"email":        userEmail,
 		"defaultOwner": defaultOwner,
 	})
+}
+
+func (s *Server) handleGetVersion(c *gin.Context) {
+	c.Header("Cache-Control", "no-store, no-cache, must-revalidate")
+	c.JSON(http.StatusOK, version.Current())
 }
 
 func sanitizeDefaultOwner(raw string) string {

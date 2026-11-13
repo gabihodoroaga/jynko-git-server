@@ -1,4 +1,5 @@
 import { Injectable, signal, computed } from '@angular/core';
+import { AppVersionInfo } from '../models/api.models';
 
 export interface BeforeInstallPromptEvent extends Event {
   readonly platforms: string[];
@@ -9,19 +10,57 @@ export interface BeforeInstallPromptEvent extends Event {
   prompt(): Promise<void>;
 }
 
+const VERSION_POLL_INTERVAL_MS = 60_000;
+
 @Injectable({
   providedIn: 'root'
 })
 export class PwaService {
   private deferredPrompt: BeforeInstallPromptEvent | null = null;
+  private swRegistration: ServiceWorkerRegistration | null = null;
+  private pollTimer: ReturnType<typeof setInterval> | null = null;
+  private lastAnnouncedKey = '';
 
   readonly canInstall = signal<boolean>(false);
   readonly isInstalled = signal<boolean>(false);
   readonly isStandalone = signal<boolean>(false);
   readonly isOnline = signal<boolean>(typeof navigator !== 'undefined' ? navigator.onLine : true);
-  readonly updateAvailable = signal<boolean>(false);
+
+  // Version & update tracking signals
+  readonly currentVersion = signal<AppVersionInfo | null>(null);
+  readonly latestVersion = signal<AppVersionInfo | null>(null);
+  readonly swUpdateReady = signal<boolean>(false);
+  readonly dismissedBuildId = signal<string | null>(null);
+  readonly checkingUpdate = signal<boolean>(false);
+  readonly reloading = signal<boolean>(false);
+  readonly lastCheckedAt = signal<Date | null>(null);
+  readonly modalOpen = signal<boolean>(false);
+  readonly liveAnnouncement = signal<string>('');
 
   readonly isOffline = computed(() => !this.isOnline());
+
+  readonly serverUpdateAvailable = computed(() => {
+    const cur = this.currentVersion();
+    const latest = this.latestVersion();
+    if (!cur || !latest) {
+      return false;
+    }
+    return cur.buildId !== latest.buildId;
+  });
+
+  readonly hasPendingUpdate = computed(() => this.serverUpdateAvailable() || this.swUpdateReady());
+
+  readonly updateAvailable = computed(() => {
+    if (!this.hasPendingUpdate()) {
+      return false;
+    }
+    const dismissKey = this.dismissedBuildId();
+    if (!dismissKey) {
+      return true;
+    }
+    const targetKey = this.latestVersion()?.buildId ?? 'sw-waiting';
+    return dismissKey !== targetKey;
+  });
 
   constructor() {
     this.initPwa();
@@ -30,57 +69,221 @@ export class PwaService {
   private initPwa(): void {
     if (typeof window === 'undefined') return;
 
-    // Check display-mode standalone
     const isStandaloneDisplay = window.matchMedia('(display-mode: standalone)').matches ||
       (window.navigator as unknown as { standalone?: boolean }).standalone === true;
     this.isStandalone.set(isStandaloneDisplay);
 
-    // Online / Offline tracking
-    window.addEventListener('online', () => this.isOnline.set(true));
+    window.addEventListener('online', () => {
+      this.isOnline.set(true);
+      void this.checkForUpdates(false);
+    });
     window.addEventListener('offline', () => this.isOnline.set(false));
 
-    // Install prompt listener
     window.addEventListener('beforeinstallprompt', (e: Event) => {
-      // Prevent the mini-infobar from appearing automatically on mobile
       e.preventDefault();
       this.deferredPrompt = e as BeforeInstallPromptEvent;
       this.canInstall.set(true);
     });
 
-    // App installed listener
     window.addEventListener('appinstalled', () => {
       this.deferredPrompt = null;
       this.canInstall.set(false);
       this.isInstalled.set(true);
-      console.log('[PWA] App successfully installed');
     });
 
-    // Register Service Worker
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && this.isOnline()) {
+        void this.checkForUpdates(false);
+      }
+    });
+
     this.registerServiceWorker();
+    void this.checkForUpdates(false);
+
+    this.pollTimer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible' && this.isOnline()) {
+        void this.checkForUpdates(false);
+      }
+    }, VERSION_POLL_INTERVAL_MS);
   }
 
   private registerServiceWorker(): void {
-    if ('serviceWorker' in navigator) {
-      window.addEventListener('load', () => {
-        navigator.serviceWorker.register('/sw.js', { scope: '/' })
-          .then((registration) => {
-            console.log('[PWA] Service Worker registered with scope:', registration.scope);
+    if (!('serviceWorker' in navigator)) return;
 
-            // Check for updates
-            registration.addEventListener('updatefound', () => {
-              const newWorker = registration.installing;
-              if (!newWorker) return;
-              newWorker.addEventListener('statechange', () => {
-                if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
-                  this.updateAvailable.set(true);
-                }
-              });
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('/sw.js', { scope: '/' })
+        .then((registration) => {
+          this.swRegistration = registration;
+
+          if (registration.waiting && navigator.serviceWorker.controller) {
+            this.markSwUpdateReady();
+          }
+
+          registration.addEventListener('updatefound', () => {
+            const newWorker = registration.installing;
+            if (!newWorker) return;
+            newWorker.addEventListener('statechange', () => {
+              if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
+                this.markSwUpdateReady();
+                void this.checkForUpdates(false);
+              }
             });
-          })
-          .catch((err) => {
-            console.warn('[PWA] Service Worker registration failed:', err);
           });
+        })
+        .catch((err) => {
+          console.warn('[PWA] Service Worker registration failed:', err);
+        });
+    });
+  }
+
+  private markSwUpdateReady(): void {
+    this.swUpdateReady.set(true);
+    this.announceUpdateIfNeeded();
+  }
+
+  /**
+   * Called passively by the HTTP interceptor on every `/api/v1/*` response header
+   * so deployments are detected immediately during normal navigation without waiting for the poll timer.
+   */
+  observeServerHeaders(version: string | null, buildId: string | null): void {
+    const cleanVer = version?.trim() || '';
+    const cleanBuildId = buildId?.trim() || '';
+    if (!cleanVer || !cleanBuildId) {
+      return;
+    }
+
+    const cur = this.currentVersion();
+    if (!cur) {
+      const derivedCommit = cleanBuildId.includes('+') ? cleanBuildId.split('+')[1] : 'dev';
+      const initial: AppVersionInfo = {
+        version: cleanVer,
+        commit: derivedCommit,
+        buildId: cleanBuildId
+      };
+      this.currentVersion.set(initial);
+      this.latestVersion.set(initial);
+      return;
+    }
+
+    if (cleanBuildId !== cur.buildId && compareSemver(cleanVer, cur.version) >= 0) {
+      const existingLatest = this.latestVersion();
+      if (!existingLatest || existingLatest.buildId !== cleanBuildId) {
+        const derivedCommit = cleanBuildId.includes('+') ? cleanBuildId.split('+')[1] : '';
+        this.recordIncomingVersion({
+          version: cleanVer,
+          commit: derivedCommit,
+          buildId: cleanBuildId
+        });
+        // Fetch full build metadata (commit / buildTime) in the background
+        void this.fetchServerVersion();
+      }
+    }
+  }
+
+  async checkForUpdates(manual = false): Promise<void> {
+    if (typeof window === 'undefined' || !this.isOnline()) return;
+
+    if (manual) {
+      this.checkingUpdate.set(true);
+    }
+    try {
+      if (this.swRegistration) {
+        await this.swRegistration.update().catch(() => undefined);
+        if (this.swRegistration.waiting && navigator.serviceWorker?.controller) {
+          this.markSwUpdateReady();
+        }
+      }
+      await this.fetchServerVersion();
+      this.lastCheckedAt.set(new Date());
+      if (manual && this.hasPendingUpdate()) {
+        this.dismissedBuildId.set(null);
+      }
+    } finally {
+      if (manual) {
+        this.checkingUpdate.set(false);
+      }
+    }
+  }
+
+  private async fetchServerVersion(): Promise<void> {
+    if (typeof window === 'undefined' || typeof fetch === 'undefined') return;
+    try {
+      const res = await fetch('/api/v1/version', {
+        method: 'GET',
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers: {
+          Accept: 'application/json',
+          'Cache-Control': 'no-cache',
+          'X-Requested-With': 'XMLHttpRequest'
+        }
       });
+      if (!res.ok) {
+        return;
+      }
+      const info = (await res.json()) as AppVersionInfo;
+      if (info && info.version && info.buildId) {
+        this.recordIncomingVersion(info);
+      }
+    } catch {
+      // Ignore transient network or offline errors during background polling
+    }
+  }
+
+  private recordIncomingVersion(incoming: AppVersionInfo): void {
+    const cur = this.currentVersion();
+    if (!cur) {
+      this.currentVersion.set(incoming);
+      this.latestVersion.set(incoming);
+      return;
+    }
+
+    // If currentVersion was seeded from headers without buildTime, enrich it when buildId matches
+    if (incoming.buildId === cur.buildId) {
+      if (incoming.buildTime && !cur.buildTime) {
+        this.currentVersion.set(incoming);
+        if (this.latestVersion()?.buildId === cur.buildId) {
+          this.latestVersion.set(incoming);
+        }
+      }
+      return;
+    }
+
+    // Ignore older draining Cloud Run revisions during gradual rollouts
+    if (compareSemver(incoming.version, cur.version) < 0) {
+      return;
+    }
+    const prevLatest = this.latestVersion();
+    if (prevLatest && prevLatest.buildId !== cur.buildId && compareSemver(incoming.version, prevLatest.version) < 0) {
+      return;
+    }
+
+    this.latestVersion.set(incoming);
+    this.announceUpdateIfNeeded();
+  }
+
+  private announceUpdateIfNeeded(): void {
+    if (this.modalOpen()) {
+      return;
+    }
+    const latest = this.latestVersion();
+    const cur = this.currentVersion();
+    const key = latest && cur && latest.buildId !== cur.buildId ? latest.buildId : (this.swUpdateReady() ? 'sw-waiting' : '');
+    if (!key || key === this.lastAnnouncedKey) {
+      return;
+    }
+    this.lastAnnouncedKey = key;
+    if (latest && cur && latest.buildId !== cur.buildId) {
+      this.liveAnnouncement.set(`New version v${latest.version} of jynko Git Server is available.`);
+    } else {
+      this.liveAnnouncement.set('An updated version of jynko Git Server is ready.');
+    }
+  }
+
+  dismissUpdate(): void {
+    const targetKey = this.latestVersion()?.buildId ?? (this.swUpdateReady() ? 'sw-waiting' : null);
+    if (targetKey) {
+      this.dismissedBuildId.set(targetKey);
     }
   }
 
@@ -95,14 +298,61 @@ export class PwaService {
     return choice.outcome === 'accepted';
   }
 
-  applyUpdate(): void {
-    if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.getRegistration().then((reg) => {
+  async applyUpdate(): Promise<void> {
+    if (typeof window === 'undefined' || this.reloading()) return;
+    this.reloading.set(true);
+
+    try {
+      // Clear stale jynko shell caches so fresh index.html and hashed bundles are guaranteed
+      if ('caches' in window) {
+        const keys = await caches.keys().catch(() => [] as string[]);
+        await Promise.all(
+          keys.filter((k) => k.startsWith('jynko-shell-')).map((k) => caches.delete(k))
+        ).catch(() => undefined);
+      }
+
+      if ('serviceWorker' in navigator) {
+        const reg = this.swRegistration ?? (await navigator.serviceWorker.getRegistration().catch(() => undefined));
         if (reg?.waiting) {
+          let reloaded = false;
+          const doReload = () => {
+            if (!reloaded) {
+              reloaded = true;
+              window.location.reload();
+            }
+          };
+          navigator.serviceWorker.addEventListener('controllerchange', doReload, { once: true });
           reg.waiting.postMessage({ action: 'SKIP_WAITING' });
-          window.location.reload();
+          setTimeout(doReload, 700);
+          return;
         }
-      });
+      }
+    } catch {
+      // Fallback directly to reload below
+    }
+
+    window.location.reload();
+  }
+}
+
+function compareSemver(a: string, b: string): number {
+  const parse = (v: string): number[] =>
+    v
+      .replace(/^v/i, '')
+      .split('-')[0]
+      .split('+')[0]
+      .split('.')
+      .map((n) => Number.parseInt(n, 10) || 0);
+
+  const pa = parse(a);
+  const pb = parse(b);
+  const len = Math.max(pa.length, pb.length, 3);
+  for (let i = 0; i < len; i++) {
+    const da = pa[i] ?? 0;
+    const db = pb[i] ?? 0;
+    if (da !== db) {
+      return da > db ? 1 : -1;
     }
   }
+  return 0;
 }

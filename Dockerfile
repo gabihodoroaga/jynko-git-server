@@ -3,8 +3,12 @@ FROM node:22-alpine AS web-builder
 WORKDIR /web
 COPY web/package.json ./
 RUN npm install
+COPY VERSION /VERSION
 COPY web/ ./
-RUN npm run build
+ARG COMMIT_SHA="dev"
+RUN APP_VERSION=$(tr -d '[:space:]' < /VERSION) && \
+    sed -i "s/jynko-shell-v1/jynko-shell-${APP_VERSION}-${COMMIT_SHA}/g" public/sw.js && \
+    npm run build
 
 # Stage 2: Build static Go server & cross-platform CLI binaries
 FROM golang:1.27-alpine AS go-builder
@@ -13,13 +17,19 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/jynko-git-server ./cmd/server
+ARG COMMIT_SHA="dev"
+RUN APP_VERSION=$(tr -d '[:space:]' < VERSION) && \
+    BUILD_TIME=$(date -u +"%Y-%m-%dT%H:%M:%SZ") && \
+    VER_LDFLAGS="-X github.com/gabihodoroaga/jynko-git-server/internal/version.Version=${APP_VERSION} -X github.com/gabihodoroaga/jynko-git-server/internal/version.Commit=${COMMIT_SHA} -X github.com/gabihodoroaga/jynko-git-server/internal/version.BuildTime=${BUILD_TIME}" && \
+    CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w ${VER_LDFLAGS}" -o /out/jynko-git-server ./cmd/server
 
-# Build cross-platform jynko CLI binaries (OAuth credentials injected at build time only)
+# Build cross-platform jynko CLI binaries (OAuth credentials & version injected at build time)
 ARG DESKTOP_CLIENT_ID=""
 ARG DESKTOP_CLIENT_SECRET=""
 RUN mkdir -p /out/downloads && \
-    LDFLAGS="-s -w -X github.com/gabihodoroaga/jynko-git-server/internal/desktopauth.DefaultClientID=${DESKTOP_CLIENT_ID} -X github.com/gabihodoroaga/jynko-git-server/internal/desktopauth.DefaultClientSecret=${DESKTOP_CLIENT_SECRET}" && \
+    APP_VERSION=$(tr -d '[:space:]' < VERSION) && \
+    BUILD_TIME=$(date -u +"%Y-%m-%dT%H:%M:%SZ") && \
+    LDFLAGS="-s -w -X github.com/gabihodoroaga/jynko-git-server/internal/version.Version=${APP_VERSION} -X github.com/gabihodoroaga/jynko-git-server/internal/version.Commit=${COMMIT_SHA} -X github.com/gabihodoroaga/jynko-git-server/internal/version.BuildTime=${BUILD_TIME} -X github.com/gabihodoroaga/jynko-git-server/internal/desktopauth.DefaultClientID=${DESKTOP_CLIENT_ID} -X github.com/gabihodoroaga/jynko-git-server/internal/desktopauth.DefaultClientSecret=${DESKTOP_CLIENT_SECRET}" && \
     CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags="${LDFLAGS}" -o /out/downloads/jynko-darwin-arm64 ./cmd/jynko && \
     CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build -trimpath -ldflags="${LDFLAGS}" -o /out/downloads/jynko-darwin-amd64 ./cmd/jynko && \
     CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="${LDFLAGS}" -o /out/downloads/jynko-windows-amd64.exe ./cmd/jynko && \

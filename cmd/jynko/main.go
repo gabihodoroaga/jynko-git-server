@@ -13,9 +13,8 @@ import (
 	"time"
 
 	"github.com/gabihodoroaga/jynko-git-server/internal/desktopauth"
+	"github.com/gabihodoroaga/jynko-git-server/internal/version"
 )
-
-const version = "1.2.0"
 
 func main() {
 	ctx := context.Background()
@@ -51,7 +50,8 @@ func main() {
 	case "mcp":
 		runMCP(ctx, os.Args[2:])
 	case "version", "--version", "-v":
-		fmt.Printf("jynko version %s\n", version)
+		ver := version.Current()
+		fmt.Printf("jynko version %s (commit %s)\n", ver.Version, ver.Commit)
 	case "help", "--help", "-h":
 		printUsage()
 	default:

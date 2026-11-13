@@ -3,6 +3,13 @@ export interface UserMe {
   defaultOwner: string;
 }
 
+export interface AppVersionInfo {
+  version: string;
+  commit: string;
+  buildTime?: string;
+  buildId: string;
+}
+
 export interface Repository {
   id: string;
   owner: string;
