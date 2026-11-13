@@ -2,6 +2,7 @@ package gitserver
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -160,5 +161,136 @@ func writeTestFile(t *testing.T, path, content string) {
 	}
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestGitFlagInjectionAndInputValidation(t *testing.T) {
+	ctx := context.Background()
+	tmpDir := t.TempDir()
+	bareDir := filepath.Join(tmpDir, "sec.git")
+	workDir := filepath.Join(tmpDir, "work")
+
+	if err := InitBareRepo(ctx, bareDir, "refs/heads/main"); err != nil {
+		t.Fatalf("InitBareRepo: %v", err)
+	}
+	runCmd(t, tmpDir, "git", "clone", bareDir, workDir)
+	runCmd(t, workDir, "git", "config", "user.name", "Sec Tester")
+	runCmd(t, workDir, "git", "config", "user.email", "sec@example.com")
+	runCmd(t, workDir, "git", "checkout", "-b", "main")
+	writeTestFile(t, filepath.Join(workDir, ".github", "CODEOWNERS"), "* @sec-lead\n")
+	writeTestFile(t, filepath.Join(workDir, "docs", "My Guide.md"), "# Guide\n")
+	runCmd(t, workDir, "git", "add", ".")
+	runCmd(t, workDir, "git", "commit", "-m", "Seed commit")
+	runCmd(t, workDir, "git", "push", "origin", "main")
+
+	mainSHA, err := ResolveRef(ctx, bareDir, "refs/heads/main")
+	if err != nil {
+		t.Fatalf("ResolveRef valid main: %v", err)
+	}
+
+	// Verify valid edge-case paths (.github/CODEOWNERS, spaces in filenames) and IsAncestor / DeleteRef
+	if _, err := ReadBlob(ctx, bareDir, "refs/heads/main", ".github/CODEOWNERS"); err != nil {
+		t.Fatalf("ReadBlob .github/CODEOWNERS failed: %v", err)
+	}
+	if _, err := ReadBlob(ctx, bareDir, mainSHA, "docs/My Guide.md"); err != nil {
+		t.Fatalf("ReadBlob with SHA and space in filename failed: %v", err)
+	}
+	isAnc, err := IsAncestor(ctx, bareDir, mainSHA, mainSHA)
+	if err != nil || !isAnc {
+		t.Fatalf("IsAncestor expected true, got isAnc=%v err=%v", isAnc, err)
+	}
+	if err := UpdateRef(ctx, bareDir, "refs/heads/temp-branch", mainSHA); err != nil {
+		t.Fatalf("UpdateRef failed: %v", err)
+	}
+	if err := DeleteRef(ctx, bareDir, "refs/heads/temp-branch"); err != nil {
+		t.Fatalf("DeleteRef failed: %v", err)
+	}
+
+	// Verify flag injection payloads never execute flags or write files
+	probeFile := filepath.Join(tmpDir, "flag-injection-probe")
+	flagPayload := "--output=" + probeFile
+
+	for _, badRef := range []string{
+		"",
+		flagPayload,
+		"-n1",
+		"--ext-diff",
+		"--exec=touch " + probeFile,
+		"refs/heads/main:README.md",
+		"refs/heads/main..refs/heads/feat",
+		"HEAD~1",
+		"HEAD^{tree}",
+		"refs/heads/.hidden",
+		"refs/heads/branch.lock",
+		"refs/heads/bad\x00ref",
+		"refs/heads/bad\nref",
+	} {
+		if err := ValidateGitRef(badRef); !errors.Is(err, ErrInvalidGitRef) {
+			t.Fatalf("ValidateGitRef(%q) expected ErrInvalidGitRef, got %v", badRef, err)
+		}
+	}
+
+	// Verify ReadBlob, ListTree, CommitLog, DiffUnified, DiffNameOnly, ResolveRef, MergeBase, IsAncestor, MergeTree, UpdateRef, DeleteRef, ListNewBlobsWithSizes reject flagPayload
+	if _, err := ReadBlob(ctx, bareDir, flagPayload, "docs/My Guide.md"); !errors.Is(err, ErrInvalidGitRef) {
+		t.Fatalf("ReadBlob flagPayload expected ErrInvalidGitRef, got %v", err)
+	}
+	if _, err := ListTree(ctx, bareDir, flagPayload, ""); !errors.Is(err, ErrInvalidGitRef) {
+		t.Fatalf("ListTree flagPayload expected ErrInvalidGitRef, got %v", err)
+	}
+	if _, err := CommitLog(ctx, bareDir, flagPayload, 10); !errors.Is(err, ErrInvalidGitRef) {
+		t.Fatalf("CommitLog flagPayload expected ErrInvalidGitRef, got %v", err)
+	}
+	if _, err := CommitLog(ctx, bareDir, "refs/heads/main.."+flagPayload, 10); !errors.Is(err, ErrInvalidGitRef) {
+		t.Fatalf("CommitLog range flagPayload expected ErrInvalidGitRef, got %v", err)
+	}
+	if _, err := DiffUnified(ctx, bareDir, flagPayload, "refs/heads/main", false); !errors.Is(err, ErrInvalidGitRef) {
+		t.Fatalf("DiffUnified flagPayload expected ErrInvalidGitRef, got %v", err)
+	}
+	if _, err := DiffNameOnly(ctx, bareDir, "refs/heads/main", flagPayload, true); !errors.Is(err, ErrInvalidGitRef) {
+		t.Fatalf("DiffNameOnly flagPayload expected ErrInvalidGitRef, got %v", err)
+	}
+	if _, err := ResolveRef(ctx, bareDir, flagPayload); !errors.Is(err, ErrInvalidGitRef) {
+		t.Fatalf("ResolveRef flagPayload expected ErrInvalidGitRef, got %v", err)
+	}
+	if _, err := MergeBase(ctx, bareDir, flagPayload, mainSHA); !errors.Is(err, ErrInvalidGitRef) {
+		t.Fatalf("MergeBase flagPayload expected ErrInvalidGitRef, got %v", err)
+	}
+	if _, err := IsAncestor(ctx, bareDir, flagPayload, mainSHA); !errors.Is(err, ErrInvalidGitRef) {
+		t.Fatalf("IsAncestor flagPayload expected ErrInvalidGitRef, got %v", err)
+	}
+	if _, err := MergeTree(ctx, bareDir, flagPayload, "refs/heads/main"); !errors.Is(err, ErrInvalidGitRef) {
+		t.Fatalf("MergeTree flagPayload expected ErrInvalidGitRef, got %v", err)
+	}
+	if err := UpdateRef(ctx, bareDir, flagPayload, mainSHA); !errors.Is(err, ErrInvalidGitRef) {
+		t.Fatalf("UpdateRef flagPayload expected ErrInvalidGitRef, got %v", err)
+	}
+	if err := DeleteRef(ctx, bareDir, flagPayload); !errors.Is(err, ErrInvalidGitRef) {
+		t.Fatalf("DeleteRef flagPayload expected ErrInvalidGitRef, got %v", err)
+	}
+	if _, err := ListNewBlobsWithSizes(ctx, bareDir, ZeroSHA, flagPayload); !errors.Is(err, ErrInvalidGitRef) {
+		t.Fatalf("ListNewBlobsWithSizes flagPayload expected ErrInvalidGitRef, got %v", err)
+	}
+
+	if _, statErr := os.Stat(probeFile); !os.IsNotExist(statErr) {
+		t.Fatalf("CRITICAL: Git flag injection created %s!", probeFile)
+	}
+
+	// Verify path traversal and control-byte rejection in ReadBlob / ListTree
+	for _, badPath := range []string{
+		"..",
+		"../etc/passwd",
+		"docs/../../etc/passwd",
+		"docs/./secret",
+		"docs//secret",
+		"docs\\secret",
+		"docs/bad\x00file.md",
+		"docs/bad\nfile.md",
+	} {
+		if _, err := ReadBlob(ctx, bareDir, "refs/heads/main", badPath); !errors.Is(err, ErrInvalidGitPath) {
+			t.Fatalf("ReadBlob(%q) expected ErrInvalidGitPath, got %v", badPath, err)
+		}
+		if _, err := ListTree(ctx, bareDir, "refs/heads/main", badPath); !errors.Is(err, ErrInvalidGitPath) {
+			t.Fatalf("ListTree(%q) expected ErrInvalidGitPath, got %v", badPath, err)
+		}
 	}
 }

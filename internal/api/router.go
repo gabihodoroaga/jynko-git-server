@@ -590,7 +590,17 @@ func (s *Server) handleUpdateRepo(c *gin.Context) {
 		repo.Visibility = strings.TrimSpace(*body.Visibility)
 	}
 	if body.DefaultBranch != nil && strings.TrimSpace(*body.DefaultBranch) != "" {
-		repo.DefaultBranch = store.NormalizeBranchRef(*body.DefaultBranch)
+		rawDefault := strings.TrimSpace(*body.DefaultBranch)
+		if err := gitserver.ValidateGitRef(rawDefault); err != nil {
+			s.respondClientError(c, http.StatusBadRequest, err.Error(), err)
+			return
+		}
+		normalizedDefault := store.NormalizeBranchRef(rawDefault)
+		if err := gitserver.ValidateGitRef(normalizedDefault); err != nil {
+			s.respondClientError(c, http.StatusBadRequest, err.Error(), err)
+			return
+		}
+		repo.DefaultBranch = normalizedDefault
 	}
 	if body.AllowMergeCommit != nil {
 		repo.AllowMergeCommit = *body.AllowMergeCommit
@@ -628,6 +638,25 @@ func (s *Server) handleGetTree(c *gin.Context) {
 		return
 	}
 
+	ref := strings.TrimSpace(c.Query("ref"))
+	if ref == "" {
+		ref = store.ShortBranchName(repo.DefaultBranch)
+	}
+	if err := gitserver.ValidateGitRef(ref); err != nil {
+		s.respondClientError(c, http.StatusBadRequest, err.Error(), err)
+		return
+	}
+	fullRef := store.NormalizeBranchRef(ref)
+	if err := gitserver.ValidateGitRef(fullRef); err != nil {
+		s.respondClientError(c, http.StatusBadRequest, err.Error(), err)
+		return
+	}
+	treePath, err := gitserver.CleanAndValidateGitPath(strings.TrimSpace(c.Query("path")), true)
+	if err != nil {
+		s.respondClientError(c, http.StatusBadRequest, err.Error(), err)
+		return
+	}
+
 	repoDir, _, release, err := s.cfg.SyncMgr.HydrateRepo(ctx, repoID)
 	if err != nil {
 		s.respondInternalError(c, "failed to hydrate repository tree", err)
@@ -636,12 +665,6 @@ func (s *Server) handleGetTree(c *gin.Context) {
 	defer release()
 
 	branches := s.listBranchItems(ctx, repoID, repo.DefaultBranch)
-	ref := strings.TrimSpace(c.Query("ref"))
-	if ref == "" {
-		ref = store.ShortBranchName(repo.DefaultBranch)
-	}
-	fullRef := store.NormalizeBranchRef(ref)
-	treePath := strings.Trim(strings.TrimSpace(c.Query("path")), "/")
 
 	entries, _ := gitserver.ListTree(ctx, repoDir, fullRef, treePath)
 	if entries == nil {
@@ -684,9 +707,23 @@ func (s *Server) handleGetBlob(c *gin.Context) {
 	if ref == "" {
 		ref = store.ShortBranchName(repo.DefaultBranch)
 	}
-	blobPath := strings.Trim(strings.TrimSpace(c.Query("path")), "/")
-	if blobPath == "" {
+	if err := gitserver.ValidateGitRef(ref); err != nil {
+		s.respondClientError(c, http.StatusBadRequest, err.Error(), err)
+		return
+	}
+	fullRef := store.NormalizeBranchRef(ref)
+	if err := gitserver.ValidateGitRef(fullRef); err != nil {
+		s.respondClientError(c, http.StatusBadRequest, err.Error(), err)
+		return
+	}
+	rawPath := strings.TrimSpace(c.Query("path"))
+	if strings.Trim(rawPath, "/") == "" {
 		s.respondClientError(c, http.StatusBadRequest, "path query parameter is required", nil)
+		return
+	}
+	blobPath, err := gitserver.CleanAndValidateGitPath(rawPath, false)
+	if err != nil {
+		s.respondClientError(c, http.StatusBadRequest, err.Error(), err)
 		return
 	}
 
@@ -697,9 +734,12 @@ func (s *Server) handleGetBlob(c *gin.Context) {
 	}
 	defer release()
 
-	fullRef := store.NormalizeBranchRef(ref)
 	raw, err := gitserver.ReadBlob(ctx, repoDir, fullRef, blobPath)
 	if err != nil {
+		if errors.Is(err, gitserver.ErrInvalidGitRef) || errors.Is(err, gitserver.ErrInvalidGitPath) {
+			s.respondClientError(c, http.StatusBadRequest, err.Error(), err)
+			return
+		}
 		s.respondClientError(c, http.StatusNotFound, "file not found", err)
 		return
 	}
@@ -730,6 +770,15 @@ func (s *Server) handleGetCommits(c *gin.Context) {
 	if ref == "" {
 		ref = store.ShortBranchName(repo.DefaultBranch)
 	}
+	if err := gitserver.ValidateGitRef(ref); err != nil {
+		s.respondClientError(c, http.StatusBadRequest, err.Error(), err)
+		return
+	}
+	fullRef := store.NormalizeBranchRef(ref)
+	if err := gitserver.ValidateGitRef(fullRef); err != nil {
+		s.respondClientError(c, http.StatusBadRequest, err.Error(), err)
+		return
+	}
 	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "50"))
 	if limit <= 0 || limit > 200 {
 		limit = 50
@@ -742,7 +791,7 @@ func (s *Server) handleGetCommits(c *gin.Context) {
 	}
 	defer release()
 
-	commits, _ := gitserver.CommitLog(ctx, repoDir, store.NormalizeBranchRef(ref), limit)
+	commits, _ := gitserver.CommitLog(ctx, repoDir, fullRef, limit)
 	if commits == nil {
 		commits = []gitserver.CommitInfo{}
 	}
@@ -764,6 +813,10 @@ func (s *Server) handleCompare(c *gin.Context) {
 	if baseBranch == "" {
 		baseBranch = store.ShortBranchName(repo.DefaultBranch)
 	}
+	if err := gitserver.ValidateGitRef(baseBranch); err != nil {
+		s.respondClientError(c, http.StatusBadRequest, err.Error(), err)
+		return
+	}
 	headBranch := strings.TrimSpace(c.Query("head"))
 	if headBranch == "" {
 		headBranch = baseBranch
@@ -774,14 +827,26 @@ func (s *Server) handleCompare(c *gin.Context) {
 			}
 		}
 	}
+	if err := gitserver.ValidateGitRef(headBranch); err != nil {
+		s.respondClientError(c, http.StatusBadRequest, err.Error(), err)
+		return
+	}
 
 	commits := []gitserver.CommitInfo{}
 	parsedDiff := &pr.DiffResult{Files: []pr.FileDiff{}}
 	if baseBranch != headBranch {
+		baseRef := store.NormalizeBranchRef(baseBranch)
+		headRef := store.NormalizeBranchRef(headBranch)
+		if err := gitserver.ValidateGitRef(baseRef); err != nil {
+			s.respondClientError(c, http.StatusBadRequest, err.Error(), err)
+			return
+		}
+		if err := gitserver.ValidateGitRef(headRef); err != nil {
+			s.respondClientError(c, http.StatusBadRequest, err.Error(), err)
+			return
+		}
 		repoDir, _, release, err := s.cfg.SyncMgr.HydrateRepo(ctx, repoID)
 		if err == nil {
-			baseRef := store.NormalizeBranchRef(baseBranch)
-			headRef := store.NormalizeBranchRef(headBranch)
 			if cList, err := gitserver.CommitLog(ctx, repoDir, baseRef+".."+headRef, 100); err == nil && cList != nil {
 				commits = cList
 			}

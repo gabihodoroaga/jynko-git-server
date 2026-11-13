@@ -377,4 +377,46 @@ func TestStreamableHTTPMCPServerAllTools(t *testing.T) {
 	if isErr || !strings.Contains(mergeText, `"status": "merged"`) {
 		t.Fatalf("merge_pull_request failed: isErr=%v text=%s", isErr, mergeText)
 	}
+
+	// 8. Security regression (H-1): reject Git flag injection & path traversal in MCP tools
+	probeFile := filepath.Join(t.TempDir(), "mcp-flag-inject-probe")
+	flagRef := "--output=" + probeFile
+
+	for _, tc := range []struct {
+		tool string
+		args map[string]any
+	}{
+		{
+			tool: "read_file",
+			args: map[string]any{"owner": "acme", "repo": "api", "ref": flagRef, "path": "README.md"},
+		},
+		{
+			tool: "read_file",
+			args: map[string]any{"owner": "acme", "repo": "api", "ref": "main", "path": "../etc/passwd"},
+		},
+		{
+			tool: "list_files",
+			args: map[string]any{"owner": "acme", "repo": "api", "ref": flagRef, "path": ""},
+		},
+		{
+			tool: "list_files",
+			args: map[string]any{"owner": "acme", "repo": "api", "ref": "main", "path": "../../etc"},
+		},
+		{
+			tool: "compare_branches",
+			args: map[string]any{"owner": "acme", "repo": "api", "base": flagRef, "head": "main"},
+		},
+		{
+			tool: "create_pull_request",
+			args: map[string]any{"owner": "acme", "repo": "api", "title": "Bad PR", "source_branch": flagRef, "target_branch": "main"},
+		},
+	} {
+		errText, toolFailed := callTool("alice@company.com", tc.tool, tc.args)
+		if !toolFailed {
+			t.Fatalf("expected MCP tool %s(%v) to fail validation, got success: %s", tc.tool, tc.args, errText)
+		}
+	}
+	if _, statErr := os.Stat(probeFile); !os.IsNotExist(statErr) {
+		t.Fatalf("CRITICAL: Git flag injection created probe file %s!", probeFile)
+	}
 }

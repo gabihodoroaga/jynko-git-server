@@ -178,6 +178,25 @@ func TestGinRESTAPIEndpointsAndPersistence(t *testing.T) {
 		t.Fatalf("GET /blob?ref=feature/hodo-001&path=main.go failed: code=%d body=%s", rec.Code, rec.Body.String())
 	}
 
+	// 2b. Security regression (H-1): reject Git flag injection & path traversal with 400 Bad Request
+	probePath := filepath.Join(t.TempDir(), "api-flag-injection")
+	for _, badURL := range []string{
+		"/api/v1/repos/acme/jynko-service/tree?ref=--output=" + probePath,
+		"/api/v1/repos/acme/jynko-service/tree?ref=main&path=../etc",
+		"/api/v1/repos/acme/jynko-service/blob?ref=--output=" + probePath + "&path=README.md",
+		"/api/v1/repos/acme/jynko-service/blob?ref=main&path=../../etc/passwd",
+		"/api/v1/repos/acme/jynko-service/commits?ref=--output=" + probePath,
+		"/api/v1/repos/acme/jynko-service/compare?base=--output=" + probePath + "&head=main",
+	} {
+		badRec := doJSON(http.MethodGet, badURL, nil)
+		if badRec.Code != http.StatusBadRequest {
+			t.Fatalf("GET %s expected 400 Bad Request, got %d: %s", badURL, badRec.Code, badRec.Body.String())
+		}
+	}
+	if _, statErr := os.Stat(probePath); !os.IsNotExist(statErr) {
+		t.Fatalf("CRITICAL: Git flag injection created probe file %s!", probePath)
+	}
+
 	// 3. Test Compare (`GET /api/v1/repos/acme/jynko-service/compare?base=main&head=feature/hodo-001`)
 	rec = doJSON(http.MethodGet, "/api/v1/repos/acme/jynko-service/compare?base=main&head=feature/hodo-001", nil)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"totalFiles":2`) {

@@ -88,9 +88,26 @@ func (s *Service) CreatePullRequest(ctx context.Context, in CreatePRInput) (*sto
 	if in.Title == "" {
 		return nil, fmt.Errorf("pull request title is required")
 	}
+	rawSource := strings.TrimSpace(in.SourceBranch)
+	rawTarget := strings.TrimSpace(in.TargetBranch)
+	if rawSource == "" || rawTarget == "" {
+		return nil, fmt.Errorf("sourceBranch and targetBranch are required")
+	}
+	if err := gitserver.ValidateGitRef(rawSource); err != nil {
+		return nil, fmt.Errorf("invalid sourceBranch: %w", err)
+	}
+	if err := gitserver.ValidateGitRef(rawTarget); err != nil {
+		return nil, fmt.Errorf("invalid targetBranch: %w", err)
+	}
 
-	sourceRef := store.NormalizeBranchRef(in.SourceBranch)
-	targetRef := store.NormalizeBranchRef(in.TargetBranch)
+	sourceRef := store.NormalizeBranchRef(rawSource)
+	targetRef := store.NormalizeBranchRef(rawTarget)
+	if err := gitserver.ValidateGitRef(sourceRef); err != nil {
+		return nil, fmt.Errorf("invalid sourceBranch: %w", err)
+	}
+	if err := gitserver.ValidateGitRef(targetRef); err != nil {
+		return nil, fmt.Errorf("invalid targetBranch: %w", err)
+	}
 	if sourceRef == targetRef {
 		return nil, fmt.Errorf("sourceBranch and targetBranch must be different")
 	}

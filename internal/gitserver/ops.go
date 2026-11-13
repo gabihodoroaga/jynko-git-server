@@ -54,6 +54,102 @@ type ObjectSizeInfo struct {
 // ZeroSHA is the 40-character all-zero Git object ID representing creation or deletion.
 const ZeroSHA = "0000000000000000000000000000000000000000"
 
+var (
+	// ErrInvalidGitRef indicates an invalid or unsafe Git reference, revision, or object ID.
+	ErrInvalidGitRef = errors.New("invalid git reference")
+	// ErrInvalidGitPath indicates an invalid or unsafe repository tree/blob path.
+	ErrInvalidGitPath = errors.New("invalid git path")
+)
+
+// ValidateGitRef validates a single Git reference, short branch/tag name, or commit/tree SHA
+// before passing it to a `git` subprocess. It rejects empty strings, leading '-' (flag injection),
+// whitespace/control bytes, range operators ('..'), colons (':'), and Git ref metacharacters.
+func ValidateGitRef(ref string) error {
+	if ref == "" {
+		return fmt.Errorf("%w: empty reference", ErrInvalidGitRef)
+	}
+	if len(ref) > 256 {
+		return fmt.Errorf("%w: reference exceeds maximum length", ErrInvalidGitRef)
+	}
+	if strings.HasPrefix(ref, "-") {
+		return fmt.Errorf("%w: reference cannot start with '-'", ErrInvalidGitRef)
+	}
+	if ref == "@" || strings.HasPrefix(ref, "/") || strings.HasSuffix(ref, "/") ||
+		strings.HasPrefix(ref, ".") || strings.HasSuffix(ref, ".") || strings.HasSuffix(ref, ".lock") {
+		return fmt.Errorf("%w: malformed reference %q", ErrInvalidGitRef, ref)
+	}
+	if strings.Contains(ref, "..") || strings.Contains(ref, "//") || strings.Contains(ref, "@{") {
+		return fmt.Errorf("%w: forbidden sequence in reference %q", ErrInvalidGitRef, ref)
+	}
+	for i := 0; i < len(ref); i++ {
+		c := ref[i]
+		if c <= 0x20 || c == 0x7f {
+			return fmt.Errorf("%w: control or whitespace character in reference", ErrInvalidGitRef)
+		}
+		switch c {
+		case ':', '~', '^', '?', '*', '[', '\\':
+			return fmt.Errorf("%w: forbidden character %q in reference", ErrInvalidGitRef, c)
+		}
+	}
+	for _, seg := range strings.Split(ref, "/") {
+		if seg == "" || seg == "." || seg == ".." || strings.HasPrefix(seg, ".") || strings.HasSuffix(seg, ".lock") {
+			return fmt.Errorf("%w: invalid component in reference %q", ErrInvalidGitRef, ref)
+		}
+	}
+	return nil
+}
+
+// ValidateGitRevRange validates either a single Git reference/SHA or a two-dot/three-dot
+// revision range (`base..head` or `base...head`) where both endpoints pass ValidateGitRef.
+func ValidateGitRevRange(revRange string) error {
+	if revRange == "" {
+		return fmt.Errorf("%w: empty revision range", ErrInvalidGitRef)
+	}
+	if strings.HasPrefix(revRange, "-") {
+		return fmt.Errorf("%w: revision range cannot start with '-'", ErrInvalidGitRef)
+	}
+	if base, head, ok := strings.Cut(revRange, "..."); ok {
+		if err := ValidateGitRef(base); err != nil {
+			return err
+		}
+		return ValidateGitRef(head)
+	}
+	if base, head, ok := strings.Cut(revRange, ".."); ok {
+		if err := ValidateGitRef(base); err != nil {
+			return err
+		}
+		return ValidateGitRef(head)
+	}
+	return ValidateGitRef(revRange)
+}
+
+// CleanAndValidateGitPath normalizes a repository-relative tree/blob path and rejects
+// NUL/control characters, backslashes, and '.' / '..' traversal segments.
+func CleanAndValidateGitPath(p string, allowEmpty bool) (string, error) {
+	for i := 0; i < len(p); i++ {
+		c := p[i]
+		if c < 0x20 || c == 0x7f {
+			return "", fmt.Errorf("%w: control character in path", ErrInvalidGitPath)
+		}
+		if c == '\\' {
+			return "", fmt.Errorf("%w: backslash not allowed in git path", ErrInvalidGitPath)
+		}
+	}
+	trimmed := strings.Trim(p, "/")
+	if trimmed == "" {
+		if allowEmpty {
+			return "", nil
+		}
+		return "", fmt.Errorf("%w: path is required", ErrInvalidGitPath)
+	}
+	for _, seg := range strings.Split(trimmed, "/") {
+		if seg == "" || seg == "." || seg == ".." {
+			return "", fmt.Errorf("%w: invalid path segment %q", ErrInvalidGitPath, seg)
+		}
+	}
+	return trimmed, nil
+}
+
 // IsZeroSHA returns true if sha is empty or all zeros.
 func IsZeroSHA(sha string) bool {
 	trimmed := strings.TrimSpace(sha)
@@ -66,6 +162,9 @@ func InitBareRepo(ctx context.Context, repoDir, defaultBranch string) error {
 		defaultBranch = "refs/heads/main"
 	} else if !strings.HasPrefix(defaultBranch, "refs/heads/") {
 		defaultBranch = "refs/heads/" + defaultBranch
+	}
+	if err := ValidateGitRef(defaultBranch); err != nil {
+		return err
 	}
 
 	if err := os.MkdirAll(repoDir, 0o755); err != nil {
@@ -115,7 +214,10 @@ func ShowRefs(ctx context.Context, repoDir string) (map[string]string, error) {
 
 // ResolveRef resolves a branch name, tag, or commit-ish to a 40-character commit SHA.
 func ResolveRef(ctx context.Context, repoDir, ref string) (string, error) {
-	out, err := runGit(ctx, repoDir, nil, "rev-parse", "--verify", ref+"^{commit}")
+	if err := ValidateGitRef(ref); err != nil {
+		return "", err
+	}
+	out, err := runGit(ctx, repoDir, nil, "rev-parse", "--verify", "--end-of-options", ref+"^{commit}")
 	if err != nil {
 		return "", fmt.Errorf("resolve ref %q: %w", ref, err)
 	}
@@ -130,6 +232,9 @@ func WritePackedRefs(repoDir string, refs map[string]string, defaultBranch strin
 	} else if !strings.HasPrefix(defaultBranch, "refs/heads/") {
 		defaultBranch = "refs/heads/" + defaultBranch
 	}
+	if err := ValidateGitRef(defaultBranch); err != nil {
+		return err
+	}
 
 	var buf bytes.Buffer
 	buf.WriteString("# pack-refs with: peeled fully-peeled sorted\n")
@@ -143,6 +248,9 @@ func WritePackedRefs(repoDir string, refs map[string]string, defaultBranch strin
 	for _, refName := range keys {
 		sha := strings.TrimSpace(refs[refName])
 		if IsZeroSHA(sha) || !strings.HasPrefix(refName, "refs/") {
+			continue
+		}
+		if ValidateGitRef(refName) != nil || ValidateGitRef(sha) != nil {
 			continue
 		}
 		buf.WriteString(fmt.Sprintf("%s %s\n", sha, refName))
@@ -255,13 +363,19 @@ func ListPackBases(repoDir string) ([]string, error) {
 
 // ListTree lists the immediate entries inside `treePath` at `ref`.
 func ListTree(ctx context.Context, repoDir, ref, treePath string) ([]TreeEntry, error) {
-	cleanPath := strings.Trim(treePath, "/")
+	if err := ValidateGitRef(ref); err != nil {
+		return nil, err
+	}
+	cleanPath, err := CleanAndValidateGitPath(treePath, true)
+	if err != nil {
+		return nil, err
+	}
 	target := ref
 	if cleanPath != "" {
 		target = fmt.Sprintf("%s:%s", ref, cleanPath)
 	}
 
-	out, err := runGit(ctx, repoDir, nil, "ls-tree", "-l", target)
+	out, err := runGit(ctx, repoDir, nil, "ls-tree", "-l", "--end-of-options", target)
 	if err != nil {
 		return nil, fmt.Errorf("git ls-tree %s: %w", target, err)
 	}
@@ -312,9 +426,18 @@ func ListTree(ctx context.Context, repoDir, ref, treePath string) ([]TreeEntry, 
 
 // ReadBlob reads the raw contents of a file at `ref:filePath`.
 func ReadBlob(ctx context.Context, repoDir, ref, filePath string) ([]byte, error) {
-	cleanPath := strings.TrimPrefix(filePath, "/")
+	if err := ValidateGitRef(ref); err != nil {
+		return nil, err
+	}
+	cleanPath, err := CleanAndValidateGitPath(filePath, false)
+	if err != nil {
+		return nil, err
+	}
 	spec := fmt.Sprintf("%s:%s", ref, cleanPath)
-	cmd := exec.CommandContext(ctx, "git", "-C", repoDir, "show", spec)
+	cmd := exec.CommandContext(ctx, "git", "-C", repoDir, "show", "--end-of-options", spec)
+	if ctxEnv := GitEnvFromContext(ctx); len(ctxEnv) > 0 {
+		cmd.Env = append(os.Environ(), ctxEnv...)
+	}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
@@ -326,11 +449,14 @@ func ReadBlob(ctx context.Context, repoDir, ref, filePath string) ([]byte, error
 
 // CommitLog returns commits for `revRange` (e.g., "refs/heads/main" or "refs/heads/main..refs/heads/feat").
 func CommitLog(ctx context.Context, repoDir, revRange string, maxCount int) ([]CommitInfo, error) {
+	if err := ValidateGitRevRange(revRange); err != nil {
+		return nil, err
+	}
 	if maxCount <= 0 {
 		maxCount = 50
 	}
 	format := "%H%x00%h%x00%an%x00%ae%x00%ct%x00%s%x00%b%x1e"
-	out, err := runGit(ctx, repoDir, nil, "log", fmt.Sprintf("-n%d", maxCount), "--format="+format, revRange)
+	out, err := runGit(ctx, repoDir, nil, "log", fmt.Sprintf("-n%d", maxCount), "--format="+format, "--end-of-options", revRange)
 	if err != nil {
 		return nil, fmt.Errorf("git log %s: %w", revRange, err)
 	}
@@ -367,11 +493,17 @@ func CommitLog(ctx context.Context, repoDir, revRange string, maxCount int) ([]C
 // DiffUnified returns the unified diff between `baseRef` and `headRef`.
 // If threeDot is true, it compares `baseRef...headRef` (changes since merge-base).
 func DiffUnified(ctx context.Context, repoDir, baseRef, headRef string, threeDot bool) (string, error) {
+	if err := ValidateGitRef(baseRef); err != nil {
+		return "", err
+	}
+	if err := ValidateGitRef(headRef); err != nil {
+		return "", err
+	}
 	sep := ".."
 	if threeDot {
 		sep = "..."
 	}
-	out, err := runGit(ctx, repoDir, nil, "diff", "--no-color", baseRef+sep+headRef)
+	out, err := runGit(ctx, repoDir, nil, "diff", "--no-color", "--end-of-options", baseRef+sep+headRef)
 	if err != nil {
 		return "", fmt.Errorf("git diff %s%s%s: %w", baseRef, sep, headRef, err)
 	}
@@ -380,11 +512,17 @@ func DiffUnified(ctx context.Context, repoDir, baseRef, headRef string, threeDot
 
 // DiffNameOnly returns the list of file paths modified between `baseRef` and `headRef`.
 func DiffNameOnly(ctx context.Context, repoDir, baseRef, headRef string, threeDot bool) ([]string, error) {
+	if err := ValidateGitRef(baseRef); err != nil {
+		return nil, err
+	}
+	if err := ValidateGitRef(headRef); err != nil {
+		return nil, err
+	}
 	sep := ".."
 	if threeDot {
 		sep = "..."
 	}
-	out, err := runGit(ctx, repoDir, nil, "diff", "--name-only", baseRef+sep+headRef)
+	out, err := runGit(ctx, repoDir, nil, "diff", "--name-only", "--end-of-options", baseRef+sep+headRef)
 	if err != nil {
 		return nil, fmt.Errorf("git diff --name-only %s%s%s: %w", baseRef, sep, headRef, err)
 	}
@@ -400,7 +538,13 @@ func DiffNameOnly(ctx context.Context, repoDir, baseRef, headRef string, threeDo
 
 // MergeBase finds the best common ancestor commit SHA between two refs.
 func MergeBase(ctx context.Context, repoDir, ref1, ref2 string) (string, error) {
-	out, err := runGit(ctx, repoDir, nil, "merge-base", ref1, ref2)
+	if err := ValidateGitRef(ref1); err != nil {
+		return "", err
+	}
+	if err := ValidateGitRef(ref2); err != nil {
+		return "", err
+	}
+	out, err := runGit(ctx, repoDir, nil, "merge-base", "--end-of-options", ref1, ref2)
 	if err != nil {
 		return "", fmt.Errorf("git merge-base %s %s: %w", ref1, ref2, err)
 	}
@@ -409,7 +553,13 @@ func MergeBase(ctx context.Context, repoDir, ref1, ref2 string) (string, error) 
 
 // IsAncestor returns true if `ancestorSHA` is an ancestor of `descendantSHA` (i.e. fast-forward).
 func IsAncestor(ctx context.Context, repoDir, ancestorSHA, descendantSHA string) (bool, error) {
-	_, err := runGit(ctx, repoDir, nil, "merge-base", "--is-ancestor", ancestorSHA, descendantSHA)
+	if err := ValidateGitRef(ancestorSHA); err != nil {
+		return false, err
+	}
+	if err := ValidateGitRef(descendantSHA); err != nil {
+		return false, err
+	}
+	_, err := runGit(ctx, repoDir, nil, "merge-base", "--is-ancestor", "--end-of-options", ancestorSHA, descendantSHA)
 	if err != nil {
 		var exitErr *exec.ExitError
 		if errors.As(err, &exitErr) && exitErr.ExitCode() == 1 {
@@ -422,7 +572,16 @@ func IsAncestor(ctx context.Context, repoDir, ancestorSHA, descendantSHA string)
 
 // MergeTree runs a 3-way merge in a bare repository using `git merge-tree --write-tree`.
 func MergeTree(ctx context.Context, repoDir, targetRef, sourceRef string) (*MergeTreeResult, error) {
-	cmd := exec.CommandContext(ctx, "git", "-C", repoDir, "merge-tree", "--write-tree", targetRef, sourceRef)
+	if err := ValidateGitRef(targetRef); err != nil {
+		return nil, err
+	}
+	if err := ValidateGitRef(sourceRef); err != nil {
+		return nil, err
+	}
+	cmd := exec.CommandContext(ctx, "git", "-C", repoDir, "merge-tree", "--write-tree", "--end-of-options", targetRef, sourceRef)
+	if ctxEnv := GitEnvFromContext(ctx); len(ctxEnv) > 0 {
+		cmd.Env = append(os.Environ(), ctxEnv...)
+	}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
@@ -465,22 +624,31 @@ func MergeTree(ctx context.Context, repoDir, targetRef, sourceRef string) (*Merg
 
 // CommitTree creates a new commit object from `treeSHA` and `parentSHAs` in a bare repository.
 func CommitTree(ctx context.Context, repoDir, treeSHA string, parentSHAs []string, authorName, authorEmail, message string) (string, error) {
+	if err := ValidateGitRef(treeSHA); err != nil {
+		return "", err
+	}
 	if authorName == "" {
 		authorName = authorEmail
 	}
+	cleanAuthorName := strings.NewReplacer("\x00", "", "\r", "", "\n", "").Replace(authorName)
+	cleanAuthorEmail := strings.NewReplacer("\x00", "", "\r", "", "\n", "").Replace(authorEmail)
+
 	args := []string{"commit-tree", treeSHA}
 	for _, p := range parentSHAs {
 		if !IsZeroSHA(p) {
+			if err := ValidateGitRef(p); err != nil {
+				return "", err
+			}
 			args = append(args, "-p", p)
 		}
 	}
 	args = append(args, "-m", message)
 
 	env := []string{
-		"GIT_AUTHOR_NAME=" + authorName,
-		"GIT_AUTHOR_EMAIL=" + authorEmail,
-		"GIT_COMMITTER_NAME=" + authorName,
-		"GIT_COMMITTER_EMAIL=" + authorEmail,
+		"GIT_AUTHOR_NAME=" + cleanAuthorName,
+		"GIT_AUTHOR_EMAIL=" + cleanAuthorEmail,
+		"GIT_COMMITTER_NAME=" + cleanAuthorName,
+		"GIT_COMMITTER_EMAIL=" + cleanAuthorEmail,
 	}
 	out, err := runGit(ctx, repoDir, env, args...)
 	if err != nil {
@@ -491,7 +659,13 @@ func CommitTree(ctx context.Context, repoDir, treeSHA string, parentSHAs []strin
 
 // UpdateRef updates `refName` to `newSHA` in the local bare repository.
 func UpdateRef(ctx context.Context, repoDir, refName, newSHA string) error {
-	_, err := runGit(ctx, repoDir, nil, "update-ref", refName, newSHA)
+	if err := ValidateGitRef(refName); err != nil {
+		return err
+	}
+	if err := ValidateGitRef(newSHA); err != nil {
+		return err
+	}
+	_, err := runGit(ctx, repoDir, nil, "update-ref", "--end-of-options", refName, newSHA)
 	if err != nil {
 		return fmt.Errorf("git update-ref %s %s: %w", refName, newSHA, err)
 	}
@@ -500,7 +674,10 @@ func UpdateRef(ctx context.Context, repoDir, refName, newSHA string) error {
 
 // DeleteRef deletes `refName` from the local bare repository.
 func DeleteRef(ctx context.Context, repoDir, refName string) error {
-	_, err := runGit(ctx, repoDir, nil, "update-ref", "-d", refName)
+	if err := ValidateGitRef(refName); err != nil {
+		return err
+	}
+	_, err := runGit(ctx, repoDir, nil, "update-ref", "-d", "--end-of-options", refName)
 	if err != nil {
 		return fmt.Errorf("git update-ref -d %s: %w", refName, err)
 	}
@@ -512,12 +689,18 @@ func ListNewBlobsWithSizes(ctx context.Context, repoDir, oldSHA, newSHA string) 
 	if IsZeroSHA(newSHA) {
 		return nil, nil
 	}
+	if err := ValidateGitRef(newSHA); err != nil {
+		return nil, err
+	}
 	revSpec := newSHA
 	if !IsZeroSHA(oldSHA) {
+		if err := ValidateGitRef(oldSHA); err != nil {
+			return nil, err
+		}
 		revSpec = oldSHA + ".." + newSHA
 	}
 
-	revOut, err := runGit(ctx, repoDir, nil, "rev-list", "--objects", revSpec)
+	revOut, err := runGit(ctx, repoDir, nil, "rev-list", "--objects", "--end-of-options", revSpec)
 	if err != nil {
 		return nil, fmt.Errorf("git rev-list --objects %s: %w", revSpec, err)
 	}

@@ -405,7 +405,13 @@ func (s *Server) toolListFiles(ctx context.Context, userEmail string, args map[s
 	if ref == "" {
 		ref = repo.DefaultBranch
 	}
-	path := strArg(args, "path")
+	if err := gitserver.ValidateGitRef(ref); err != nil {
+		return nil, err
+	}
+	cleanPath, err := gitserver.CleanAndValidateGitPath(strArg(args, "path"), true)
+	if err != nil {
+		return nil, err
+	}
 
 	repoDir, _, release, err := s.syncMgr.HydrateRepo(ctx, repoID)
 	if err != nil {
@@ -413,7 +419,7 @@ func (s *Server) toolListFiles(ctx context.Context, userEmail string, args map[s
 	}
 	defer release()
 
-	return gitserver.ListTree(ctx, repoDir, ref, path)
+	return gitserver.ListTree(ctx, repoDir, ref, cleanPath)
 }
 
 func (s *Server) toolReadFile(ctx context.Context, userEmail string, args map[string]any) (any, error) {
@@ -429,9 +435,16 @@ func (s *Server) toolReadFile(ctx context.Context, userEmail string, args map[st
 	if ref == "" {
 		ref = repo.DefaultBranch
 	}
+	if err := gitserver.ValidateGitRef(ref); err != nil {
+		return nil, err
+	}
 	filePath := strArg(args, "path")
-	if filePath == "" {
+	if strings.Trim(filePath, "/") == "" {
 		return nil, fmt.Errorf("path is required")
+	}
+	cleanPath, err := gitserver.CleanAndValidateGitPath(filePath, false)
+	if err != nil {
+		return nil, err
 	}
 
 	repoDir, _, release, err := s.syncMgr.HydrateRepo(ctx, repoID)
@@ -440,7 +453,7 @@ func (s *Server) toolReadFile(ctx context.Context, userEmail string, args map[st
 	}
 	defer release()
 
-	data, err := gitserver.ReadBlob(ctx, repoDir, ref, filePath)
+	data, err := gitserver.ReadBlob(ctx, repoDir, ref, cleanPath)
 	if err != nil {
 		return nil, err
 	}
@@ -460,6 +473,21 @@ func (s *Server) toolCompareBranches(ctx context.Context, userEmail string, args
 	if base == "" || head == "" {
 		return nil, fmt.Errorf("base and head are required")
 	}
+	if err := gitserver.ValidateGitRef(base); err != nil {
+		return nil, err
+	}
+	if err := gitserver.ValidateGitRef(head); err != nil {
+		return nil, err
+	}
+
+	baseRef := store.NormalizeBranchRef(base)
+	headRef := store.NormalizeBranchRef(head)
+	if err := gitserver.ValidateGitRef(baseRef); err != nil {
+		return nil, err
+	}
+	if err := gitserver.ValidateGitRef(headRef); err != nil {
+		return nil, err
+	}
 
 	repoDir, _, release, err := s.syncMgr.HydrateRepo(ctx, repoID)
 	if err != nil {
@@ -467,8 +495,6 @@ func (s *Server) toolCompareBranches(ctx context.Context, userEmail string, args
 	}
 	defer release()
 
-	baseRef := store.NormalizeBranchRef(base)
-	headRef := store.NormalizeBranchRef(head)
 	commits, err := gitserver.CommitLog(ctx, repoDir, baseRef+".."+headRef, 100)
 	if err != nil {
 		return nil, err
