@@ -9,6 +9,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -419,5 +421,151 @@ func TestValidateOwnerAndRepoAndCreateRepository(t *testing.T) {
 	})
 	if !errors.Is(err, ErrInvalidIdentifier) {
 		t.Fatalf("expected mismatched repo.ID to fail with ErrInvalidIdentifier, got: %v", err)
+	}
+}
+
+func TestConcurrentReadersWritersAndCompactionRace(t *testing.T) {
+	ctx := context.Background()
+	rootDir := t.TempDir()
+	gcsMockDir := filepath.Join(rootDir, "gcs-bucket")
+	tmpDir := filepath.Join(rootDir, "tmp-repos")
+	workDir := filepath.Join(rootDir, "writer-work")
+
+	meta := NewMemoryStore()
+	objStore, err := NewLocalObjectStorage(gcsMockDir)
+	if err != nil {
+		t.Fatalf("NewLocalObjectStorage: %v", err)
+	}
+	// compactionThreshold=2 forces frequent `git repack -a -d` pack deletions during writes.
+	syncMgr, err := NewSyncManager(meta, objStore, tmpDir, 500, 2, 30*time.Second)
+	if err != nil {
+		t.Fatalf("NewSyncManager: %v", err)
+	}
+
+	repo := &Repository{
+		Owner:         "alice",
+		OwnerEmail:    "alice@company.com",
+		Name:          "concurrent-race",
+		Visibility:    VisibilityPrivate,
+		DefaultBranch: "refs/heads/main",
+	}
+	if err := meta.CreateRepository(ctx, repo); err != nil {
+		t.Fatalf("CreateRepository: %v", err)
+	}
+
+	// Verify newly created empty repo (generation=0) hydrates cleanly across repeated reads.
+	for i := 0; i < 2; i++ {
+		_, _, relEmpty, err := syncMgr.HydrateRepo(ctx, repo.ID)
+		if err != nil {
+			t.Fatalf("HydrateRepo empty repo iter %d: %v", i, err)
+		}
+		relEmpty()
+	}
+
+	// Seed initial commit on main.
+	_, err = syncMgr.WithWriteLockAndFlush(ctx, repo.ID, "alice@company.com", func(repoDir string, _ *Repository) error {
+		runGitCmd(t, rootDir, "git", "clone", repoDir, workDir)
+		runGitCmd(t, workDir, "git", "config", "user.name", "Alice")
+		runGitCmd(t, workDir, "git", "config", "user.email", "alice@company.com")
+		runGitCmd(t, workDir, "git", "checkout", "-b", "main")
+		if err := os.WriteFile(filepath.Join(workDir, "status.txt"), []byte("step-0\n"), 0o644); err != nil {
+			return err
+		}
+		runGitCmd(t, workDir, "git", "add", ".")
+		runGitCmd(t, workDir, "git", "commit", "-m", "Seed commit")
+		runGitCmd(t, workDir, "git", "push", "origin", "main")
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("seed push failed: %v", err)
+	}
+
+	var stopReaders atomic.Bool
+	errCh := make(chan error, 32)
+	var readersWG sync.WaitGroup
+
+	// Launch 6 concurrent readers hammering HydrateRepo + git show + git ls-tree + git log.
+	for r := 0; r < 6; r++ {
+		readersWG.Add(1)
+		go func(readerID int) {
+			defer readersWG.Done()
+			for !stopReaders.Load() {
+				rDir, _, release, hErr := syncMgr.HydrateRepo(ctx, repo.ID)
+				if hErr != nil {
+					errCh <- fmt.Errorf("reader %d HydrateRepo: %w", readerID, hErr)
+					return
+				}
+				out, showErr := runStoreGit(ctx, rDir, "show", "refs/heads/main:status.txt")
+				if showErr != nil {
+					release()
+					errCh <- fmt.Errorf("reader %d git show failed: %w", readerID, showErr)
+					return
+				}
+				if strings.Contains(out, "ABORTED") || !strings.HasPrefix(strings.TrimSpace(out), "step-") {
+					release()
+					errCh <- fmt.Errorf("reader %d observed uncommitted/corrupt content: %q", readerID, out)
+					return
+				}
+				if _, treeErr := runStoreGit(ctx, rDir, "ls-tree", "refs/heads/main"); treeErr != nil {
+					release()
+					errCh <- fmt.Errorf("reader %d git ls-tree failed: %w", readerID, treeErr)
+					return
+				}
+				release()
+			}
+		}(r)
+	}
+
+	// Interleave 6 committed pushes (triggering repack -ad), aborted pushes, and explicit cache invalidations.
+	for step := 1; step <= 6; step++ {
+		// Every even step, first simulate an aborted write that pushes uncommitted data to /tmp and then fails!
+		if step%2 == 0 {
+			_, abortErr := syncMgr.WithWriteLockAndFlush(ctx, repo.ID, "alice@company.com", func(_ string, _ *Repository) error {
+				if err := os.WriteFile(filepath.Join(workDir, "status.txt"), []byte("ABORTED-DATA\n"), 0o644); err != nil {
+					return err
+				}
+				runGitCmd(t, workDir, "git", "add", ".")
+				runGitCmd(t, workDir, "git", "commit", "-m", "Aborted push")
+				runGitCmd(t, workDir, "git", "push", "origin", "main")
+				return errors.New("simulated pre-commit failure")
+			})
+			if abortErr == nil {
+				stopReaders.Store(true)
+				readersWG.Wait()
+				t.Fatalf("expected simulated abort error on step %d", step)
+			}
+			// Reset client workDir back by 1 commit so next committed push advances cleanly.
+			runGitCmd(t, workDir, "git", "reset", "--hard", "HEAD~1")
+		}
+
+		_, pushErr := syncMgr.WithWriteLockAndFlush(ctx, repo.ID, "alice@company.com", func(_ string, _ *Repository) error {
+			content := fmt.Sprintf("step-%d\n", step)
+			if err := os.WriteFile(filepath.Join(workDir, "status.txt"), []byte(content), 0o644); err != nil {
+				return err
+			}
+			runGitCmd(t, workDir, "git", "add", ".")
+			runGitCmd(t, workDir, "git", "commit", "-m", fmt.Sprintf("Commit step %d", step))
+			runGitCmd(t, workDir, "git", "push", "origin", "main")
+			return nil
+		})
+		if pushErr != nil {
+			stopReaders.Store(true)
+			readersWG.Wait()
+			t.Fatalf("push step %d failed: %v", step, pushErr)
+		}
+
+		if step == 3 {
+			syncMgr.InvalidateCache(repo.ID)
+		}
+	}
+
+	stopReaders.Store(true)
+	readersWG.Wait()
+	close(errCh)
+
+	for rErr := range errCh {
+		if rErr != nil {
+			t.Fatalf("concurrent reader race failure: %v", rErr)
+		}
 	}
 }

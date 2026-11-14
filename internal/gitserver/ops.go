@@ -256,11 +256,12 @@ func WritePackedRefs(repoDir string, refs map[string]string, defaultBranch strin
 		buf.WriteString(fmt.Sprintf("%s %s\n", sha, refName))
 	}
 
-	// Remove loose refs under refs/heads and refs/tags so packed-refs is authoritative.
-	_ = os.RemoveAll(filepath.Join(repoDir, "refs", "heads"))
-	_ = os.RemoveAll(filepath.Join(repoDir, "refs", "tags"))
-	_ = os.MkdirAll(filepath.Join(repoDir, "refs", "heads"), 0o755)
-	_ = os.MkdirAll(filepath.Join(repoDir, "refs", "tags"), 0o755)
+	if err := os.MkdirAll(filepath.Join(repoDir, "refs", "heads"), 0o755); err != nil {
+		return fmt.Errorf("mkdir refs/heads: %w", err)
+	}
+	if err := os.MkdirAll(filepath.Join(repoDir, "refs", "tags"), 0o755); err != nil {
+		return fmt.Errorf("mkdir refs/tags: %w", err)
+	}
 
 	packedRefsPath := filepath.Join(repoDir, "packed-refs")
 	if err := atomicWriteFile(packedRefsPath, buf.Bytes(), 0o644); err != nil {
@@ -272,7 +273,43 @@ func WritePackedRefs(repoDir string, refs map[string]string, defaultBranch strin
 	if err := atomicWriteFile(headPath, []byte(headContent), 0o644); err != nil {
 		return fmt.Errorf("write HEAD: %w", err)
 	}
+
+	// Remove loose ref files AFTER packed-refs and HEAD are atomically in place so packed-refs is authoritative
+	// without deleting the refs/heads or refs/tags directories themselves.
+	pruneLooseRefFiles(filepath.Join(repoDir, "refs", "heads"))
+	pruneLooseRefFiles(filepath.Join(repoDir, "refs", "tags"))
 	return nil
+}
+
+func pruneLooseRefFiles(root string) {
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		child := filepath.Join(root, entry.Name())
+		if entry.IsDir() {
+			pruneLooseRefSubdir(child)
+		} else {
+			_ = os.Remove(child)
+		}
+	}
+}
+
+func pruneLooseRefSubdir(dir string) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		child := filepath.Join(dir, entry.Name())
+		if entry.IsDir() {
+			pruneLooseRefSubdir(child)
+		} else {
+			_ = os.Remove(child)
+		}
+	}
+	_ = os.Remove(dir)
 }
 
 // HasLooseObjects returns true if the bare repo currently has any unpacked loose objects in `objects/00..ff`.

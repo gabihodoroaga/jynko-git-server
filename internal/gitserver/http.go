@@ -140,6 +140,7 @@ func (h *HTTPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, fmt.Sprintf("hydrate for write: %v", err), http.StatusInternalServerError)
 		return
 	}
+	defer abort()
 
 	ipcDir, stopWatcher, err := h.setupPreReceiveIPC(r.Context(), repoDir, repoID, userEmail)
 	if err != nil {
@@ -157,7 +158,6 @@ func (h *HTTPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	_ = os.RemoveAll(ipcDir)
 
 	if bufW.code >= http.StatusBadRequest {
-		h.syncMgr.InvalidateCache(repoID)
 		abort()
 		bufW.FlushTo(w)
 		return
@@ -169,7 +169,6 @@ func (h *HTTPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	afterRefs, err := ShowRefs(flushCtx, repoDir)
 	if err != nil {
-		h.syncMgr.InvalidateCache(repoID)
 		abort()
 		http.Error(w, fmt.Sprintf("inspect pushed refs: %v", err), http.StatusInternalServerError)
 		return
@@ -177,7 +176,7 @@ func (h *HTTPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	changedUpdates := computeRefDiff(beforeRefs, afterRefs, userEmail)
 	if len(changedUpdates) == 0 {
-		// Push was rejected by pre-receive hook or was a no-op; release lease and send gitkit's response.
+		// Push was rejected by pre-receive hook or was a no-op; invalidate any uncommitted state, release lease, and send gitkit's response.
 		abort()
 		bufW.FlushTo(w)
 		return

@@ -129,11 +129,17 @@ func (l *LocalObjectStorage) DeleteObject(_ context.Context, objectKey string) e
 	return nil
 }
 
+type writeSession struct {
+	holder  string
+	handled atomic.Bool
+}
+
 type repoCacheEntry struct {
-	mu              sync.Mutex
+	rwMu            sync.RWMutex
 	repoID          string
-	localGeneration int64
+	localGeneration int64 // -1 when unhydrated, invalidated, or evicted
 	activeRefs      int32
+	activeWrite     atomic.Pointer[writeSession]
 	lastUsedAt      time.Time
 	sizeBytes       int64
 }
@@ -204,70 +210,45 @@ func (s *SyncManager) getEntry(repoID string) *repoCacheEntry {
 	e, ok := s.entries[repoID]
 	if !ok {
 		e = &repoCacheEntry{
-			repoID:     repoID,
-			lastUsedAt: time.Now().UTC(),
+			repoID:          repoID,
+			localGeneration: -1,
+			lastUsedAt:      time.Now().UTC(),
 		}
 		s.entries[repoID] = e
 	}
 	return e
 }
 
-// HydrateRepo ensures `<tmpReposDir>/<repoID>.git` is up to date with Firestore's `generation`, `packs[]`, and `refs`.
-// Callers MUST invoke the returned `release()` function when done reading the repository.
-func (s *SyncManager) HydrateRepo(ctx context.Context, repoID string) (string, *Repository, func(), error) {
-	repo, err := s.meta.GetRepository(ctx, repoID)
-	if err != nil {
-		return "", nil, nil, err
-	}
+func (s *SyncManager) touchEntry(entry *repoCacheEntry) {
+	s.entriesMu.Lock()
+	entry.lastUsedAt = time.Now().UTC()
+	s.entriesMu.Unlock()
+}
 
-	entry := s.getEntry(repoID)
-	atomic.AddInt32(&entry.activeRefs, 1)
-	released := int32(0)
-	release := func() {
-		if atomic.CompareAndSwapInt32(&released, 0, 1) {
-			s.entriesMu.Lock()
-			entry.lastUsedAt = time.Now().UTC()
-			s.entriesMu.Unlock()
-			atomic.AddInt32(&entry.activeRefs, -1)
-		}
-	}
-
-	entry.mu.Lock()
-	defer entry.mu.Unlock()
-
+// hydrateEntryToRepoLocked ensures `<tmpReposDir>/<repoID>.git` matches `repo` (`Packs`, `Refs`, `DefaultBranch`).
+// Caller MUST hold `entry.rwMu.Lock()` exclusively.
+func (s *SyncManager) hydrateEntryToRepoLocked(ctx context.Context, entry *repoCacheEntry, repo *Repository) error {
+	repoID := entry.repoID
 	repoDir := s.RepoDir(repoID)
-	headPath := filepath.Join(repoDir, "HEAD")
-
-	// Fast path: if local generation matches Firestore generation and bare repo exists on disk, 0 GCS calls!
-	if _, err := os.Stat(headPath); err == nil && entry.localGeneration == repo.Generation && repo.Generation > 0 {
-		s.entriesMu.Lock()
-		entry.lastUsedAt = time.Now().UTC()
-		s.entriesMu.Unlock()
-		return repoDir, repo, release, nil
-	}
 
 	// Enforce LRU cache budget before downloading new packs.
 	s.evictLRUIfNeeded(repoID)
 
 	if err := initBareRepo(ctx, repoDir, repo.DefaultBranch); err != nil {
-		release()
-		return "", nil, nil, err
+		return err
 	}
 
 	if err := s.syncPacksFromGCS(ctx, repoID, repoDir, repo.Packs); err != nil {
-		release()
-		return "", nil, nil, err
+		return err
 	}
 
 	refs, err := s.meta.GetRefs(ctx, repoID)
 	if err != nil {
-		release()
-		return "", nil, nil, fmt.Errorf("get refs for %s: %w", repoID, err)
+		return fmt.Errorf("get refs for %s: %w", repoID, err)
 	}
 
 	if err := writePackedRefs(repoDir, refs, repo.DefaultBranch); err != nil {
-		release()
-		return "", nil, nil, err
+		return err
 	}
 
 	sizeBytes := measureDirSize(repoDir)
@@ -278,32 +259,104 @@ func (s *SyncManager) HydrateRepo(ctx context.Context, repoID string) (string, *
 	s.entriesMu.Unlock()
 
 	s.evictLRUIfNeeded(repoID)
-
-	return repoDir, repo, release, nil
+	return nil
 }
 
-// InvalidateCache removes `<tmpReposDir>/<repoID>.git` and resets its cached generation to 0
-// so subsequent reads/writes re-hydrate canonical state from Firestore and GCS.
+// HydrateRepo ensures `<tmpReposDir>/<repoID>.git` is up to date with Firestore's `generation`, `packs[]`, and `refs`.
+// The returned `release()` closure holds a shared read lock (`entry.rwMu.RLock()`) across the caller's read session
+// so concurrent writers, pack compactions, or cache invalidations cannot mutate or delete `repoDir` mid-read.
+// Callers MUST invoke `release()` when done reading `repoDir`.
+func (s *SyncManager) HydrateRepo(ctx context.Context, repoID string) (string, *Repository, func(), error) {
+	repo, err := s.meta.GetRepository(ctx, repoID)
+	if err != nil {
+		return "", nil, nil, err
+	}
+
+	entry := s.getEntry(repoID)
+	repoDir := s.RepoDir(repoID)
+	headPath := filepath.Join(repoDir, "HEAD")
+
+	atomic.AddInt32(&entry.activeRefs, 1)
+
+	makeReadRelease := func() func() {
+		var released atomic.Bool
+		return func() {
+			if released.CompareAndSwap(false, true) {
+				s.touchEntry(entry)
+				atomic.AddInt32(&entry.activeRefs, -1)
+				entry.rwMu.RUnlock()
+			}
+		}
+	}
+
+	for {
+		if err := ctx.Err(); err != nil {
+			atomic.AddInt32(&entry.activeRefs, -1)
+			return "", nil, nil, err
+		}
+
+		// Fast path under shared read lock: 0 GCS calls and full concurrency across readers!
+		entry.rwMu.RLock()
+		if _, err := os.Stat(headPath); err == nil && entry.localGeneration >= 0 && entry.localGeneration >= repo.Generation {
+			s.touchEntry(entry)
+			return repoDir, repo, makeReadRelease(), nil
+		}
+		entry.rwMu.RUnlock()
+
+		// Slow path: acquire exclusive lock so no active reader has open packfiles/refs during sync.
+		entry.rwMu.Lock()
+		if err := ctx.Err(); err != nil {
+			entry.rwMu.Unlock()
+			atomic.AddInt32(&entry.activeRefs, -1)
+			return "", nil, nil, err
+		}
+
+		latestRepo, err := s.meta.GetRepository(ctx, repoID)
+		if err != nil {
+			entry.rwMu.Unlock()
+			atomic.AddInt32(&entry.activeRefs, -1)
+			return "", nil, nil, err
+		}
+		repo = latestRepo
+
+		if _, err := os.Stat(headPath); err == nil && entry.localGeneration >= 0 && entry.localGeneration >= repo.Generation {
+			entry.rwMu.Unlock()
+			continue
+		}
+
+		if err := s.hydrateEntryToRepoLocked(ctx, entry, repo); err != nil {
+			entry.rwMu.Unlock()
+			atomic.AddInt32(&entry.activeRefs, -1)
+			return "", nil, nil, err
+		}
+		entry.rwMu.Unlock()
+	}
+}
+
+// InvalidateCache removes `<tmpReposDir>/<repoID>.git` and resets its cached generation to -1
+// after waiting for any active readers/writers on `repoID` to finish.
 func (s *SyncManager) InvalidateCache(repoID string) {
 	entry := s.getEntry(repoID)
-	entry.mu.Lock()
-	defer entry.mu.Unlock()
+	entry.rwMu.Lock()
+	defer entry.rwMu.Unlock()
 	s.invalidateEntryLocked(entry)
 }
 
+// invalidateEntryLocked removes `<tmpReposDir>/<repoID>.git` while caller holds `entry.rwMu.Lock()`.
 func (s *SyncManager) invalidateEntryLocked(entry *repoCacheEntry) {
 	repoDir := s.RepoDir(entry.repoID)
 	_ = os.RemoveAll(repoDir)
 	s.entriesMu.Lock()
-	entry.localGeneration = 0
+	entry.localGeneration = -1
 	entry.sizeBytes = 0
 	entry.lastUsedAt = time.Now().UTC()
 	s.entriesMu.Unlock()
 }
 
-// HydrateForWrite acquires a Firestore distributed write lease and hydrates `/tmp` for a write operation.
-// Callers that commit via FlushHydratedRepo should call `releaseRef()` when completely done reading `repoDir`;
-// callers that abort before FlushHydratedRepo MUST call `abort()`.
+// HydrateForWrite acquires a Firestore distributed write lease AND the local exclusive write lock (`entry.rwMu.Lock()`),
+// ensuring all in-flight readers drain before `repoDir` is mutated.
+// Callers that commit via FlushHydratedRepo should call `releaseRef()` when completely done accessing `repoDir`;
+// callers may safely `defer abort()`, which invalidates uncommitted `/tmp` state and releases locks if not committed.
 func (s *SyncManager) HydrateForWrite(ctx context.Context, repoID, holder string) (string, *Repository, int64, func(), func(), error) {
 	if holder == "" {
 		holder = fmt.Sprintf("writer-%d", time.Now().UnixNano())
@@ -313,37 +366,92 @@ func (s *SyncManager) HydrateForWrite(ctx context.Context, repoID, holder string
 		return "", nil, 0, nil, nil, err
 	}
 
-	repoDir, repo, release, err := s.HydrateRepo(ctx, repoID)
-	if err != nil {
-		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	releaseLease := func() {
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		_ = s.meta.ReleaseWriteLease(cleanupCtx, repoID, holder)
 		cancel()
+	}
+
+	entry := s.getEntry(repoID)
+	atomic.AddInt32(&entry.activeRefs, 1)
+	entry.rwMu.Lock()
+
+	if err := ctx.Err(); err != nil {
+		atomic.AddInt32(&entry.activeRefs, -1)
+		entry.rwMu.Unlock()
+		releaseLease()
 		return "", nil, 0, nil, nil, err
 	}
 
-	aborted := int32(0)
-	abort := func() {
-		release()
-		if atomic.CompareAndSwapInt32(&aborted, 0, 1) {
-			cleanupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			_ = s.meta.ReleaseWriteLease(cleanupCtx, repoID, holder)
-			cancel()
+	repo, err := s.meta.GetRepository(ctx, repoID)
+	if err != nil {
+		atomic.AddInt32(&entry.activeRefs, -1)
+		entry.rwMu.Unlock()
+		releaseLease()
+		return "", nil, 0, nil, nil, err
+	}
+
+	repoDir := s.RepoDir(repoID)
+	headPath := filepath.Join(repoDir, "HEAD")
+	if _, statErr := os.Stat(headPath); statErr != nil || entry.localGeneration != repo.Generation {
+		if err := s.hydrateEntryToRepoLocked(ctx, entry, repo); err != nil {
+			atomic.AddInt32(&entry.activeRefs, -1)
+			entry.rwMu.Unlock()
+			releaseLease()
+			return "", nil, 0, nil, nil, err
+		}
+	} else {
+		s.touchEntry(entry)
+	}
+
+	ws := &writeSession{holder: holder}
+	entry.activeWrite.Store(ws)
+
+	var unlocked atomic.Bool
+	releaseRef := func() {
+		if unlocked.CompareAndSwap(false, true) {
+			entry.activeWrite.CompareAndSwap(ws, nil)
+			s.touchEntry(entry)
+			atomic.AddInt32(&entry.activeRefs, -1)
+			entry.rwMu.Unlock()
 		}
 	}
-	return repoDir, repo, leaseGen, release, abort, nil
+
+	abort := func() {
+		if ws.handled.CompareAndSwap(false, true) {
+			if unlocked.CompareAndSwap(false, true) {
+				entry.activeWrite.CompareAndSwap(ws, nil)
+				s.invalidateEntryLocked(entry)
+				atomic.AddInt32(&entry.activeRefs, -1)
+				entry.rwMu.Unlock()
+			} else {
+				s.InvalidateCache(repoID)
+			}
+			releaseLease()
+			return
+		}
+		releaseRef()
+	}
+
+	return repoDir, repo, leaseGen, releaseRef, abort, nil
 }
 
 // FlushHydratedRepo packs newly written objects in `/tmp` (incrementally or with full compaction if >= threshold),
 // uploads new `.pack`/`.idx` files to GCS, commits the updated `refs` and `packs` in a Firestore transaction,
-// and releases the active session. On any failure, uncommitted `/tmp` state and orphan GCS packs are cleaned up.
+// and optionally releases the active session via `releaseFn`. On any failure, uncommitted `/tmp` state and orphan GCS packs are cleaned up.
 func (s *SyncManager) FlushHydratedRepo(ctx context.Context, repoID, holder, updatedByEmail string, leaseGen int64, releaseFn func()) (*Repository, error) {
 	if releaseFn != nil {
 		defer releaseFn()
 	}
 
 	entry := s.getEntry(repoID)
-	entry.mu.Lock()
-	defer entry.mu.Unlock()
+	if ws := entry.activeWrite.Load(); ws != nil && ws.holder == holder {
+		// Write session from HydrateForWrite already owns entry.rwMu.Lock().
+		ws.handled.Store(true)
+	} else {
+		entry.rwMu.Lock()
+		defer entry.rwMu.Unlock()
+	}
 
 	var uploadedPacks []string
 	failFlush := func(flushErr error) (*Repository, error) {
@@ -476,14 +584,13 @@ func (s *SyncManager) WithWriteLockAndFlush(ctx context.Context, repoID, updated
 	if err != nil {
 		return nil, err
 	}
+	defer abort()
 
 	if err := mutateFn(repoDir, repo); err != nil {
-		s.InvalidateCache(repoID)
 		abort()
 		return nil, err
 	}
 	if err := ctx.Err(); err != nil {
-		s.InvalidateCache(repoID)
 		abort()
 		return nil, err
 	}
@@ -624,7 +731,7 @@ func (s *SyncManager) evictLRUIfNeeded(excludeRepoID string) {
 	var candidates []*repoCacheEntry
 	for id, e := range s.entries {
 		totalBytes += e.sizeBytes
-		if id != excludeRepoID && atomic.LoadInt32(&e.activeRefs) == 0 && e.localGeneration > 0 {
+		if id != excludeRepoID && atomic.LoadInt32(&e.activeRefs) == 0 && e.localGeneration >= 0 {
 			candidates = append(candidates, e)
 		}
 	}
@@ -642,7 +749,7 @@ func (s *SyncManager) evictLRUIfNeeded(excludeRepoID string) {
 		if totalBytes <= s.maxCacheBytes {
 			break
 		}
-		if !cand.mu.TryLock() {
+		if !cand.rwMu.TryLock() {
 			continue
 		}
 		if atomic.LoadInt32(&cand.activeRefs) == 0 {
@@ -650,10 +757,10 @@ func (s *SyncManager) evictLRUIfNeeded(excludeRepoID string) {
 			s.entriesMu.Lock()
 			totalBytes -= cand.sizeBytes
 			cand.sizeBytes = 0
-			cand.localGeneration = 0
+			cand.localGeneration = -1
 			s.entriesMu.Unlock()
 		}
-		cand.mu.Unlock()
+		cand.rwMu.Unlock()
 	}
 }
 

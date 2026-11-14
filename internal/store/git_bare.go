@@ -71,16 +71,57 @@ func writePackedRefs(repoDir string, refs map[string]string, defaultBranch strin
 		buf.WriteString(fmt.Sprintf("%s %s\n", sha, refName))
 	}
 
-	_ = os.RemoveAll(filepath.Join(repoDir, "refs", "heads"))
-	_ = os.RemoveAll(filepath.Join(repoDir, "refs", "tags"))
-	_ = os.MkdirAll(filepath.Join(repoDir, "refs", "heads"), 0o755)
-	_ = os.MkdirAll(filepath.Join(repoDir, "refs", "tags"), 0o755)
+	if err := os.MkdirAll(filepath.Join(repoDir, "refs", "heads"), 0o755); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Join(repoDir, "refs", "tags"), 0o755); err != nil {
+		return err
+	}
 
 	if err := atomicWriteStoreFile(filepath.Join(repoDir, "packed-refs"), buf.Bytes(), 0o644); err != nil {
 		return err
 	}
 	headContent := fmt.Sprintf("ref: %s\n", defaultBranch)
-	return atomicWriteStoreFile(filepath.Join(repoDir, "HEAD"), []byte(headContent), 0o644)
+	if err := atomicWriteStoreFile(filepath.Join(repoDir, "HEAD"), []byte(headContent), 0o644); err != nil {
+		return err
+	}
+
+	// Prune loose ref files only AFTER packed-refs and HEAD are atomically in place,
+	// without unlinking the top-level refs/heads or refs/tags directories.
+	pruneLooseRefFiles(filepath.Join(repoDir, "refs", "heads"))
+	pruneLooseRefFiles(filepath.Join(repoDir, "refs", "tags"))
+	return nil
+}
+
+func pruneLooseRefFiles(root string) {
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		child := filepath.Join(root, entry.Name())
+		if entry.IsDir() {
+			pruneLooseRefSubdir(child)
+		} else {
+			_ = os.Remove(child)
+		}
+	}
+}
+
+func pruneLooseRefSubdir(dir string) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		child := filepath.Join(dir, entry.Name())
+		if entry.IsDir() {
+			pruneLooseRefSubdir(child)
+		} else {
+			_ = os.Remove(child)
+		}
+	}
+	_ = os.Remove(dir)
 }
 
 func hasLooseObjects(repoDir string) (bool, error) {
