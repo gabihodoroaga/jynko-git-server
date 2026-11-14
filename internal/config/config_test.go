@@ -3,6 +3,7 @@ package config
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestConfigLoadAndValidatePreventsEmptyGCSBucketInProduction(t *testing.T) {
@@ -10,9 +11,17 @@ func TestConfigLoadAndValidatePreventsEmptyGCSBucketInProduction(t *testing.T) {
 	t.Setenv("GCP_PROJECT_ID", "")
 	t.Setenv("USE_IN_MEMORY_STORE", "")
 	t.Setenv("GCS_BUCKET", "")
+	t.Setenv("WRITE_LEASE_SECONDS", "")
+	t.Setenv("PACK_DELETE_GRACE_SECONDS", "")
 	devCfg := LoadFromEnv()
 	if !devCfg.UseInMemoryStore {
 		t.Fatalf("expected UseInMemoryStore=true when GCP_PROJECT_ID is empty")
+	}
+	if devCfg.WriteLeaseDuration != 90*time.Second {
+		t.Fatalf("expected default WriteLeaseDuration=90s, got %v", devCfg.WriteLeaseDuration)
+	}
+	if devCfg.PackDeleteGracePeriod != 5*time.Minute {
+		t.Fatalf("expected default PackDeleteGracePeriod=5m, got %v", devCfg.PackDeleteGracePeriod)
 	}
 	if err := devCfg.Validate(); err != nil {
 		t.Fatalf("expected local dev config to pass Validate(), got: %v", err)

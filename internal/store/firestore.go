@@ -345,6 +345,40 @@ func (fs *FirestoreStore) AcquireWriteLease(ctx context.Context, repoID, holder 
 	return currentGen, nil
 }
 
+func (fs *FirestoreStore) RenewWriteLease(ctx context.Context, repoID, holder string, ttl time.Duration) error {
+	if strings.TrimSpace(holder) == "" {
+		return ErrLeaseLocked
+	}
+	docRef := fs.repoDoc(repoID)
+	err := fs.client.RunTransaction(ctx, func(ctx context.Context, tx *firestore.Transaction) error {
+		snap, err := tx.Get(docRef)
+		if err != nil {
+			if status.Code(err) == codes.NotFound {
+				return ErrNotFound
+			}
+			return err
+		}
+		var repo Repository
+		if err := snap.DataTo(&repo); err != nil {
+			return err
+		}
+		if repo.Packs == nil {
+			repo.Packs = []string{}
+		}
+		if repo.LockHolder != holder {
+			return fmt.Errorf("%w: lease no longer owned by %s", ErrLeaseLocked, holder)
+		}
+		repo.LockExpiresAt = time.Now().UTC().Add(ttl)
+		return tx.Set(docRef, &repo)
+	})
+	if err != nil {
+		wrapped := fs.wrapError("RenewWriteLease", repoID, err)
+		fs.logError(ctx, "RenewWriteLease", wrapped, slog.String("repoId", repoID), slog.String("holder", holder))
+		return wrapped
+	}
+	return nil
+}
+
 func (fs *FirestoreStore) ReleaseWriteLease(ctx context.Context, repoID, holder string) error {
 	docRef := fs.repoDoc(repoID)
 	err := fs.client.RunTransaction(ctx, func(ctx context.Context, tx *firestore.Transaction) error {
@@ -398,7 +432,7 @@ func (fs *FirestoreStore) CommitRepoFlush(ctx context.Context, repoID, holder st
 			return fmt.Errorf("%w: expected generation %d, got %d", ErrCASConflict, expectedGen, repo.Generation)
 		}
 		now := time.Now().UTC()
-		if !repo.LockExpiresAt.IsZero() && repo.LockExpiresAt.After(now) && repo.LockHolder != "" && repo.LockHolder != holder {
+		if repo.LockHolder != "" && repo.LockHolder != holder {
 			return ErrLeaseLocked
 		}
 
@@ -438,6 +472,7 @@ func (fs *FirestoreStore) CommitRepoFlush(ctx context.Context, repoID, holder st
 			}
 		}
 
+		repo.RetiredPacks = updateRetiredPacksOnCommit(repo.Packs, packs, repo.RetiredPacks, now)
 		repo.Generation++
 		repo.Packs = append([]string{}, packs...)
 		if defaultBranch != "" {
@@ -450,7 +485,7 @@ func (fs *FirestoreStore) CommitRepoFlush(ctx context.Context, repoID, holder st
 		if err := tx.Set(docRef, &repo); err != nil {
 			return err
 		}
-		updatedRepo = &repo
+		updatedRepo = cloneRepo(&repo)
 		return nil
 	})
 	if err != nil {
@@ -459,6 +494,62 @@ func (fs *FirestoreStore) CommitRepoFlush(ctx context.Context, repoID, holder st
 		return nil, wrapped
 	}
 	return updatedRepo, nil
+}
+
+func (fs *FirestoreStore) PruneRetiredPacks(ctx context.Context, repoID string, packBases []string) error {
+	if len(packBases) == 0 {
+		return nil
+	}
+	docRef := fs.repoDoc(repoID)
+	err := fs.client.RunTransaction(ctx, func(ctx context.Context, tx *firestore.Transaction) error {
+		snap, err := tx.Get(docRef)
+		if err != nil {
+			if status.Code(err) == codes.NotFound {
+				return ErrNotFound
+			}
+			return err
+		}
+		var repo Repository
+		if err := snap.DataTo(&repo); err != nil {
+			return err
+		}
+		if len(repo.RetiredPacks) == 0 {
+			return nil
+		}
+		if repo.Packs == nil {
+			repo.Packs = []string{}
+		}
+		activeSet := make(map[string]bool, len(repo.Packs))
+		for _, p := range repo.Packs {
+			activeSet[p] = true
+		}
+		changed := false
+		for _, p := range packBases {
+			if _, exists := repo.RetiredPacks[p]; exists {
+				delete(repo.RetiredPacks, p)
+				changed = true
+			}
+		}
+		for p := range repo.RetiredPacks {
+			if activeSet[p] {
+				delete(repo.RetiredPacks, p)
+				changed = true
+			}
+		}
+		if len(repo.RetiredPacks) == 0 {
+			repo.RetiredPacks = nil
+		}
+		if !changed {
+			return nil
+		}
+		return tx.Set(docRef, &repo)
+	})
+	if err != nil {
+		wrapped := fs.wrapError("PruneRetiredPacks", repoID, err)
+		fs.logError(ctx, "PruneRetiredPacks", wrapped, slog.String("repoId", repoID))
+		return wrapped
+	}
+	return nil
 }
 
 func (fs *FirestoreStore) GetRefs(ctx context.Context, repoID string) (map[string]string, error) {

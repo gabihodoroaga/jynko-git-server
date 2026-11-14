@@ -129,9 +129,20 @@ func (l *LocalObjectStorage) DeleteObject(_ context.Context, objectKey string) e
 	return nil
 }
 
+const (
+	// DefaultWriteLeaseDuration is the default TTL for a distributed repository write lease,
+	// renewed automatically in the background while a write session remains active.
+	DefaultWriteLeaseDuration = 90 * time.Second
+
+	// DefaultPackDeleteGracePeriod is how long superseded compacted `.pack`/`.idx` objects
+	// are retained in GCS before deletion so peer Cloud Run instances mid-hydration never 404.
+	DefaultPackDeleteGracePeriod = 5 * time.Minute
+)
+
 type writeSession struct {
-	holder  string
-	handled atomic.Bool
+	holder        string
+	handled       atomic.Bool
+	stopHeartbeat func()
 }
 
 type repoCacheEntry struct {
@@ -157,6 +168,7 @@ type SyncManager struct {
 	maxCacheBytes       int64
 	compactionThreshold int
 	leaseTTL            time.Duration
+	packDeleteGraceNs   atomic.Int64
 
 	entriesMu    sync.Mutex
 	entries      map[string]*repoCacheEntry
@@ -175,9 +187,9 @@ func NewSyncManager(meta MetadataStore, obj ObjectStorage, tmpReposDir string, m
 		compactionThreshold = 10
 	}
 	if leaseTTL <= 0 {
-		leaseTTL = 30 * time.Second
+		leaseTTL = DefaultWriteLeaseDuration
 	}
-	return &SyncManager{
+	sm := &SyncManager{
 		meta:                meta,
 		obj:                 obj,
 		tmpReposDir:         tmpReposDir,
@@ -185,7 +197,22 @@ func NewSyncManager(meta MetadataStore, obj ObjectStorage, tmpReposDir string, m
 		compactionThreshold: compactionThreshold,
 		leaseTTL:            leaseTTL,
 		entries:             make(map[string]*repoCacheEntry),
-	}, nil
+	}
+	sm.packDeleteGraceNs.Store(int64(DefaultPackDeleteGracePeriod))
+	return sm, nil
+}
+
+// SetPackDeleteGracePeriod configures how long compacted/superseded GCS packs are kept before garbage collection.
+func (s *SyncManager) SetPackDeleteGracePeriod(d time.Duration) {
+	if d < 0 {
+		d = 0
+	}
+	s.packDeleteGraceNs.Store(int64(d))
+}
+
+// PackDeleteGracePeriod returns the configured retention grace window for superseded GCS packs.
+func (s *SyncManager) PackDeleteGracePeriod() time.Duration {
+	return time.Duration(s.packDeleteGraceNs.Load())
 }
 
 // SetAfterFlushHook registers a callback invoked after FlushHydratedRepo succeeds (used for CSR Write-Through Mirroring).
@@ -259,6 +286,12 @@ func (s *SyncManager) hydrateEntryToRepoLocked(ctx context.Context, entry *repoC
 	s.entriesMu.Unlock()
 
 	s.evictLRUIfNeeded(repoID)
+
+	if hasExpiredRetiredPacks(repo, s.PackDeleteGracePeriod(), time.Now().UTC()) {
+		sweepCtx, sweepCancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+		_, _ = s.sweepRepoRetiredPacks(sweepCtx, repo)
+		sweepCancel()
+	}
 	return nil
 }
 
@@ -353,8 +386,55 @@ func (s *SyncManager) invalidateEntryLocked(entry *repoCacheEntry) {
 	s.entriesMu.Unlock()
 }
 
+func leaseRenewalInterval(leaseTTL time.Duration) time.Duration {
+	interval := leaseTTL / 3
+	if interval < 20*time.Millisecond {
+		interval = 20 * time.Millisecond
+	}
+	return interval
+}
+
+func (s *SyncManager) startLeaseHeartbeat(repoID, holder string) func() {
+	hbCtx, hbCancel := context.WithCancel(context.Background())
+	hbDone := make(chan struct{})
+	interval := leaseRenewalInterval(s.leaseTTL)
+
+	go func() {
+		defer close(hbDone)
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+
+		rpcTimeout := s.leaseTTL / 2
+		if rpcTimeout < time.Second {
+			rpcTimeout = time.Second
+		}
+
+		for {
+			select {
+			case <-hbCtx.Done():
+				return
+			case <-ticker.C:
+				renewCtx, cancel := context.WithTimeout(hbCtx, rpcTimeout)
+				err := s.meta.RenewWriteLease(renewCtx, repoID, holder, s.leaseTTL)
+				cancel()
+				if errors.Is(err, ErrLeaseLocked) || errors.Is(err, ErrNotFound) {
+					return
+				}
+			}
+		}
+	}()
+
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			hbCancel()
+			<-hbDone
+		})
+	}
+}
+
 // HydrateForWrite acquires a Firestore distributed write lease AND the local exclusive write lock (`entry.rwMu.Lock()`),
-// ensuring all in-flight readers drain before `repoDir` is mutated.
+// ensuring all in-flight readers drain before `repoDir` is mutated, while automatically renewing the lease in the background.
 // Callers that commit via FlushHydratedRepo should call `releaseRef()` when completely done accessing `repoDir`;
 // callers may safely `defer abort()`, which invalidates uncommitted `/tmp` state and releases locks if not committed.
 func (s *SyncManager) HydrateForWrite(ctx context.Context, repoID, holder string) (string, *Repository, int64, func(), func(), error) {
@@ -366,7 +446,10 @@ func (s *SyncManager) HydrateForWrite(ctx context.Context, repoID, holder string
 		return "", nil, 0, nil, nil, err
 	}
 
+	stopHeartbeat := s.startLeaseHeartbeat(repoID, holder)
+
 	releaseLease := func() {
+		stopHeartbeat()
 		cleanupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		_ = s.meta.ReleaseWriteLease(cleanupCtx, repoID, holder)
 		cancel()
@@ -404,11 +487,15 @@ func (s *SyncManager) HydrateForWrite(ctx context.Context, repoID, holder string
 		s.touchEntry(entry)
 	}
 
-	ws := &writeSession{holder: holder}
+	ws := &writeSession{
+		holder:        holder,
+		stopHeartbeat: stopHeartbeat,
+	}
 	entry.activeWrite.Store(ws)
 
 	var unlocked atomic.Bool
 	releaseRef := func() {
+		stopHeartbeat()
 		if unlocked.CompareAndSwap(false, true) {
 			entry.activeWrite.CompareAndSwap(ws, nil)
 			s.touchEntry(entry)
@@ -419,6 +506,7 @@ func (s *SyncManager) HydrateForWrite(ctx context.Context, repoID, holder string
 
 	abort := func() {
 		if ws.handled.CompareAndSwap(false, true) {
+			stopHeartbeat()
 			if unlocked.CompareAndSwap(false, true) {
 				entry.activeWrite.CompareAndSwap(ws, nil)
 				s.invalidateEntryLocked(entry)
@@ -438,16 +526,19 @@ func (s *SyncManager) HydrateForWrite(ctx context.Context, repoID, holder string
 
 // FlushHydratedRepo packs newly written objects in `/tmp` (incrementally or with full compaction if >= threshold),
 // uploads new `.pack`/`.idx` files to GCS, commits the updated `refs` and `packs` in a Firestore transaction,
-// and optionally releases the active session via `releaseFn`. On any failure, uncommitted `/tmp` state and orphan GCS packs are cleaned up.
+// sweeps any retired GCS packs past their grace window, and optionally releases the active session via `releaseFn`.
+// On any failure, uncommitted `/tmp` state and orphan GCS packs are cleaned up.
 func (s *SyncManager) FlushHydratedRepo(ctx context.Context, repoID, holder, updatedByEmail string, leaseGen int64, releaseFn func()) (*Repository, error) {
 	if releaseFn != nil {
 		defer releaseFn()
 	}
 
 	entry := s.getEntry(repoID)
+	var stopHeartbeat func()
 	if ws := entry.activeWrite.Load(); ws != nil && ws.holder == holder {
 		// Write session from HydrateForWrite already owns entry.rwMu.Lock().
 		ws.handled.Store(true)
+		stopHeartbeat = ws.stopHeartbeat
 	} else {
 		entry.rwMu.Lock()
 		defer entry.rwMu.Unlock()
@@ -455,6 +546,9 @@ func (s *SyncManager) FlushHydratedRepo(ctx context.Context, repoID, holder, upd
 
 	var uploadedPacks []string
 	failFlush := func(flushErr error) (*Repository, error) {
+		if stopHeartbeat != nil {
+			stopHeartbeat()
+		}
 		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 		defer cancel()
 
@@ -479,7 +573,6 @@ func (s *SyncManager) FlushHydratedRepo(ctx context.Context, repoID, holder, upd
 	}
 
 	// Decide between incremental repack (`git repack -d`) and full compaction (`git repack -ad`).
-	compacted := false
 	hasLoose, err := hasLooseObjects(repoDir)
 	if err != nil {
 		return failFlush(err)
@@ -489,7 +582,6 @@ func (s *SyncManager) FlushHydratedRepo(ctx context.Context, repoID, holder, upd
 		if err := repackAll(ctx, repoDir); err != nil {
 			return failFlush(err)
 		}
-		compacted = true
 	} else if hasLoose {
 		if err := repackIncremental(ctx, repoDir); err != nil {
 			return failFlush(err)
@@ -537,7 +629,12 @@ func (s *SyncManager) FlushHydratedRepo(ctx context.Context, repoID, holder, upd
 		}
 	}
 
-	// Commit atomic transaction in Firestore.
+	// Stop the lease heartbeat before committing so no background renewal races with the commit transaction.
+	if stopHeartbeat != nil {
+		stopHeartbeat()
+	}
+
+	// Commit atomic transaction in Firestore (which also records any superseded packs into RetiredPacks).
 	updatedRepo, err := s.meta.CommitRepoFlush(ctx, repoID, holder, leaseGen, currentPacks, currentRefs, defaultBranch, updatedByEmail)
 	if err != nil {
 		return failFlush(err)
@@ -546,19 +643,10 @@ func (s *SyncManager) FlushHydratedRepo(ctx context.Context, repoID, holder, upd
 	// Rewrite packed-refs cleanly so local repo is canonical.
 	_ = writePackedRefs(repoDir, currentRefs, updatedRepo.DefaultBranch)
 
-	// If compaction consolidated old packs, delete superseded packs from GCS after Firestore commit succeeded.
-	if compacted {
-		currentSet := make(map[string]bool, len(currentPacks))
-		for _, p := range currentPacks {
-			currentSet[p] = true
-		}
-		for oldPack := range oldPacksSet {
-			if !currentSet[oldPack] {
-				_ = s.obj.DeleteObject(ctx, packObjectKey(repoID, oldPack, ".pack"))
-				_ = s.obj.DeleteObject(ctx, packObjectKey(repoID, oldPack, ".idx"))
-			}
-		}
-	}
+	// Sweep only retired GCS packs whose grace window has elapsed so peer instances mid-download never hit 404.
+	sweepCtx, sweepCancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+	_, _ = s.sweepRepoRetiredPacks(sweepCtx, updatedRepo)
+	sweepCancel()
 
 	sizeBytes := measureDirSize(repoDir)
 	s.entriesMu.Lock()
@@ -574,6 +662,103 @@ func (s *SyncManager) FlushHydratedRepo(ctx context.Context, repoID, holder, upd
 	}
 
 	return updatedRepo, nil
+}
+
+// SweepRetiredPacks deletes any retired GCS `.pack`/`.idx` objects for `repoID` whose retention grace window
+// has elapsed and prunes their entries from `Repository.RetiredPacks`. Returns the number of pack pairs deleted.
+func (s *SyncManager) SweepRetiredPacks(ctx context.Context, repoID string) (int, error) {
+	repo, err := s.meta.GetRepository(ctx, repoID)
+	if err != nil {
+		return 0, err
+	}
+	return s.sweepRepoRetiredPacks(ctx, repo)
+}
+
+func hasExpiredRetiredPacks(repo *Repository, grace time.Duration, now time.Time) bool {
+	if repo == nil || len(repo.RetiredPacks) == 0 {
+		return false
+	}
+	activeSet := make(map[string]bool, len(repo.Packs))
+	for _, p := range repo.Packs {
+		activeSet[p] = true
+	}
+	for packBase, retiredAt := range repo.RetiredPacks {
+		if activeSet[packBase] {
+			return true
+		}
+		if grace <= 0 || !now.Before(retiredAt.Add(grace)) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *SyncManager) sweepRepoRetiredPacks(ctx context.Context, repo *Repository) (int, error) {
+	if repo == nil || len(repo.RetiredPacks) == 0 {
+		return 0, nil
+	}
+	grace := s.PackDeleteGracePeriod()
+	now := time.Now().UTC()
+	if !hasExpiredRetiredPacks(repo, grace, now) {
+		return 0, nil
+	}
+
+	activeSet := make(map[string]bool, len(repo.Packs))
+	for _, p := range repo.Packs {
+		activeSet[p] = true
+	}
+
+	packBases := make([]string, 0, len(repo.RetiredPacks))
+	for packBase := range repo.RetiredPacks {
+		packBases = append(packBases, packBase)
+	}
+	sort.Strings(packBases)
+
+	var pruned []string
+	deletedCount := 0
+	var firstErr error
+
+	for _, packBase := range packBases {
+		if activeSet[packBase] {
+			pruned = append(pruned, packBase)
+			continue
+		}
+		retiredAt := repo.RetiredPacks[packBase]
+		if grace > 0 && now.Before(retiredAt.Add(grace)) {
+			continue
+		}
+		errPack := s.obj.DeleteObject(ctx, packObjectKey(repo.ID, packBase, ".pack"))
+		errIdx := s.obj.DeleteObject(ctx, packObjectKey(repo.ID, packBase, ".idx"))
+		if errPack != nil || errIdx != nil {
+			if firstErr == nil {
+				if errPack != nil {
+					firstErr = errPack
+				} else {
+					firstErr = errIdx
+				}
+			}
+			continue
+		}
+		deletedCount++
+		pruned = append(pruned, packBase)
+	}
+
+	if len(pruned) > 0 {
+		if err := s.meta.PruneRetiredPacks(ctx, repo.ID, pruned); err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+		} else {
+			for _, p := range pruned {
+				delete(repo.RetiredPacks, p)
+			}
+			if len(repo.RetiredPacks) == 0 {
+				repo.RetiredPacks = nil
+			}
+		}
+	}
+
+	return deletedCount, firstErr
 }
 
 // WithWriteLockAndFlush acquires the write lease, hydrates the repo into `/tmp`, runs `mutateFn`,

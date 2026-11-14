@@ -18,10 +18,11 @@ type Config struct {
 	EnvPrefix           string
 	GCSBucket           string
 	TmpReposDir         string
-	MaxTmpCacheMB       int64
-	CompactionThreshold  int
-	WriteLeaseDuration   time.Duration
-	IAPAudience          string
+	MaxTmpCacheMB         int64
+	CompactionThreshold   int
+	WriteLeaseDuration    time.Duration
+	PackDeleteGracePeriod time.Duration
+	IAPAudience           string
 	AllowedOIDCAudiences []string
 	AllowedCORSOrigins   []string
 	AllowDevAuth         bool
@@ -96,10 +97,11 @@ func LoadFromEnv() *Config {
 		EnvPrefix:            NormalizeEnvPrefix(envPrefix),
 		GCSBucket:            rawBucket,
 		TmpReposDir:         getEnv("TMP_REPOS_DIR", "/tmp/git-cloud-repos"),
-		MaxTmpCacheMB:       getEnvInt64("MAX_TMP_CACHE_MB", 750),
-		CompactionThreshold:  int(getEnvInt64("PACK_COMPACTION_THRESHOLD", 10)),
-		WriteLeaseDuration:   time.Duration(getEnvInt64("WRITE_LEASE_SECONDS", 30)) * time.Second,
-		IAPAudience:          strings.TrimSpace(getEnv("IAP_AUDIENCE", "")),
+		MaxTmpCacheMB:         getEnvInt64("MAX_TMP_CACHE_MB", 750),
+		CompactionThreshold:   int(getEnvInt64("PACK_COMPACTION_THRESHOLD", 10)),
+		WriteLeaseDuration:    time.Duration(getEnvInt64("WRITE_LEASE_SECONDS", 90)) * time.Second,
+		PackDeleteGracePeriod: time.Duration(getEnvInt64("PACK_DELETE_GRACE_SECONDS", 300)) * time.Second,
+		IAPAudience:           strings.TrimSpace(getEnv("IAP_AUDIENCE", "")),
 		AllowedOIDCAudiences: getEnvCSV("ALLOWED_OIDC_AUDIENCES"),
 		AllowedCORSOrigins:   getEnvCSV("ALLOWED_CORS_ORIGINS"),
 		AllowDevAuth:         getEnvBool("ALLOW_DEV_AUTH", false),

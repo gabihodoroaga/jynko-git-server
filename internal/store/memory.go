@@ -136,6 +136,47 @@ func (m *MemoryStore) persistLocked() {
 	}
 }
 
+func cloneRetiredPacks(src map[string]time.Time) map[string]time.Time {
+	if len(src) == 0 {
+		return nil
+	}
+	out := make(map[string]time.Time, len(src))
+	for k, v := range src {
+		out[k] = v
+	}
+	return out
+}
+
+func updateRetiredPacksOnCommit(existingPacks, newPacks []string, existingRetired map[string]time.Time, now time.Time) map[string]time.Time {
+	newSet := make(map[string]bool, len(newPacks))
+	for _, p := range newPacks {
+		newSet[p] = true
+	}
+
+	var out map[string]time.Time
+	ensureOut := func() {
+		if out == nil {
+			out = make(map[string]time.Time)
+		}
+	}
+
+	for packBase, retiredAt := range existingRetired {
+		if !newSet[packBase] {
+			ensureOut()
+			out[packBase] = retiredAt
+		}
+	}
+	for _, oldPack := range existingPacks {
+		if !newSet[oldPack] {
+			ensureOut()
+			if _, exists := out[oldPack]; !exists {
+				out[oldPack] = now
+			}
+		}
+	}
+	return out
+}
+
 func cloneRepo(r *Repository) *Repository {
 	if r == nil {
 		return nil
@@ -146,10 +187,11 @@ func cloneRepo(r *Repository) *Repository {
 	} else {
 		cp.Packs = []string{}
 	}
+	cp.RetiredPacks = cloneRetiredPacks(r.RetiredPacks)
 	return &cp
 }
 
-// preserveProtectedRepoFields restores identity, Git storage (`Generation`, `Packs`), and distributed
+// preserveProtectedRepoFields restores identity, Git storage (`Generation`, `Packs`, `RetiredPacks`), and distributed
 // write-lease (`LockHolder`, `LockExpiresAt`) fields from the live snapshot so metadata updates never clobber pushes.
 func preserveProtectedRepoFields(dst, existing *Repository) {
 	dst.ID = existing.ID
@@ -163,6 +205,7 @@ func preserveProtectedRepoFields(dst, existing *Repository) {
 	} else {
 		dst.Packs = []string{}
 	}
+	dst.RetiredPacks = cloneRetiredPacks(existing.RetiredPacks)
 	dst.LockHolder = existing.LockHolder
 	dst.LockExpiresAt = existing.LockExpiresAt
 }
@@ -345,6 +388,24 @@ func (m *MemoryStore) AcquireWriteLease(_ context.Context, repoID, holder string
 	return r.Generation, nil
 }
 
+func (m *MemoryStore) RenewWriteLease(_ context.Context, repoID, holder string, ttl time.Duration) error {
+	if strings.TrimSpace(holder) == "" {
+		return ErrLeaseLocked
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	r, ok := m.repos[repoID]
+	if !ok {
+		return ErrNotFound
+	}
+	if r.LockHolder != holder {
+		return fmt.Errorf("%w: lease no longer owned by %s", ErrLeaseLocked, holder)
+	}
+	r.LockExpiresAt = time.Now().UTC().Add(ttl)
+	return nil
+}
+
 func (m *MemoryStore) ReleaseWriteLease(_ context.Context, repoID, holder string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -372,10 +433,11 @@ func (m *MemoryStore) CommitRepoFlush(_ context.Context, repoID, holder string, 
 		return nil, fmt.Errorf("%w: expected generation %d, got %d", ErrCASConflict, expectedGen, r.Generation)
 	}
 	now := time.Now().UTC()
-	if !r.LockExpiresAt.IsZero() && r.LockExpiresAt.After(now) && r.LockHolder != "" && r.LockHolder != holder {
+	if r.LockHolder != "" && r.LockHolder != holder {
 		return nil, ErrLeaseLocked
 	}
 
+	r.RetiredPacks = updateRetiredPacksOnCommit(r.Packs, packs, r.RetiredPacks, now)
 	r.Generation++
 	r.Packs = append([]string{}, packs...)
 	if defaultBranch != "" {
@@ -401,6 +463,46 @@ func (m *MemoryStore) CommitRepoFlush(_ context.Context, repoID, holder string, 
 	m.refs[repoID] = newRefsMap
 	m.persistLocked()
 	return cloneRepo(r), nil
+}
+
+func (m *MemoryStore) PruneRetiredPacks(_ context.Context, repoID string, packBases []string) error {
+	if len(packBases) == 0 {
+		return nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	r, ok := m.repos[repoID]
+	if !ok {
+		return ErrNotFound
+	}
+	if len(r.RetiredPacks) == 0 {
+		return nil
+	}
+	activeSet := make(map[string]bool, len(r.Packs))
+	for _, p := range r.Packs {
+		activeSet[p] = true
+	}
+	changed := false
+	for _, p := range packBases {
+		if _, exists := r.RetiredPacks[p]; exists {
+			delete(r.RetiredPacks, p)
+			changed = true
+		}
+	}
+	for p := range r.RetiredPacks {
+		if activeSet[p] {
+			delete(r.RetiredPacks, p)
+			changed = true
+		}
+	}
+	if len(r.RetiredPacks) == 0 {
+		r.RetiredPacks = nil
+	}
+	if changed {
+		m.persistLocked()
+	}
+	return nil
 }
 
 func (m *MemoryStore) GetRefs(_ context.Context, repoID string) (map[string]string, error) {

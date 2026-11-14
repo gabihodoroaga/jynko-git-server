@@ -677,3 +677,190 @@ func TestUpdateAndMutateRepositoryPreservePushAndLeaseState(t *testing.T) {
 	}
 	_ = meta.ReleaseWriteLease(ctx, repo.ID, "push-in-flight")
 }
+
+func TestWriteLeaseHeartbeatRenewalAndDeferredPackDeletion(t *testing.T) {
+	ctx := context.Background()
+	rootDir := t.TempDir()
+	gcsMockDir := filepath.Join(rootDir, "gcs-bucket")
+	instance1Tmp := filepath.Join(rootDir, "instance1-tmp")
+	peerTmp := filepath.Join(rootDir, "peer-tmp")
+	instance3Tmp := filepath.Join(rootDir, "instance3-tmp")
+	workDir := filepath.Join(rootDir, "work")
+
+	meta := NewMemoryStore()
+	objStore, err := NewLocalObjectStorage(gcsMockDir)
+	if err != nil {
+		t.Fatalf("NewLocalObjectStorage: %v", err)
+	}
+
+	// Short 90ms leaseTTL (renews every ~30ms) + compactionThreshold=3 + 250ms pack deletion grace period.
+	sync1, err := NewSyncManager(meta, objStore, instance1Tmp, 500, 3, 90*time.Millisecond)
+	if err != nil {
+		t.Fatalf("NewSyncManager: %v", err)
+	}
+	sync1.SetPackDeleteGracePeriod(250 * time.Millisecond)
+
+	repo := &Repository{
+		Owner:         "alice",
+		OwnerEmail:    "alice@company.com",
+		Name:          "long-push-repo",
+		Visibility:    VisibilityPrivate,
+		DefaultBranch: "refs/heads/main",
+	}
+	if err := meta.CreateRepository(ctx, repo); err != nil {
+		t.Fatalf("CreateRepository: %v", err)
+	}
+
+	// 1. Push 1 takes ~270ms (3x the 90ms leaseTTL!): heartbeat must keep lease alive and block rivals.
+	push1Repo, err := sync1.WithWriteLockAndFlush(ctx, repo.ID, "alice@company.com", func(repoDir string, _ *Repository) error {
+		runGitCmd(t, rootDir, "git", "clone", repoDir, workDir)
+		runGitCmd(t, workDir, "git", "config", "user.name", "Alice")
+		runGitCmd(t, workDir, "git", "config", "user.email", "alice@company.com")
+		runGitCmd(t, workDir, "git", "checkout", "-b", "main")
+		if err := os.WriteFile(filepath.Join(workDir, "f1.txt"), []byte("one\n"), 0o644); err != nil {
+			return err
+		}
+		runGitCmd(t, workDir, "git", "add", ".")
+		runGitCmd(t, workDir, "git", "commit", "-m", "Commit 1")
+		runGitCmd(t, workDir, "git", "push", "origin", "main")
+
+		// Sleep 180ms (2x leaseTTL) and verify rival cannot acquire or renew the lease!
+		time.Sleep(180 * time.Millisecond)
+		if _, lockErr := meta.AcquireWriteLease(ctx, repo.ID, "rival-writer", time.Second); !errors.Is(lockErr, ErrLeaseLocked) {
+			return fmt.Errorf("expected rival AcquireWriteLease to fail with ErrLeaseLocked after 2x leaseTTL, got %v", lockErr)
+		}
+		if renewErr := meta.RenewWriteLease(ctx, repo.ID, "rival-writer", time.Second); !errors.Is(renewErr, ErrLeaseLocked) {
+			return fmt.Errorf("expected rival RenewWriteLease to fail with ErrLeaseLocked, got %v", renewErr)
+		}
+
+		// Sleep another 90ms (3x leaseTTL total) before returning to FlushHydratedRepo.
+		time.Sleep(90 * time.Millisecond)
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("Push 1 with heartbeat renewal failed: %v", err)
+	}
+	if push1Repo.Generation != 1 || len(push1Repo.Packs) != 1 {
+		t.Fatalf("after Push 1 expected gen=1 and 1 pack, got gen=%d packs=%v", push1Repo.Generation, push1Repo.Packs)
+	}
+
+	// Verify heartbeat stopped cleanly after commit: rival can immediately acquire & release lease,
+	// and RenewWriteLease on a released lease returns ErrLeaseLocked (never re-acquires).
+	if _, err := meta.AcquireWriteLease(ctx, repo.ID, "post-commit-writer", time.Second); err != nil {
+		t.Fatalf("expected lease to be free after Push 1 commit, got: %v", err)
+	}
+	if err := meta.ReleaseWriteLease(ctx, repo.ID, "post-commit-writer"); err != nil {
+		t.Fatalf("ReleaseWriteLease: %v", err)
+	}
+	if err := meta.RenewWriteLease(ctx, repo.ID, "post-commit-writer", time.Second); !errors.Is(err, ErrLeaseLocked) {
+		t.Fatalf("expected RenewWriteLease after release to fail with ErrLeaseLocked, got %v", err)
+	}
+
+	// 2. Push 2 creates a 2nd incremental pack (Generation 2).
+	gen2Repo, err := sync1.WithWriteLockAndFlush(ctx, repo.ID, "alice@company.com", func(_ string, _ *Repository) error {
+		if err := os.WriteFile(filepath.Join(workDir, "f2.txt"), []byte("two\n"), 0o644); err != nil {
+			return err
+		}
+		runGitCmd(t, workDir, "git", "add", ".")
+		runGitCmd(t, workDir, "git", "commit", "-m", "Commit 2")
+		runGitCmd(t, workDir, "git", "push", "origin", "main")
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("Push 2 failed: %v", err)
+	}
+	if gen2Repo.Generation != 2 || len(gen2Repo.Packs) != 2 {
+		t.Fatalf("after Push 2 expected gen=2 and 2 packs, got gen=%d packs=%v", gen2Repo.Generation, gen2Repo.Packs)
+	}
+
+	// 3. Push 3 triggers compaction (compactionThreshold=3 -> consolidates into 1 pack, retiring the 2 older packs).
+	gen3Repo, err := sync1.WithWriteLockAndFlush(ctx, repo.ID, "alice@company.com", func(_ string, _ *Repository) error {
+		if err := os.WriteFile(filepath.Join(workDir, "f3.txt"), []byte("three\n"), 0o644); err != nil {
+			return err
+		}
+		runGitCmd(t, workDir, "git", "add", ".")
+		runGitCmd(t, workDir, "git", "commit", "-m", "Commit 3")
+		runGitCmd(t, workDir, "git", "push", "origin", "main")
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("Push 3 (compaction) failed: %v", err)
+	}
+	if gen3Repo.Generation != 3 || len(gen3Repo.Packs) != 1 {
+		t.Fatalf("after Push 3 expected gen=3 and 1 consolidated pack, got gen=%d packs=%v", gen3Repo.Generation, gen3Repo.Packs)
+	}
+	if len(gen3Repo.RetiredPacks) != 2 {
+		t.Fatalf("expected 2 retired packs recorded during grace window, got %v", gen3Repo.RetiredPacks)
+	}
+
+	// Verify all 3 pack pairs (6 files: 2 retired + 1 active) STILL exist in GCS during the grace window,
+	// so a peer Cloud Run instance mid-download of Generation 2's packs succeeds without 404!
+	gcsPackDir := filepath.Join(gcsMockDir, "repos", repo.ID, "packs")
+	entriesDuringGrace, err := os.ReadDir(gcsPackDir)
+	if err != nil {
+		t.Fatalf("ReadDir gcsPackDir during grace: %v", err)
+	}
+	if len(entriesDuringGrace) != 6 {
+		t.Fatalf("expected 6 files (3 pack pairs) in GCS during grace window, got %d", len(entriesDuringGrace))
+	}
+
+	peerSync, err := NewSyncManager(meta, objStore, peerTmp, 500, 3, time.Second)
+	if err != nil {
+		t.Fatalf("NewSyncManager peer: %v", err)
+	}
+	peerRepoDir := peerSync.RepoDir(repo.ID)
+	if err := initBareRepo(ctx, peerRepoDir, gen2Repo.DefaultBranch); err != nil {
+		t.Fatalf("initBareRepo peer: %v", err)
+	}
+	if err := peerSync.syncPacksFromGCS(ctx, repo.ID, peerRepoDir, gen2Repo.Packs); err != nil {
+		t.Fatalf("in-flight peer syncPacksFromGCS for pre-compaction Generation 2 failed: %v", err)
+	}
+
+	// Verify MutateRepository preserves RetiredPacks during the grace window.
+	if _, err := meta.MutateRepository(ctx, repo.ID, func(cur *Repository) error {
+		cur.Description = "metadata update during grace window"
+		cur.RetiredPacks = nil
+		return nil
+	}); err != nil {
+		t.Fatalf("MutateRepository during grace: %v", err)
+	}
+
+	// 4. Wait for the 250ms grace window to expire, then hydrate on cold instance 3 and verify sweep deletes retired packs!
+	time.Sleep(280 * time.Millisecond)
+
+	sync3, err := NewSyncManager(meta, objStore, instance3Tmp, 500, 3, time.Second)
+	if err != nil {
+		t.Fatalf("NewSyncManager 3: %v", err)
+	}
+	sync3.SetPackDeleteGracePeriod(250 * time.Millisecond)
+
+	hydratedDir, _, release3, err := sync3.HydrateRepo(ctx, repo.ID)
+	if err != nil {
+		t.Fatalf("HydrateRepo on instance 3 after grace window failed: %v", err)
+	}
+	if out, err := runStoreGit(ctx, hydratedDir, "show", "refs/heads/main:f3.txt"); err != nil || strings.TrimSpace(out) != "three" {
+		release3()
+		t.Fatalf("unexpected f3.txt content after sweep: out=%q err=%v", out, err)
+	}
+	release3()
+
+	entriesAfterSweep, err := os.ReadDir(gcsPackDir)
+	if err != nil {
+		t.Fatalf("ReadDir gcsPackDir after sweep: %v", err)
+	}
+	if len(entriesAfterSweep) != 2 {
+		var names []string
+		for _, e := range entriesAfterSweep {
+			names = append(names, e.Name())
+		}
+		t.Fatalf("expected only 2 files (1 active pack + 1 idx) in GCS after grace window sweep, got %d: %v", len(entriesAfterSweep), names)
+	}
+
+	afterSweepRepo, err := meta.GetRepository(ctx, repo.ID)
+	if err != nil {
+		t.Fatalf("GetRepository after sweep: %v", err)
+	}
+	if len(afterSweepRepo.RetiredPacks) != 0 {
+		t.Fatalf("expected RetiredPacks to be pruned after sweep, got %v", afterSweepRepo.RetiredPacks)
+	}
+}

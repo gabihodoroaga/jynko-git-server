@@ -50,10 +50,11 @@ type Repository struct {
 	Name                   string    `firestore:"name" json:"name"`
 	Description            string    `firestore:"description" json:"description"`
 	Visibility             string    `firestore:"visibility" json:"visibility"` // "private" | "internal"
-	DefaultBranch          string    `firestore:"defaultBranch" json:"defaultBranch"`
-	Generation             int64     `firestore:"generation" json:"generation"`
-	Packs                  []string  `firestore:"packs" json:"packs"`
-	AllowMergeCommit       bool      `firestore:"allowMergeCommit" json:"allowMergeCommit"`
+	DefaultBranch          string               `firestore:"defaultBranch" json:"defaultBranch"`
+	Generation             int64                `firestore:"generation" json:"generation"`
+	Packs                  []string             `firestore:"packs" json:"packs"`
+	RetiredPacks           map[string]time.Time `firestore:"retiredPacks,omitempty" json:"retiredPacks,omitempty"`
+	AllowMergeCommit       bool                 `firestore:"allowMergeCommit" json:"allowMergeCommit"`
 	AllowSquashMerge       bool      `firestore:"allowSquashMerge" json:"allowSquashMerge"`
 	DefaultMergeStrategy   string    `firestore:"defaultMergeStrategy" json:"defaultMergeStrategy"` // "merge" | "squash"
 	AutoDeleteSourceBranch bool      `firestore:"autoDeleteSourceBranch" json:"autoDeleteSourceBranch"`
@@ -247,8 +248,10 @@ type MetadataStore interface {
 
 	// Distributed Write Lease & Atomic Ref/Pack Flush
 	AcquireWriteLease(ctx context.Context, repoID, holder string, ttl time.Duration) (int64, error)
+	RenewWriteLease(ctx context.Context, repoID, holder string, ttl time.Duration) error
 	ReleaseWriteLease(ctx context.Context, repoID, holder string) error
 	CommitRepoFlush(ctx context.Context, repoID, holder string, expectedGen int64, packs []string, refs map[string]string, defaultBranch, updatedByEmail string) (*Repository, error)
+	PruneRetiredPacks(ctx context.Context, repoID string, packBases []string) error
 
 	// References
 	GetRefs(ctx context.Context, repoID string) (map[string]string, error)

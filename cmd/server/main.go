@@ -123,6 +123,7 @@ func main() {
 		slog.ErrorContext(ctx, "failed to initialize SyncManager", slog.Any("error", err))
 		os.Exit(1)
 	}
+	syncMgr.SetPackDeleteGracePeriod(cfg.PackDeleteGracePeriod)
 
 	if !cfg.AllowDevAuth && cfg.IAPAudience == "" && len(cfg.AllowedOIDCAudiences) == 0 {
 		slog.WarnContext(ctx, "neither IAP_AUDIENCE nor ALLOWED_OIDC_AUDIENCES is set while ALLOW_DEV_AUTH=false; all authenticated requests will be rejected with 401")
