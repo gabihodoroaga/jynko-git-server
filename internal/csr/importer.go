@@ -327,15 +327,20 @@ func (s *Service) ImportRepository(ctx context.Context, req ImportRequest) (*sto
 		return nil, fmt.Errorf("import csr repo %s/%s: %w", req.GCPProject, req.CSRRepoName, err)
 	}
 
-	updatedRepo.CSRProject = req.GCPProject
-	updatedRepo.CSRRepoName = req.CSRRepoName
-	updatedRepo.CSRWriteThroughMirror = req.EnableWriteThroughMirror
-	updatedRepo.CSRLastSyncedAt = time.Now().UTC()
-	updatedRepo.CSRLastSyncStatus = "imported"
-	if err := s.meta.UpdateRepository(ctx, updatedRepo); err != nil {
+	syncedAt := time.Now().UTC()
+	finalRepo, err := s.meta.MutateRepository(ctx, repoID, func(cur *store.Repository) error {
+		cur.CSRProject = req.GCPProject
+		cur.CSRRepoName = req.CSRRepoName
+		cur.CSRWriteThroughMirror = req.EnableWriteThroughMirror
+		cur.CSRLastSyncedAt = syncedAt
+		cur.CSRLastSyncStatus = "imported"
+		return nil
+	})
+	if err != nil {
 		return nil, err
 	}
-	return updatedRepo, nil
+	_ = updatedRepo
+	return finalRepo, nil
 }
 
 func gitFetchAllFromCSR(ctx context.Context, repoDir, sourceURL, bearerToken string) error {

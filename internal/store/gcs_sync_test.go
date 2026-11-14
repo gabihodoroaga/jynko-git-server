@@ -569,3 +569,111 @@ func TestConcurrentReadersWritersAndCompactionRace(t *testing.T) {
 		}
 	}
 }
+
+func TestUpdateAndMutateRepositoryPreservePushAndLeaseState(t *testing.T) {
+	ctx := context.Background()
+	rootDir := t.TempDir()
+	gcsMockDir := filepath.Join(rootDir, "gcs-bucket")
+	tmpDir := filepath.Join(rootDir, "tmp-repos")
+	workDir := filepath.Join(rootDir, "work")
+
+	meta := NewMemoryStore()
+	objStore, err := NewLocalObjectStorage(gcsMockDir)
+	if err != nil {
+		t.Fatalf("NewLocalObjectStorage: %v", err)
+	}
+	syncMgr, err := NewSyncManager(meta, objStore, tmpDir, 500, 10, 30*time.Second)
+	if err != nil {
+		t.Fatalf("NewSyncManager: %v", err)
+	}
+
+	repo := &Repository{
+		Owner:         "alice",
+		OwnerEmail:    "alice@company.com",
+		Name:          "h3-transactional",
+		Description:   "Initial description",
+		Visibility:    VisibilityPrivate,
+		DefaultBranch: "refs/heads/main",
+	}
+	if err := meta.CreateRepository(ctx, repo); err != nil {
+		t.Fatalf("CreateRepository: %v", err)
+	}
+
+	// Capture a stale snapshot at Generation=0 BEFORE any push or write lease.
+	staleSnap, err := meta.GetRepository(ctx, repo.ID)
+	if err != nil {
+		t.Fatalf("GetRepository staleSnap: %v", err)
+	}
+
+	// Perform a real push so Generation=1 and Packs has 1 packfile.
+	flushed, err := syncMgr.WithWriteLockAndFlush(ctx, repo.ID, "alice@company.com", func(repoDir string, _ *Repository) error {
+		runGitCmd(t, rootDir, "git", "clone", repoDir, workDir)
+		runGitCmd(t, workDir, "git", "config", "user.name", "Alice")
+		runGitCmd(t, workDir, "git", "config", "user.email", "alice@company.com")
+		runGitCmd(t, workDir, "git", "checkout", "-b", "main")
+		if err := os.WriteFile(filepath.Join(workDir, "readme.txt"), []byte("gen1\n"), 0o644); err != nil {
+			return err
+		}
+		runGitCmd(t, workDir, "git", "add", ".")
+		runGitCmd(t, workDir, "git", "commit", "-m", "Push 1")
+		runGitCmd(t, workDir, "git", "push", "origin", "main")
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("WithWriteLockAndFlush: %v", err)
+	}
+	if flushed.Generation != 1 || len(flushed.Packs) != 1 {
+		t.Fatalf("expected gen=1 and 1 pack, got gen=%d packs=%v", flushed.Generation, flushed.Packs)
+	}
+
+	// Acquire an active write lease ("push-in-flight") while staleSnap calls UpdateRepository!
+	if _, err := meta.AcquireWriteLease(ctx, repo.ID, "push-in-flight", 30*time.Second); err != nil {
+		t.Fatalf("AcquireWriteLease: %v", err)
+	}
+
+	staleSnap.Description = "Updated from stale snapshot"
+	staleSnap.Visibility = VisibilityInternal
+	if err := meta.UpdateRepository(ctx, staleSnap); err != nil {
+		t.Fatalf("UpdateRepository(staleSnap): %v", err)
+	}
+
+	// Verify neither Generation, Packs, nor active LockHolder was clobbered!
+	afterUpdate, err := meta.GetRepository(ctx, repo.ID)
+	if err != nil {
+		t.Fatalf("GetRepository afterUpdate: %v", err)
+	}
+	if afterUpdate.Generation != 1 || len(afterUpdate.Packs) != 1 || afterUpdate.Packs[0] != flushed.Packs[0] {
+		t.Fatalf("UpdateRepository clobbered push state: got gen=%d packs=%v, want gen=1 packs=%v", afterUpdate.Generation, afterUpdate.Packs, flushed.Packs)
+	}
+	if afterUpdate.LockHolder != "push-in-flight" {
+		t.Fatalf("UpdateRepository clobbered active LockHolder: got %q, want %q", afterUpdate.LockHolder, "push-in-flight")
+	}
+	if afterUpdate.Description != "Updated from stale snapshot" || afterUpdate.Visibility != VisibilityInternal {
+		t.Fatalf("expected mutable fields to update, got desc=%q vis=%q", afterUpdate.Description, afterUpdate.Visibility)
+	}
+
+	// Verify MutateRepository also blocks accidental clobbering of protected fields inside callback.
+	mutated, err := meta.MutateRepository(ctx, repo.ID, func(cur *Repository) error {
+		cur.Generation = 999
+		cur.Packs = nil
+		cur.LockHolder = "hijacked"
+		cur.Owner = "mallory"
+		cur.CSRLastSyncStatus = "success"
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("MutateRepository: %v", err)
+	}
+	if mutated.Generation != 1 || len(mutated.Packs) != 1 || mutated.LockHolder != "push-in-flight" || mutated.Owner != "alice" {
+		t.Fatalf("MutateRepository failed to protect storage/lease/identity fields: %+v", mutated)
+	}
+	if mutated.CSRLastSyncStatus != "success" {
+		t.Fatalf("expected CSRLastSyncStatus=success, got %q", mutated.CSRLastSyncStatus)
+	}
+
+	// Verify concurrent writer is still blocked by "push-in-flight" lease until explicitly released.
+	if _, err := meta.AcquireWriteLease(ctx, repo.ID, "other-writer", 30*time.Second); !errors.Is(err, ErrLeaseLocked) {
+		t.Fatalf("expected ErrLeaseLocked while push-in-flight lease is active, got %v", err)
+	}
+	_ = meta.ReleaseWriteLease(ctx, repo.ID, "push-in-flight")
+}

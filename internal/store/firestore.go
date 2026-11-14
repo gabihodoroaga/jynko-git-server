@@ -206,18 +206,61 @@ func (fs *FirestoreStore) GetRepository(ctx context.Context, repoID string) (*Re
 }
 
 func (fs *FirestoreStore) UpdateRepository(ctx context.Context, repo *Repository) error {
-	if repo.Packs == nil {
-		repo.Packs = []string{}
+	if repo == nil {
+		return fmt.Errorf("%w: repository is nil", ErrInvalidIdentifier)
 	}
-	repo.UpdatedAt = time.Now().UTC()
-	collName := fs.RootCollectionName("repositories")
-	_, err := fs.repoDoc(repo.ID).Set(ctx, repo)
+	updated, err := fs.MutateRepository(ctx, repo.ID, func(cur *Repository) error {
+		copyMutableRepoFields(cur, repo)
+		return nil
+	})
 	if err != nil {
-		wrapped := fs.wrapError("UpdateRepository", repo.ID, err)
-		fs.logError(ctx, "UpdateRepository", wrapped, slog.String("repoId", repo.ID), slog.String("collection", collName))
-		return wrapped
+		return err
 	}
+	*repo = *updated
 	return nil
+}
+
+func (fs *FirestoreStore) MutateRepository(ctx context.Context, repoID string, mutateFn func(repo *Repository) error) (*Repository, error) {
+	if mutateFn == nil {
+		return fs.GetRepository(ctx, repoID)
+	}
+	collName := fs.RootCollectionName("repositories")
+	docRef := fs.repoDoc(repoID)
+	var updated *Repository
+
+	err := fs.client.RunTransaction(ctx, func(ctx context.Context, tx *firestore.Transaction) error {
+		snap, err := tx.Get(docRef)
+		if err != nil {
+			if status.Code(err) == codes.NotFound {
+				return ErrNotFound
+			}
+			return err
+		}
+		var existing Repository
+		if err := snap.DataTo(&existing); err != nil {
+			return err
+		}
+		if existing.Packs == nil {
+			existing.Packs = []string{}
+		}
+		candidate := cloneRepo(&existing)
+		if err := mutateFn(candidate); err != nil {
+			return err
+		}
+		preserveProtectedRepoFields(candidate, &existing)
+		candidate.UpdatedAt = time.Now().UTC()
+		if err := tx.Set(docRef, candidate); err != nil {
+			return err
+		}
+		updated = cloneRepo(candidate)
+		return nil
+	})
+	if err != nil {
+		wrapped := fs.wrapError("MutateRepository", repoID, err)
+		fs.logError(ctx, "MutateRepository", wrapped, slog.String("repoId", repoID), slog.String("collection", collName))
+		return nil, wrapped
+	}
+	return updated, nil
 }
 
 func (fs *FirestoreStore) ListRepositories(ctx context.Context, userEmail string) ([]*Repository, error) {
@@ -282,6 +325,9 @@ func (fs *FirestoreStore) AcquireWriteLease(ctx context.Context, repoID, holder 
 		if err := snap.DataTo(&repo); err != nil {
 			return err
 		}
+		if repo.Packs == nil {
+			repo.Packs = []string{}
+		}
 		now := time.Now().UTC()
 		if !repo.LockExpiresAt.IsZero() && repo.LockExpiresAt.After(now) && repo.LockHolder != "" && repo.LockHolder != holder {
 			return fmt.Errorf("%w by %s until %s", ErrLeaseLocked, repo.LockHolder, repo.LockExpiresAt.Format(time.RFC3339))
@@ -312,6 +358,9 @@ func (fs *FirestoreStore) ReleaseWriteLease(ctx context.Context, repoID, holder 
 		var repo Repository
 		if err := snap.DataTo(&repo); err != nil {
 			return err
+		}
+		if repo.Packs == nil {
+			repo.Packs = []string{}
 		}
 		if repo.LockHolder == holder || holder == "" {
 			repo.LockHolder = ""

@@ -141,8 +141,49 @@ func cloneRepo(r *Repository) *Repository {
 		return nil
 	}
 	cp := *r
-	cp.Packs = append([]string{}, r.Packs...)
+	if r.Packs != nil {
+		cp.Packs = append([]string{}, r.Packs...)
+	} else {
+		cp.Packs = []string{}
+	}
 	return &cp
+}
+
+// preserveProtectedRepoFields restores identity, Git storage (`Generation`, `Packs`), and distributed
+// write-lease (`LockHolder`, `LockExpiresAt`) fields from the live snapshot so metadata updates never clobber pushes.
+func preserveProtectedRepoFields(dst, existing *Repository) {
+	dst.ID = existing.ID
+	dst.Owner = existing.Owner
+	dst.Name = existing.Name
+	dst.OwnerEmail = existing.OwnerEmail
+	dst.CreatedAt = existing.CreatedAt
+	dst.Generation = existing.Generation
+	if existing.Packs != nil {
+		dst.Packs = append([]string{}, existing.Packs...)
+	} else {
+		dst.Packs = []string{}
+	}
+	dst.LockHolder = existing.LockHolder
+	dst.LockExpiresAt = existing.LockExpiresAt
+}
+
+func copyMutableRepoFields(dst, src *Repository) {
+	dst.Description = src.Description
+	dst.Visibility = src.Visibility
+	if strings.TrimSpace(src.DefaultBranch) != "" {
+		dst.DefaultBranch = NormalizeBranchRef(src.DefaultBranch)
+	}
+	dst.AllowMergeCommit = src.AllowMergeCommit
+	dst.AllowSquashMerge = src.AllowSquashMerge
+	if strings.TrimSpace(src.DefaultMergeStrategy) != "" {
+		dst.DefaultMergeStrategy = src.DefaultMergeStrategy
+	}
+	dst.AutoDeleteSourceBranch = src.AutoDeleteSourceBranch
+	dst.CSRProject = src.CSRProject
+	dst.CSRRepoName = src.CSRRepoName
+	dst.CSRWriteThroughMirror = src.CSRWriteThroughMirror
+	dst.CSRLastSyncedAt = src.CSRLastSyncedAt
+	dst.CSRLastSyncStatus = src.CSRLastSyncStatus
 }
 
 func applyRepoDefaults(repo *Repository) {
@@ -224,17 +265,41 @@ func (m *MemoryStore) GetRepository(_ context.Context, repoID string) (*Reposito
 	return cloneRepo(r), nil
 }
 
-func (m *MemoryStore) UpdateRepository(_ context.Context, repo *Repository) error {
+func (m *MemoryStore) UpdateRepository(ctx context.Context, repo *Repository) error {
+	if repo == nil {
+		return fmt.Errorf("%w: repository is nil", ErrInvalidIdentifier)
+	}
+	updated, err := m.MutateRepository(ctx, repo.ID, func(cur *Repository) error {
+		copyMutableRepoFields(cur, repo)
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	*repo = *updated
+	return nil
+}
+
+func (m *MemoryStore) MutateRepository(_ context.Context, repoID string, mutateFn func(repo *Repository) error) (*Repository, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if _, ok := m.repos[repo.ID]; !ok {
-		return ErrNotFound
+	existing, ok := m.repos[repoID]
+	if !ok {
+		return nil, ErrNotFound
 	}
-	repo.UpdatedAt = time.Now().UTC()
-	m.repos[repo.ID] = cloneRepo(repo)
+	if mutateFn == nil {
+		return cloneRepo(existing), nil
+	}
+	candidate := cloneRepo(existing)
+	if err := mutateFn(candidate); err != nil {
+		return nil, err
+	}
+	preserveProtectedRepoFields(candidate, existing)
+	candidate.UpdatedAt = time.Now().UTC()
+	m.repos[repoID] = cloneRepo(candidate)
 	m.persistLocked()
-	return nil
+	return cloneRepo(candidate), nil
 }
 
 func (m *MemoryStore) ListRepositories(_ context.Context, userEmail string) ([]*Repository, error) {

@@ -242,6 +242,7 @@ type MetadataStore interface {
 	CreateRepository(ctx context.Context, repo *Repository) error
 	GetRepository(ctx context.Context, repoID string) (*Repository, error)
 	UpdateRepository(ctx context.Context, repo *Repository) error
+	MutateRepository(ctx context.Context, repoID string, mutateFn func(repo *Repository) error) (*Repository, error)
 	ListRepositories(ctx context.Context, userEmail string) ([]*Repository, error)
 
 	// Distributed Write Lease & Atomic Ref/Pack Flush

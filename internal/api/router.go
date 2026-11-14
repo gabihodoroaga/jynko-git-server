@@ -566,7 +566,7 @@ func (s *Server) handleGetRepo(c *gin.Context) {
 }
 
 func (s *Server) handleUpdateRepo(c *gin.Context) {
-	repo, _, _, ok := s.checkAccess(c, store.RoleAdmin)
+	_, repoID, _, ok := s.checkAccess(c, store.RoleAdmin)
 	if !ok {
 		return
 	}
@@ -583,43 +583,50 @@ func (s *Server) handleUpdateRepo(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-	if body.Description != nil {
-		repo.Description = strings.TrimSpace(*body.Description)
-	}
-	if body.Visibility != nil && strings.TrimSpace(*body.Visibility) != "" {
-		repo.Visibility = strings.TrimSpace(*body.Visibility)
-	}
+
+	var normalizedDefault string
 	if body.DefaultBranch != nil && strings.TrimSpace(*body.DefaultBranch) != "" {
 		rawDefault := strings.TrimSpace(*body.DefaultBranch)
 		if err := gitserver.ValidateGitRef(rawDefault); err != nil {
 			s.respondClientError(c, http.StatusBadRequest, err.Error(), err)
 			return
 		}
-		normalizedDefault := store.NormalizeBranchRef(rawDefault)
+		normalizedDefault = store.NormalizeBranchRef(rawDefault)
 		if err := gitserver.ValidateGitRef(normalizedDefault); err != nil {
 			s.respondClientError(c, http.StatusBadRequest, err.Error(), err)
 			return
 		}
-		repo.DefaultBranch = normalizedDefault
-	}
-	if body.AllowMergeCommit != nil {
-		repo.AllowMergeCommit = *body.AllowMergeCommit
-	}
-	if body.AllowSquashMerge != nil {
-		repo.AllowSquashMerge = *body.AllowSquashMerge
-	}
-	if body.DefaultMergeStrategy != nil && strings.TrimSpace(*body.DefaultMergeStrategy) != "" {
-		repo.DefaultMergeStrategy = strings.TrimSpace(*body.DefaultMergeStrategy)
-	}
-	if body.AutoDeleteSourceBranch != nil {
-		repo.AutoDeleteSourceBranch = *body.AutoDeleteSourceBranch
 	}
 
-	if err := s.cfg.Meta.UpdateRepository(c.Request.Context(), repo); err != nil {
+	updatedRepo, err := s.cfg.Meta.MutateRepository(c.Request.Context(), repoID, func(repo *store.Repository) error {
+		if body.Description != nil {
+			repo.Description = strings.TrimSpace(*body.Description)
+		}
+		if body.Visibility != nil && strings.TrimSpace(*body.Visibility) != "" {
+			repo.Visibility = strings.TrimSpace(*body.Visibility)
+		}
+		if normalizedDefault != "" {
+			repo.DefaultBranch = normalizedDefault
+		}
+		if body.AllowMergeCommit != nil {
+			repo.AllowMergeCommit = *body.AllowMergeCommit
+		}
+		if body.AllowSquashMerge != nil {
+			repo.AllowSquashMerge = *body.AllowSquashMerge
+		}
+		if body.DefaultMergeStrategy != nil && strings.TrimSpace(*body.DefaultMergeStrategy) != "" {
+			repo.DefaultMergeStrategy = strings.TrimSpace(*body.DefaultMergeStrategy)
+		}
+		if body.AutoDeleteSourceBranch != nil {
+			repo.AutoDeleteSourceBranch = *body.AutoDeleteSourceBranch
+		}
+		return nil
+	})
+	if err != nil {
 		s.respondInternalError(c, "failed to update repository", err)
 		return
 	}
-	c.JSON(http.StatusOK, repo)
+	c.JSON(http.StatusOK, updatedRepo)
 }
 
 func (s *Server) handleListBranches(c *gin.Context) {

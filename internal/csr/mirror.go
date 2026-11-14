@@ -93,25 +93,31 @@ func (s *Service) ConfigureMirror(ctx context.Context, repoID, csrProject, csrRe
 		}
 	}
 
-	repo, err := s.meta.GetRepository(ctx, repoID)
+	repo, err := s.meta.MutateRepository(ctx, repoID, func(cur *store.Repository) error {
+		cur.CSRProject = csrProject
+		cur.CSRRepoName = csrRepoName
+		cur.CSRWriteThroughMirror = enabled && csrProject != "" && csrRepoName != ""
+		return nil
+	})
 	if err != nil {
-		return nil, err
-	}
-	repo.CSRProject = csrProject
-	repo.CSRRepoName = csrRepoName
-	repo.CSRWriteThroughMirror = enabled && repo.CSRProject != "" && repo.CSRRepoName != ""
-	if err := s.meta.UpdateRepository(ctx, repo); err != nil {
 		return nil, err
 	}
 	return repo, nil
 }
 
 func (s *Service) recordSyncStatus(ctx context.Context, repo *store.Repository, status string) {
-	latest, err := s.meta.GetRepository(ctx, repo.ID)
-	if err != nil {
+	if repo == nil {
 		return
 	}
-	latest.CSRLastSyncedAt = time.Now().UTC()
-	latest.CSRLastSyncStatus = status
-	_ = s.meta.UpdateRepository(ctx, latest)
+	now := time.Now().UTC()
+	_, _ = s.meta.MutateRepository(ctx, repo.ID, func(cur *store.Repository) error {
+		// Only record CSR sync status if the repository is still linked to CSR,
+		// so disconnecting CSR concurrently is never overwritten.
+		if cur.CSRProject == "" && cur.CSRRepoName == "" {
+			return nil
+		}
+		cur.CSRLastSyncedAt = now
+		cur.CSRLastSyncStatus = status
+		return nil
+	})
 }
