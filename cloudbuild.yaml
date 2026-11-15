@@ -8,23 +8,7 @@ steps:
       - '-c'
       - 'apk add --no-cache git && go test ./...'
 
-  # 2. Build cross-platform jynko CLI binaries (darwin x64/arm, windows x64, linux x64)
-  - name: 'golang:1.27-alpine'
-    id: 'build-jynko-cli'
-    entrypoint: 'sh'
-    args:
-      - '-c'
-      - |
-        mkdir -p bin/downloads
-        APP_VERSION=$$(tr -d '[:space:]' < VERSION)
-        BUILD_TIME=$$(date -u +"%Y-%m-%dT%H:%M:%SZ")
-        LDFLAGS="-s -w -X github.com/gabihodoroaga/jynko-git-server/internal/version.Version=$${APP_VERSION} -X github.com/gabihodoroaga/jynko-git-server/internal/version.Commit=${SHORT_SHA} -X github.com/gabihodoroaga/jynko-git-server/internal/version.BuildTime=$${BUILD_TIME} -X github.com/gabihodoroaga/jynko-git-server/internal/desktopauth.DefaultClientID=${_DESKTOP_CLIENT_ID} -X github.com/gabihodoroaga/jynko-git-server/internal/desktopauth.DefaultClientSecret=${_DESKTOP_CLIENT_SECRET}"
-        CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build -trimpath -ldflags="$${LDFLAGS}" -o bin/downloads/jynko-darwin-amd64 ./cmd/jynko
-        CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags="$${LDFLAGS}" -o bin/downloads/jynko-darwin-arm64 ./cmd/jynko
-        CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="$${LDFLAGS}" -o bin/downloads/jynko-windows-amd64.exe ./cmd/jynko
-        CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="$${LDFLAGS}" -o bin/downloads/jynko-linux-amd64 ./cmd/jynko
-
-  # 3. Build multi-stage container image (Angular SPA + Go Gin Server + native git + CLI downloads)
+  # 2. Build multi-stage container image (Angular SPA + Go Gin Server + native git + cross-platform jynko CLI downloads)
   - name: 'gcr.io/cloud-builders/docker'
     id: 'docker-build'
     args:
@@ -39,14 +23,15 @@ steps:
       - 'eu.gcr.io/$PROJECT_ID/${_SERVICE_NAME}:$SHORT_SHA'
       - '.'
 
-  # 4. Push container image to Artifact Registry / Container Registry
+  # 3. Push container image to Artifact Registry / Container Registry
   - name: 'gcr.io/cloud-builders/docker'
     id: 'docker-push'
     args:
       - 'push'
       - 'eu.gcr.io/$PROJECT_ID/${_SERVICE_NAME}:$SHORT_SHA'
 
-  # 5. Deploy to Google Cloud Run (Gen2 execution environment with 2Gi RAM for /tmp bare-repo cache)
+  # 4. Deploy to Google Cloud Run (Gen2 execution environment with 2Gi RAM for /tmp bare-repo cache)
+  # Note: `--iap` on Cloud Run requires `gcloud beta`, and `--update-env-vars` preserves any out-of-band Cloud Run env vars.
   - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk'
     id: 'cloud-run-deploy'
     entrypoint: 'sh'
@@ -65,7 +50,8 @@ steps:
         if [ -z "$${OIDC_AUDS}" ]; then
           OIDC_AUDS="${_DESKTOP_CLIENT_ID}"
         fi
-        gcloud run deploy "${_SERVICE_NAME}-${_ENV_PREFIX}" \
+        gcloud beta run deploy "${_SERVICE_NAME}-${_ENV_PREFIX}" \
+          --quiet \
           --image="eu.gcr.io/${PROJECT_ID}/${_SERVICE_NAME}:${SHORT_SHA}" \
           --region="${_REGION}" \
           --platform=managed \

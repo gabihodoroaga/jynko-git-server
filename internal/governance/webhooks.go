@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -53,6 +54,7 @@ func (e *Engine) DispatchWebhooks(ctx context.Context, repoID, eventName, actorE
 // DispatchWebhooksAsync triggers webhook delivery asynchronously in a background goroutine.
 func (e *Engine) DispatchWebhooksAsync(repoID, eventName, actorEmail string, payload any) {
 	go func() {
+		defer func() { _ = recover() }()
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		_ = e.DispatchWebhooks(ctx, repoID, eventName, actorEmail, payload)
@@ -60,10 +62,15 @@ func (e *Engine) DispatchWebhooksAsync(repoID, eventName, actorEmail string, pay
 }
 
 func (e *Engine) deliverSingleWebhook(ctx context.Context, wh *store.Webhook, eventName string, bodyBytes []byte) int {
+	validatedURL, err := ValidateOutboundHookURL(wh.TargetURL)
+	if err != nil {
+		return 0
+	}
+
 	reqCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, strings.TrimSpace(wh.TargetURL), bytes.NewReader(bodyBytes))
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, validatedURL.String(), bytes.NewReader(bodyBytes))
 	if err != nil {
 		return 0
 	}
@@ -77,7 +84,10 @@ func (e *Engine) deliverSingleWebhook(ctx context.Context, wh *store.Webhook, ev
 	if err != nil {
 		return 0
 	}
-	defer func() { _ = resp.Body.Close() }()
+	defer func() {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, MaxHookResponseBytes))
+		_ = resp.Body.Close()
+	}()
 	return resp.StatusCode
 }
 

@@ -279,6 +279,18 @@ func (s *Service) ImportRepository(ctx context.Context, req ImportRequest) (*sto
 		desc = fmt.Sprintf("Imported from Cloud Source Repositories (%s/%s)", req.GCPProject, req.CSRRepoName)
 	}
 
+	token, err := s.tokenProvider(ctx)
+	if err != nil {
+		return nil, err
+	}
+	sourceURL := s.urlResolver(req.GCPProject, req.CSRRepoName)
+	remoteDefaultBranch := detectRemoteDefaultBranch(ctx, sourceURL, token)
+
+	defaultBranch := "refs/heads/main"
+	if remoteDefaultBranch != "" {
+		defaultBranch = remoteDefaultBranch
+	}
+
 	repoID := store.RepoID(owner, targetName)
 	repo := &store.Repository{
 		ID:                    repoID,
@@ -287,7 +299,7 @@ func (s *Service) ImportRepository(ctx context.Context, req ImportRequest) (*sto
 		Name:                  targetName,
 		Description:           desc,
 		Visibility:            visibility,
-		DefaultBranch:         "refs/heads/main",
+		DefaultBranch:         defaultBranch,
 		CSRProject:            req.GCPProject,
 		CSRRepoName:           req.CSRRepoName,
 		CSRWriteThroughMirror: false,
@@ -304,13 +316,13 @@ func (s *Service) ImportRepository(ctx context.Context, req ImportRequest) (*sto
 		if existing.Generation > 0 {
 			return nil, fmt.Errorf("%w: repository %s already exists and contains commits", store.ErrAlreadyExists, repoID)
 		}
+		if remoteDefaultBranch != "" && existing.DefaultBranch != remoteDefaultBranch {
+			_, _ = s.meta.MutateRepository(ctx, repoID, func(cur *store.Repository) error {
+				cur.DefaultBranch = remoteDefaultBranch
+				return nil
+			})
+		}
 	}
-
-	token, err := s.tokenProvider(ctx)
-	if err != nil {
-		return nil, err
-	}
-	sourceURL := s.urlResolver(req.GCPProject, req.CSRRepoName)
 
 	// Temporarily suppress write-through mirror during the initial import flush itself.
 	updatedRepo, err := s.syncMgr.WithWriteLockAndFlush(ctx, repoID, req.OwnerEmail, func(repoDir string, _ *store.Repository) error {
@@ -341,6 +353,34 @@ func (s *Service) ImportRepository(ctx context.Context, req ImportRequest) (*sto
 	}
 	_ = updatedRepo
 	return finalRepo, nil
+}
+
+func detectRemoteDefaultBranch(ctx context.Context, sourceURL, bearerToken string) string {
+	var args []string
+	if strings.TrimSpace(bearerToken) != "" {
+		args = append(args, "-c", "http.extraHeader=Authorization: Bearer "+strings.TrimSpace(bearerToken))
+	}
+	args = append(args, "ls-remote", "--symref", sourceURL, "HEAD")
+	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	var stdout bytes.Buffer
+	cmd.Stdout = &stdout
+	if err := cmd.Run(); err != nil {
+		return ""
+	}
+	for _, line := range strings.Split(stdout.String(), "\n") {
+		line = strings.TrimSpace(line)
+		if !strings.HasPrefix(line, "ref: ") {
+			continue
+		}
+		fields := strings.Fields(line)
+		if len(fields) >= 3 && fields[2] == "HEAD" && strings.HasPrefix(fields[1], "refs/heads/") {
+			if err := gitserver.ValidateGitRef(fields[1]); err == nil {
+				return fields[1]
+			}
+		}
+	}
+	return ""
 }
 
 func gitFetchAllFromCSR(ctx context.Context, repoDir, sourceURL, bearerToken string) error {

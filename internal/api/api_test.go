@@ -379,6 +379,42 @@ func TestPWAStaticRoutes(t *testing.T) {
 	if verResp.Version != expectedVer.Version || verResp.BuildID != expectedVer.BuildID {
 		t.Errorf("unexpected version payload: %+v (want %+v)", verResp, expectedVer)
 	}
+
+	// 5. H-9: Missing `/downloads/*` MUST return 404 JSON (never `index.html`), while present binaries serve cleanly as attachments.
+	for _, missingDL := range []string{"/downloads", "/downloads/", "/downloads/jynko-darwin-arm64"} {
+		req = httptest.NewRequest(http.MethodGet, missingDL, nil)
+		rec = httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("GET %s expected 404 when binary is missing, got %d: %s", missingDL, rec.Code, rec.Body.String())
+		}
+		if strings.Contains(rec.Body.String(), "<!doctype html>") {
+			t.Fatalf("GET %s served index.html instead of 404 JSON", missingDL)
+		}
+	}
+
+	if err := os.MkdirAll(filepath.Join(tempDist, "downloads"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fakeBin := []byte{0xcf, 0xfa, 0xed, 0xfe, 0x01, 0x02}
+	if err := os.WriteFile(filepath.Join(tempDist, "downloads", "jynko-darwin-arm64"), fakeBin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	req = httptest.NewRequest(http.MethodGet, "/downloads/jynko-darwin-arm64", nil)
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /downloads/jynko-darwin-arm64 expected 200 when present, got %d", rec.Code)
+	}
+	if gotCT := rec.Header().Get("Content-Type"); !strings.Contains(gotCT, "application/octet-stream") {
+		t.Errorf("expected Content-Type application/octet-stream, got %q", gotCT)
+	}
+	if gotCD := rec.Header().Get("Content-Disposition"); !strings.Contains(gotCD, "jynko-darwin-arm64") {
+		t.Errorf("expected Content-Disposition attachment filename, got %q", gotCD)
+	}
+	if !bytes.Equal(rec.Body.Bytes(), fakeBin) {
+		t.Errorf("downloaded binary payload mismatch: got %x, want %x", rec.Body.Bytes(), fakeBin)
+	}
 }
 
 func TestCORSOriginAllowlistAndSecretRedaction(t *testing.T) {
@@ -557,6 +593,185 @@ func TestCORSOriginAllowlistAndSecretRedaction(t *testing.T) {
 	}
 	if storedHooks.CommitMsgRegex != "^(feat|fix):" {
 		t.Fatalf("expected updated CommitMsgRegex, got %q", storedHooks.CommitMsgRegex)
+	}
+
+	// 6. H-6: PUT /hooks and POST /webhooks reject SSRF URLs (metadata, loopback, private, IPv6-mapped) and invalid regexes with 400 Bad Request
+	for _, badHookCfg := range []store.HooksConfig{
+		{SyncPreReceiveURL: "http://169.254.169.254/computeMetadata/v1/instance/service-accounts/default/token"},
+		{SyncPreReceiveURL: "http://[::ffff:169.254.169.254]/computeMetadata/v1/"},
+		{SyncPreReceiveURL: "http://metadata.google.internal/computeMetadata/v1/"},
+		{SyncPreReceiveURL: "http://127.0.0.1:8080/hook"},
+		{SyncPreReceiveURL: "http://localhost:8080/hook"},
+		{SyncPreReceiveURL: "http://10.0.0.8/hook"},
+		{SyncPreReceiveURL: "file:///etc/passwd"},
+		{BranchNameRegex: "[unclosed"},
+		{CommitMsgRegex: "(unclosed"},
+	} {
+		raw, _ := json.Marshal(badHookCfg)
+		req = httptest.NewRequest(http.MethodPut, "/api/v1/repos/alice/sec-test/hooks", bytes.NewReader(raw))
+		req.Header.Set("Content-Type", "application/json")
+		rec = httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("expected PUT /hooks with %+v to fail with 400, got %d: %s", badHookCfg, rec.Code, rec.Body.String())
+		}
+	}
+
+	for _, badWebhookURL := range []string{
+		"http://169.254.169.254/computeMetadata/v1/",
+		"http://[::ffff:169.254.169.254]/computeMetadata/v1/",
+		"http://metadata.google.internal./computeMetadata/v1/",
+		"http://127.0.0.1:9000/events",
+		"http://localhost/events",
+		"http://192.168.1.50/events",
+		"https://admin:pass@ci.example.com/events",
+	} {
+		raw, _ := json.Marshal(map[string]any{
+			"targetUrl": badWebhookURL,
+			"events":    []string{"push"},
+		})
+		req = httptest.NewRequest(http.MethodPost, "/api/v1/repos/alice/sec-test/webhooks", bytes.NewReader(raw))
+		req.Header.Set("Content-Type", "application/json")
+		rec = httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("expected POST /webhooks with targetUrl=%q to fail with 400, got %d: %s", badWebhookURL, rec.Code, rec.Body.String())
+		}
+	}
+}
+
+func TestNonMainDefaultBranchTreeBlobCommitsAndCompare(t *testing.T) {
+	ctx := context.Background()
+	rootDir := t.TempDir()
+	meta := store.NewMemoryStore()
+	obj, err := store.NewLocalObjectStorage(filepath.Join(rootDir, "gcs"))
+	if err != nil {
+		t.Fatalf("NewLocalObjectStorage: %v", err)
+	}
+	syncMgr, err := store.NewSyncManager(meta, obj, filepath.Join(rootDir, "tmp"), 200, 10, 30*time.Second)
+	if err != nil {
+		t.Fatalf("NewSyncManager: %v", err)
+	}
+
+	// Create repository that initially starts with `DefaultBranch: "refs/heads/main"` (standard POST /repos),
+	// then receives commits ONLY on `master` and `feat/login` (just like CSR-imported or legacy `master` repos).
+	repoID := store.RepoID("acme", "legacy-master")
+	if err := meta.CreateRepository(ctx, &store.Repository{
+		ID:            repoID,
+		Owner:         "acme",
+		Name:          "legacy-master",
+		OwnerEmail:    "alice@company.com",
+		Visibility:    store.VisibilityPrivate,
+		DefaultBranch: "refs/heads/main",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	seedWork := filepath.Join(rootDir, "seed-master")
+	_, err = syncMgr.WithWriteLockAndFlush(ctx, repoID, "alice@company.com", func(repoDir string, _ *store.Repository) error {
+		runGit(t, rootDir, "clone", repoDir, seedWork)
+		runGit(t, seedWork, "config", "user.name", "Alice")
+		runGit(t, seedWork, "config", "user.email", "alice@company.com")
+		runGit(t, seedWork, "checkout", "-b", "master")
+		if err := os.WriteFile(filepath.Join(seedWork, "README.md"), []byte("# Legacy Master Service\n"), 0o644); err != nil {
+			return err
+		}
+		runGit(t, seedWork, "add", ".")
+		runGit(t, seedWork, "commit", "-m", "initial master commit")
+		runGit(t, seedWork, "push", "origin", "master")
+
+		runGit(t, seedWork, "checkout", "-b", "feat/login")
+		if err := os.WriteFile(filepath.Join(seedWork, "login.go"), []byte("package main\nfunc login() {}\n"), 0o644); err != nil {
+			return err
+		}
+		runGit(t, seedWork, "add", ".")
+		runGit(t, seedWork, "commit", "-m", "feat: add login handler")
+		runGit(t, seedWork, "push", "origin", "feat/login")
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("seed master repo: %v", err)
+	}
+
+	authn := auth.NewAuthenticator("", true, "alice@company.com", nil)
+	srv := NewServer(RouterConfig{
+		Meta:    meta,
+		SyncMgr: syncMgr,
+		Authn:   authn,
+	})
+
+	// 1. GET /tree without `?ref=` (as CodeBrowserComponent now requests) resolves `master` and returns files + README!
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/repos/acme/legacy-master/tree", nil)
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /tree expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var treePayload struct {
+		Ref           string       `json:"ref"`
+		ReadmeContent string       `json:"readmeContent"`
+		Branches      []BranchItem `json:"branches"`
+		Entries       []struct {
+			Name string `json:"name"`
+		} `json:"entries"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &treePayload); err != nil {
+		t.Fatalf("unmarshal /tree: %v", err)
+	}
+	if treePayload.Ref != "master" || len(treePayload.Entries) != 1 || !strings.Contains(treePayload.ReadmeContent, "Legacy Master Service") {
+		t.Fatalf("expected /tree without ref to resolve master with README.md, got %+v", treePayload)
+	}
+
+	// 2. GET /blob?path=README.md without `?ref=` resolves `master`
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/repos/acme/legacy-master/blob?path=README.md", nil)
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"ref":"master"`) {
+		t.Fatalf("expected GET /blob without ref to resolve master, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// 3. GET /compare without `?base=` or `?head=` AND with `?head=feat/login` (CodeBrowser "Compare / Open PR" link)
+	// resolves `base="master"` and `head="feat/login"` with 1 commit and diff!
+	for _, compareURL := range []string{
+		"/api/v1/repos/acme/legacy-master/compare",
+		"/api/v1/repos/acme/legacy-master/compare?head=feat%2Flogin",
+	} {
+		req = httptest.NewRequest(http.MethodGet, compareURL, nil)
+		rec = httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s expected 200, got %d: %s", compareURL, rec.Code, rec.Body.String())
+		}
+		var cmpPayload struct {
+			Base    string `json:"base"`
+			Head    string `json:"head"`
+			Commits []any  `json:"commits"`
+			Diff    struct {
+				TotalFiles int `json:"totalFiles"`
+			} `json:"diff"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &cmpPayload); err != nil {
+			t.Fatalf("unmarshal %s: %v", compareURL, err)
+		}
+		if cmpPayload.Base != "master" || cmpPayload.Head != "feat/login" || len(cmpPayload.Commits) != 1 || cmpPayload.Diff.TotalFiles != 1 {
+			t.Fatalf("GET %s expected base=master, head=feat/login, 1 commit, 1 file diff; got %+v", compareURL, cmpPayload)
+		}
+	}
+
+	// 4. Even if metadata DefaultBranch points to a stale/non-existent branch (`refs/heads/main`) while only `master` & `feat/login` exist,
+	// `/tree` without `?ref=` still resolves `master` via SelectDefaultBranch!
+	_, err = meta.MutateRepository(ctx, repoID, func(r *store.Repository) error {
+		r.DefaultBranch = "refs/heads/stale-deleted-branch"
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/repos/acme/legacy-master/tree", nil)
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"ref":"master"`) {
+		t.Fatalf("expected /tree fallback to existing master branch when DefaultBranch is stale, got %d: %s", rec.Code, rec.Body.String())
 	}
 }
 

@@ -1,8 +1,8 @@
 # Stage 1: Build Angular SPA
 FROM node:22-alpine AS web-builder
 WORKDIR /web
-COPY web/package.json ./
-RUN npm install
+COPY web/package*.json ./
+RUN npm ci
 COPY VERSION /VERSION
 COPY web/ ./
 ARG COMMIT_SHA="dev"

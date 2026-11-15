@@ -64,10 +64,16 @@ type Engine struct {
 	httpClient *http.Client
 }
 
-// NewEngine creates a new Governance Engine.
+// NewEngine creates a new Governance Engine. When `httpClient` is nil, an SSRF-safe HTTP client is used.
 func NewEngine(meta store.MetadataStore, httpClient *http.Client) *Engine {
 	if httpClient == nil {
-		httpClient = &http.Client{Timeout: 5 * time.Second}
+		httpClient = NewSafeWebhookHTTPClient(10 * time.Second)
+	} else if httpClient.CheckRedirect == nil {
+		cp := *httpClient
+		cp.CheckRedirect = func(_ *http.Request, _ []*http.Request) error {
+			return http.ErrUseLastResponse
+		}
+		httpClient = &cp
 	}
 	return &Engine{
 		meta:       meta,
@@ -226,6 +232,11 @@ func scanPushedCommitsForSecrets(ctx context.Context, repoDir, oldSHA, newSHA st
 }
 
 func (e *Engine) callSyncPreReceiveHook(ctx context.Context, cfg *store.HooksConfig, repoID, pusherEmail string, updates []store.RefUpdate, commits []gitserver.CommitInfo) error {
+	validatedURL, err := ValidateOutboundHookURL(cfg.SyncPreReceiveURL)
+	if err != nil {
+		return fmt.Errorf("[REJECTED] Invalid syncPreReceiveUrl: %w", err)
+	}
+
 	payload := SyncPreReceivePayload{
 		RepoID:      repoID,
 		PusherEmail: pusherEmail,
@@ -240,7 +251,7 @@ func (e *Engine) callSyncPreReceiveHook(ctx context.Context, cfg *store.HooksCon
 	reqCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, strings.TrimSpace(cfg.SyncPreReceiveURL), bytes.NewReader(bodyBytes))
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, validatedURL.String(), bytes.NewReader(bodyBytes))
 	if err != nil {
 		return fmt.Errorf("invalid syncPreReceiveUrl: %w", err)
 	}
@@ -256,14 +267,21 @@ func (e *Engine) callSyncPreReceiveHook(ctx context.Context, cfg *store.HooksCon
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	respBody, _ := io.ReadAll(resp.Body)
-	var hookResp SyncPreReceiveResponse
-	_ = json.Unmarshal(respBody, &hookResp)
+	respBody, readErr := io.ReadAll(io.LimitReader(resp.Body, MaxHookResponseBytes+1))
+	if readErr != nil {
+		return fmt.Errorf("[REJECTED] Failed to read pre-receive hook response: %v", readErr)
+	}
+	if len(respBody) > MaxHookResponseBytes {
+		return fmt.Errorf("[REJECTED] External pre-receive hook response exceeded maximum allowed size (%d bytes)", MaxHookResponseBytes)
+	}
 
-	if resp.StatusCode != http.StatusOK || (len(respBody) > 0 && strings.Contains(string(respBody), `"allowed"`) && !hookResp.Allowed) {
-		msg := strings.TrimSpace(hookResp.Message)
+	var parsed SyncPreReceiveResponse
+	jsonErr := json.Unmarshal(respBody, &parsed)
+
+	if resp.StatusCode != http.StatusOK || jsonErr != nil || !parsed.Allowed {
+		msg := sanitizeHookMessage(parsed.Message)
 		if msg == "" {
-			msg = strings.TrimSpace(string(respBody))
+			msg = sanitizeHookMessage(string(respBody))
 		}
 		if msg == "" {
 			msg = fmt.Sprintf("HTTP %d", resp.StatusCode)

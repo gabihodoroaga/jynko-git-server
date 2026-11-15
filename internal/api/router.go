@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -329,29 +330,41 @@ func (s *Server) registerRoutes() {
 	// Serve Angular SPA static bundle & client-side route fallback to index.html
 	s.engine.NoRoute(func(c *gin.Context) {
 		urlPath := c.Request.URL.Path
-		if strings.HasPrefix(urlPath, "/api/") || strings.HasPrefix(urlPath, "/git/") || strings.HasPrefix(urlPath, "/mcp") {
+		if urlPath == "/api" || strings.HasPrefix(urlPath, "/api/") ||
+			urlPath == "/git" || strings.HasPrefix(urlPath, "/git/") ||
+			strings.HasPrefix(urlPath, "/mcp") {
 			c.JSON(http.StatusNotFound, gin.H{"error": "endpoint not found"})
 			return
 		}
+		isDownloadPath := urlPath == "/downloads" || strings.HasPrefix(urlPath, "/downloads/")
 		if s.cfg.SPADistDir != "" {
-			cleanRel := strings.TrimPrefix(filepath.Clean(urlPath), "/")
-			candidate := filepath.Join(s.cfg.SPADistDir, cleanRel)
-			if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
-				if cleanRel == "sw.js" {
-					c.Header("Service-Worker-Allowed", "/")
-					c.Header("Cache-Control", "no-cache, no-store, must-revalidate")
-					c.Header("Content-Type", "application/javascript; charset=utf-8")
-				} else if cleanRel == "index.html" || cleanRel == "" || cleanRel == "." {
-					c.Header("Cache-Control", "no-cache, must-revalidate")
-				} else if cleanRel == "manifest.webmanifest" || cleanRel == "manifest.json" {
-					c.Header("Content-Type", "application/manifest+json")
-					c.Header("Cache-Control", "no-cache")
-				} else if strings.HasPrefix(cleanRel, "downloads/") {
-					c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=%q", filepath.Base(cleanRel)))
-					c.Header("Content-Type", "application/octet-stream")
-					c.Header("Cache-Control", "public, max-age=3600")
+			if absDist, err := filepath.Abs(s.cfg.SPADistDir); err == nil {
+				cleanRel := strings.TrimPrefix(filepath.Clean("/"+urlPath), "/")
+				candidate := filepath.Join(absDist, cleanRel)
+				relCheck, relErr := filepath.Rel(absDist, candidate)
+				if relErr == nil && relCheck != ".." && !strings.HasPrefix(relCheck, ".."+string(filepath.Separator)) {
+					if info, statErr := os.Stat(candidate); statErr == nil && !info.IsDir() {
+						if cleanRel == "sw.js" {
+							c.Header("Service-Worker-Allowed", "/")
+							c.Header("Cache-Control", "no-cache, no-store, must-revalidate")
+							c.Header("Content-Type", "application/javascript; charset=utf-8")
+						} else if cleanRel == "index.html" || cleanRel == "" || cleanRel == "." {
+							c.Header("Cache-Control", "no-cache, must-revalidate")
+						} else if cleanRel == "manifest.webmanifest" || cleanRel == "manifest.json" {
+							c.Header("Content-Type", "application/manifest+json")
+							c.Header("Cache-Control", "no-cache")
+						} else if strings.HasPrefix(cleanRel, "downloads/") {
+							c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=%q", filepath.Base(cleanRel)))
+							c.Header("Content-Type", "application/octet-stream")
+							c.Header("Cache-Control", "public, max-age=3600")
+						}
+						c.File(candidate)
+						return
+					}
 				}
-				c.File(candidate)
+			}
+			if isDownloadPath {
+				c.JSON(http.StatusNotFound, gin.H{"error": "requested CLI binary not found"})
 				return
 			}
 			indexFile := filepath.Join(s.cfg.SPADistDir, "index.html")
@@ -360,6 +373,10 @@ func (s *Server) registerRoutes() {
 				c.File(indexFile)
 				return
 			}
+		}
+		if isDownloadPath {
+			c.JSON(http.StatusNotFound, gin.H{"error": "requested CLI binary not found"})
+			return
 		}
 		c.JSON(http.StatusOK, gin.H{
 			"service": "jynko-git-server",
@@ -645,9 +662,11 @@ func (s *Server) handleGetTree(c *gin.Context) {
 		return
 	}
 
+	branches, effectiveDefault := s.listBranchItemsAndDefault(ctx, repoID, repo.DefaultBranch)
+
 	ref := strings.TrimSpace(c.Query("ref"))
 	if ref == "" {
-		ref = store.ShortBranchName(repo.DefaultBranch)
+		ref = effectiveDefault
 	}
 	if err := gitserver.ValidateGitRef(ref); err != nil {
 		s.respondClientError(c, http.StatusBadRequest, err.Error(), err)
@@ -670,8 +689,6 @@ func (s *Server) handleGetTree(c *gin.Context) {
 		return
 	}
 	defer release()
-
-	branches := s.listBranchItems(ctx, repoID, repo.DefaultBranch)
 
 	entries, _ := gitserver.ListTree(ctx, repoDir, fullRef, treePath)
 	if entries == nil {
@@ -712,7 +729,7 @@ func (s *Server) handleGetBlob(c *gin.Context) {
 
 	ref := strings.TrimSpace(c.Query("ref"))
 	if ref == "" {
-		ref = store.ShortBranchName(repo.DefaultBranch)
+		_, ref = s.listBranchItemsAndDefault(ctx, repoID, repo.DefaultBranch)
 	}
 	if err := gitserver.ValidateGitRef(ref); err != nil {
 		s.respondClientError(c, http.StatusBadRequest, err.Error(), err)
@@ -775,7 +792,7 @@ func (s *Server) handleGetCommits(c *gin.Context) {
 	}
 	ref := strings.TrimSpace(c.Query("ref"))
 	if ref == "" {
-		ref = store.ShortBranchName(repo.DefaultBranch)
+		_, ref = s.listBranchItemsAndDefault(ctx, repoID, repo.DefaultBranch)
 	}
 	if err := gitserver.ValidateGitRef(ref); err != nil {
 		s.respondClientError(c, http.StatusBadRequest, err.Error(), err)
@@ -815,10 +832,10 @@ func (s *Server) handleCompare(c *gin.Context) {
 		return
 	}
 
-	branches := s.listBranchItems(ctx, repoID, repo.DefaultBranch)
+	branches, effectiveDefault := s.listBranchItemsAndDefault(ctx, repoID, repo.DefaultBranch)
 	baseBranch := strings.TrimSpace(c.Query("base"))
 	if baseBranch == "" {
-		baseBranch = store.ShortBranchName(repo.DefaultBranch)
+		baseBranch = effectiveDefault
 	}
 	if err := gitserver.ValidateGitRef(baseBranch); err != nil {
 		s.respondClientError(c, http.StatusBadRequest, err.Error(), err)
@@ -1233,6 +1250,29 @@ func (s *Server) handleSaveHooks(c *gin.Context) {
 		s.respondClientError(c, http.StatusBadRequest, "invalid hooks configuration body", err)
 		return
 	}
+	cfg.BranchNameRegex = strings.TrimSpace(cfg.BranchNameRegex)
+	cfg.CommitMsgRegex = strings.TrimSpace(cfg.CommitMsgRegex)
+	cfg.SyncPreReceiveURL = strings.TrimSpace(cfg.SyncPreReceiveURL)
+
+	if cfg.BranchNameRegex != "" {
+		if _, err := regexp.Compile(cfg.BranchNameRegex); err != nil {
+			s.respondClientError(c, http.StatusBadRequest, fmt.Sprintf("invalid branchNameRegex: %v", err), err)
+			return
+		}
+	}
+	if cfg.CommitMsgRegex != "" {
+		if _, err := regexp.Compile(cfg.CommitMsgRegex); err != nil {
+			s.respondClientError(c, http.StatusBadRequest, fmt.Sprintf("invalid commitMsgRegex: %v", err), err)
+			return
+		}
+	}
+	if cfg.SyncPreReceiveURL != "" {
+		if _, err := governance.ValidateOutboundHookURL(cfg.SyncPreReceiveURL); err != nil {
+			s.respondClientError(c, http.StatusBadRequest, fmt.Sprintf("invalid syncPreReceiveUrl: %v", err), err)
+			return
+		}
+	}
+
 	if cfg.SyncPreReceiveSecret == RedactedSecretPlaceholder {
 		existing, err := s.cfg.Meta.GetHooksConfig(c.Request.Context(), repoID)
 		if err != nil {
@@ -1274,6 +1314,10 @@ func (s *Server) handleCreateWebhook(c *gin.Context) {
 	wh.TargetURL = strings.TrimSpace(wh.TargetURL)
 	if wh.TargetURL == "" {
 		s.respondClientError(c, http.StatusBadRequest, "targetUrl is required", nil)
+		return
+	}
+	if _, err := governance.ValidateOutboundHookURL(wh.TargetURL); err != nil {
+		s.respondClientError(c, http.StatusBadRequest, fmt.Sprintf("invalid targetUrl: %v", err), err)
 		return
 	}
 	if wh.Secret == RedactedSecretPlaceholder {
@@ -1428,8 +1472,13 @@ func (s *Server) handleSyncCSRMirrorNow(c *gin.Context) {
 }
 
 func (s *Server) listBranchItems(ctx context.Context, repoID, defaultBranch string) []BranchItem {
+	items, _ := s.listBranchItemsAndDefault(ctx, repoID, defaultBranch)
+	return items
+}
+
+func (s *Server) listBranchItemsAndDefault(ctx context.Context, repoID, defaultBranch string) ([]BranchItem, string) {
 	refs, _ := s.cfg.Meta.GetRefs(ctx, repoID)
-	defNorm := store.NormalizeBranchRef(defaultBranch)
+	defNorm := store.SelectDefaultBranch(defaultBranch, refs)
 	var refNames []string
 	for refName := range refs {
 		if strings.HasPrefix(refName, "refs/heads/") {
@@ -1459,5 +1508,5 @@ func (s *Server) listBranchItems(ctx context.Context, repoID, defaultBranch stri
 			IsDefault: true,
 		})
 	}
-	return out
+	return out, store.ShortBranchName(defNorm)
 }

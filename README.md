@@ -40,7 +40,7 @@ ALLOW_DEV_AUTH=true DEV_USER_EMAIL=admin@company.com go run ./cmd/server
    ```bash
    npm --prefix web start
    ```
-   Open http://localhost:4204 (automatically proxies `/api`, `/git`, `/mcp`, and `/healthz` to `http://localhost:8084`).
+   Open http://localhost:4204 (automatically proxies `/api`, `/git`, `/mcp`, `/downloads`, and `/healthz` to `http://localhost:8084`).
 
 ---
 
@@ -54,11 +54,17 @@ ALLOW_DEV_AUTH=true DEV_USER_EMAIL=admin@company.com go run ./cmd/server
 | `PROJECT_PREFIX` | `jg` | Root Firestore collection project prefix. |
 | `ENV_PREFIX` | `dev` | Environment prefix (`dev`, `stg`, `prd` → `jg-dev-repositories`, `jg-stg-repositories`, `jg-prd-repositories`). |
 | `GCS_BUCKET` | `""` | GCS bucket for Git packfiles (`gs://<bucket>/repos/<repoId>/packs/`). |
-| `IAP_AUDIENCE` | `""` | Google Cloud IAP JWT audience (`/projects/<num>/global/backendServices/<id>`). |
-| `ALLOW_DEV_AUTH` | `false` | Enables local development authentication fallback (`DEV_USER_EMAIL`). |
+| `IAP_AUDIENCE` | `""` | Google Cloud IAP JWT audience (`/projects/<num>/locations/<region>/services/<svc>` or `/projects/<num>/global/backendServices/<id>`). |
+| `ALLOWED_OIDC_AUDIENCES` | `""` | Comma-separated OAuth 2.0 Client IDs accepted on `Authorization: Bearer <id_token>` requests. |
+| `ALLOWED_CORS_ORIGINS` | `""` | Comma-separated additional cross-origin origins allowed alongside same-origin requests. |
+| `ALLOW_DEV_AUTH` | `false` | Enables local development authentication fallback (`DEV_USER_EMAIL`). Forbidden in Cloud Run (`K_SERVICE` set). |
 | `DEV_USER_EMAIL` | `dev@localhost` | Default user email when `ALLOW_DEV_AUTH=true`. |
 | `LOCAL_GCS_DIR` | `/tmp/git-cloud-gcs` | Local directory for packfiles and `metadata.json` when running locally. |
 | `TMP_REPOS_DIR` | `/tmp/git-cloud-repos` | Ephemeral bare-Git hydration directory (`tmpfs` on Cloud Run Gen2). |
+| `MAX_TMP_CACHE_MB` | `750` | Maximum `/tmp` bare-repo LRU cache budget in MiB. |
+| `PACK_COMPACTION_THRESHOLD` | `10` | Packfile count threshold before full `git repack -ad` compaction. |
+| `WRITE_LEASE_SECONDS` | `90` | Distributed Firestore write-lease TTL in seconds (auto-renewed via heartbeat during pushes). |
+| `PACK_DELETE_GRACE_SECONDS` | `300` | Grace window in seconds before superseded compacted GCS packfiles are deleted. |
 | `SPA_DIST_DIR` | `./web/dist/web/browser` | Path to compiled Angular SPA static assets. |
 | `LOG_LEVEL` | `INFO` | Minimum structured log level (`DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`). |
 
@@ -106,5 +112,5 @@ chmod +x scripts/deploy-cloudrun.sh
 ### Using Google Cloud Build (`cloudbuild.yaml`)
 ```bash
 gcloud builds submit --config=cloudbuild.yaml \
-  --substitutions=_ENV_PREFIX=dev,_GCS_BUCKET=my-git-packs-dev,_REGION=europe-west1
+  --substitutions=_ENV_PREFIX=dev,_GCS_BUCKET=my-git-packs-dev,_REGION=europe-west3,_DESKTOP_CLIENT_ID=$DESKTOP_CLIENT_ID,_DESKTOP_CLIENT_SECRET=$DESKTOP_CLIENT_SECRET
 ```

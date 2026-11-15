@@ -1,7 +1,9 @@
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { combineLatest, of } from 'rxjs';
 import { ApiService } from '../../../core/services/api.service';
 import { RepoContextService } from '../../../core/services/repo-context.service';
 import { BlobResponse, BranchItem, CommitInfo, TreeEntry } from '../../../core/models/api.models';
@@ -17,10 +19,12 @@ import { BlobResponse, BranchItem, CommitInfo, TreeEntry } from '../../../core/m
         <div class="flex flex-wrap items-center gap-2 sm:gap-2.5">
           <!-- Reactive Branch Selector (supports branch names containing '/') -->
           <div class="flex items-center space-x-1.5 sm:space-x-2">
-            <span class="text-xs font-medium text-slate-500">Branch:</span>
-            <select [ngModel]="currentRef()"
+            <label for="code-branch-select" class="text-xs font-medium text-slate-600">Branch:</label>
+            <select id="code-branch-select"
+                    name="branch"
+                    [ngModel]="activeBranchValue()"
                     (ngModelChange)="onSwitchBranch($event)"
-                    class="px-2.5 sm:px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-300 text-slate-900 text-xs font-medium code-font focus:outline-none focus:border-sky-500 max-w-[150px] xs:max-w-[200px] sm:max-w-none">
+                    class="px-2.5 sm:px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-300 text-slate-900 text-xs font-medium code-font focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600 max-w-[150px] xs:max-w-[200px] sm:max-w-none">
               @for (b of branches(); track b.refName) {
                 <option [value]="b.name">{{ b.name }} {{ b.isDefault ? '(default)' : '' }}</option>
               }
@@ -34,7 +38,7 @@ import { BlobResponse, BranchItem, CommitInfo, TreeEntry } from '../../../core/m
               {{ repoName() }}
             </button>
             @for (crumb of breadcrumbs(); track crumb.fullPath; let last = $last) {
-              <span class="text-slate-400">/</span>
+              <span class="text-slate-400" aria-hidden="true">/</span>
               @if (last && viewMode() === 'blob') {
                 <span class="px-2 py-1 text-slate-900 font-semibold truncate max-w-[150px]">{{ crumb.name }}</span>
               } @else {
@@ -49,11 +53,12 @@ import { BlobResponse, BranchItem, CommitInfo, TreeEntry } from '../../../core/m
 
         <div class="flex items-center space-x-2 text-xs">
           <button type="button" (click)="toggleCommitsPanel()"
+                  [attr.aria-expanded]="showCommits()"
                   class="flex-1 sm:flex-none text-center px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium transition cursor-pointer">
             {{ showCommits() ? 'Hide Commits' : 'Commits' }}
           </button>
           <a [routerLink]="['/r', owner(), repoName(), 'compare']"
-             [queryParams]="{ head: currentRef() }"
+             [queryParams]="currentRef() ? { head: currentRef() } : {}"
              class="flex-1 sm:flex-none text-center px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-medium transition">
             Compare / Open PR
           </a>
@@ -128,7 +133,7 @@ import { BlobResponse, BranchItem, CommitInfo, TreeEntry } from '../../../core/m
           </div>
         } @else {
         <!-- Directory Tree View -->
-        @if (entries().length === 0) {
+        @if (entries().length === 0 && !hasRealBranches()) {
           <!-- Empty Repo Quickstart Instructions -->
           <div class="bg-white border border-slate-200 rounded-xl p-6 shadow-xs space-y-5">
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200">
@@ -141,7 +146,7 @@ import { BlobResponse, BranchItem, CommitInfo, TreeEntry } from '../../../core/m
                         (click)="setupMode.set('iap')"
                         [class]="setupMode() === 'iap' ? 'bg-white text-sky-700 shadow-xs' : 'text-slate-600 hover:text-slate-900'"
                         class="px-2.5 py-1 rounded-md transition cursor-pointer flex items-center gap-1">
-                  <span>🔑</span>
+                  <span aria-hidden="true">🔑</span>
                   <span>GCP IAP Auth</span>
                 </button>
                 <button type="button"
@@ -204,15 +209,33 @@ import { BlobResponse, BranchItem, CommitInfo, TreeEntry } from '../../../core/m
               </div>
             }
           </div>
+        } @else if (entries().length === 0) {
+          @if (!latestCommit()) {
+            <div role="alert" class="bg-amber-50 border border-amber-200 rounded-xl p-6 text-center space-y-3">
+              <p class="text-sm font-medium text-amber-900">
+                Branch <code class="code-font px-1.5 py-0.5 rounded bg-white border border-amber-200">{{ currentRef() }}</code> was not found in this repository.
+              </p>
+              <div>
+                <button type="button" (click)="onSwitchBranch(defaultBranchName())"
+                        class="px-3.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold transition cursor-pointer">
+                  Switch to {{ defaultBranchName() }}
+                </button>
+              </div>
+            </div>
+          } @else {
+            <div class="bg-white border border-slate-200 rounded-xl p-8 text-center text-sm text-slate-500">
+              This directory has no files.
+            </div>
+          }
         } @else {
           <div class="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
             <div class="table-scroll-container">
               <table class="w-full text-left border-collapse text-sm responsive-data-table">
                 <thead>
                   <tr class="border-b border-slate-200 text-xs text-slate-500 bg-slate-50">
-                    <th class="py-2.5 px-4 font-medium">Name</th>
-                    <th class="py-2.5 px-4 font-medium">Type</th>
-                    <th class="py-2.5 px-4 font-medium text-right">Object SHA</th>
+                    <th scope="col" class="py-2.5 px-4 font-medium">Name</th>
+                    <th scope="col" class="py-2.5 px-4 font-medium">Type</th>
+                    <th scope="col" class="py-2.5 px-4 font-medium text-right">Object SHA</th>
                   </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-200">
@@ -226,10 +249,10 @@ import { BlobResponse, BranchItem, CommitInfo, TreeEntry } from '../../../core/m
                       <td data-label="Name" class="py-2.5 px-4 font-medium">
                         <div class="flex items-center space-x-2">
                           @if (entry.type === 'tree') {
-                            <span class="text-sky-500">📁</span>
+                            <span class="text-sky-500" aria-hidden="true">📁</span>
                             <span class="text-sky-700 hover:underline">{{ entry.name }}/</span>
                           } @else {
-                            <span class="text-slate-400">📄</span>
+                            <span class="text-slate-400" aria-hidden="true">📄</span>
                             <span class="text-slate-800 hover:text-sky-600 hover:underline">{{ entry.name }}</span>
                           }
                         </div>
@@ -258,6 +281,7 @@ import { BlobResponse, BranchItem, CommitInfo, TreeEntry } from '../../../core/m
   `
 })
 export class CodeBrowserComponent implements OnInit {
+  private readonly destroyRef = inject(DestroyRef);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly api = inject(ApiService);
@@ -265,11 +289,29 @@ export class CodeBrowserComponent implements OnInit {
 
   readonly owner = signal<string>('');
   readonly repoName = signal<string>('');
-  readonly currentRef = signal<string>('main');
+  readonly currentRef = signal<string>('');
   readonly currentPath = signal<string>('');
   readonly viewMode = signal<'tree' | 'blob'>('tree');
 
-  readonly branches = signal<BranchItem[]>([]);
+  private readonly treeBranches = signal<BranchItem[]>([]);
+  readonly branches = computed<BranchItem[]>(() => {
+    const local = this.treeBranches();
+    return local.length > 0 ? local : this.ctx.branches();
+  });
+  readonly hasRealBranches = computed<boolean>(() => this.branches().some((b) => Boolean(b.sha)));
+  readonly defaultBranchName = computed<string>(() => {
+    const defItem = this.branches().find((b) => b.isDefault);
+    if (defItem?.name) {
+      return defItem.name;
+    }
+    const raw = this.ctx.repository()?.defaultBranch || '';
+    if (raw.startsWith('refs/heads/')) {
+      return raw.slice('refs/heads/'.length);
+    }
+    return raw || 'main';
+  });
+  readonly activeBranchValue = computed<string>(() => this.currentRef() || this.defaultBranchName());
+
   readonly entries = signal<TreeEntry[]>([]);
   readonly latestCommit = signal<CommitInfo | null>(null);
   readonly readmeContent = signal<string>('');
@@ -303,12 +345,13 @@ jynko setup-git --host="${this.originHost()}"`;
   }
 
   pushCommands(): string {
+    const branch = this.defaultBranchName();
     return `git clone ${this.origin}/git/${this.owner()}/${this.repoName()}.git
 cd ${this.repoName()}
 echo "# ${this.repoName()}" > README.md
 git add README.md
 git commit -m "chore: initial commit"
-git push -u origin main`;
+git push -u origin ${branch}`;
   }
 
   standardPushCommands(): string {
@@ -344,25 +387,26 @@ git push -u origin main`;
   });
 
   ngOnInit(): void {
-    this.route.parent?.paramMap.subscribe((parentParams) => {
-      const owner = parentParams.get('owner') || '';
-      const repo = parentParams.get('repo') || '';
-      this.owner.set(owner);
-      this.repoName.set(repo);
-      this.reloadView();
-    });
+    const parentParams$ = this.route.parent ? this.route.parent.paramMap : of(this.route.snapshot.paramMap);
+    combineLatest([parentParams$, this.route.queryParamMap])
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(([parentParams, qParams]) => {
+        const nextOwner = parentParams.get('owner') || '';
+        const nextRepo = parentParams.get('repo') || '';
+        if (nextOwner !== this.owner() || nextRepo !== this.repoName()) {
+          this.treeBranches.set([]);
+          this.showCommits.set(false);
+          this.commits.set([]);
+        }
+        this.owner.set(nextOwner);
+        this.repoName.set(nextRepo);
 
-    this.route.queryParamMap.subscribe((qParams) => {
-      const ref = qParams.get('ref') || '';
-      const path = qParams.get('path') || '';
-      const view = (qParams.get('view') as 'tree' | 'blob') || 'tree';
-      if (ref) {
-        this.currentRef.set(ref);
-      }
-      this.currentPath.set(path);
-      this.viewMode.set(view);
-      this.reloadView();
-    });
+        // When `?ref=` is absent, keep `currentRef` empty so the backend resolves `repo.defaultBranch`.
+        this.currentRef.set(qParams.get('ref') || '');
+        this.currentPath.set(qParams.get('path') || '');
+        this.viewMode.set((qParams.get('view') as 'tree' | 'blob') || 'tree');
+        this.reloadView();
+      });
   }
 
   reloadView(): void {
@@ -396,23 +440,29 @@ git push -u origin main`;
     this.api.getTree(owner, repo, ref, path).subscribe({
       next: (res) => {
         this.currentRef.set(res.ref);
-        this.branches.set(res.branches || []);
+        this.treeBranches.set(res.branches || []);
         this.entries.set(res.entries || []);
         this.latestCommit.set(res.latestCommit || null);
         this.readmeContent.set(res.readmeContent || '');
         this.blobData.set(null);
         this.loading.set(false);
+        if (this.showCommits()) {
+          this.api.getCommits(owner, repo, res.ref).subscribe({
+            next: (cRes) => this.commits.set(cRes.commits || [])
+          });
+        }
       },
       error: () => this.loading.set(false)
     });
   }
 
   onSwitchBranch(newBranch: string): void {
+    const nextRef = newBranch === this.defaultBranchName() ? null : newBranch;
     this.currentRef.set(newBranch);
     this.router.navigate([], {
       relativeTo: this.route,
       queryParams: {
-        ref: newBranch,
+        ref: nextRef,
         path: this.currentPath() || null,
         view: this.viewMode() === 'blob' ? 'blob' : null
       }
@@ -423,10 +473,11 @@ git push -u origin main`;
     if (entry.type === 'tree') {
       this.navigateToTree(entry.path);
     } else {
+      const refParam = this.currentRef() && this.currentRef() !== this.defaultBranchName() ? this.currentRef() : null;
       this.router.navigate([], {
         relativeTo: this.route,
         queryParams: {
-          ref: this.currentRef(),
+          ref: refParam,
           path: entry.path,
           view: 'blob'
         }
@@ -435,10 +486,11 @@ git push -u origin main`;
   }
 
   navigateToTree(path: string): void {
+    const refParam = this.currentRef() && this.currentRef() !== this.defaultBranchName() ? this.currentRef() : null;
     this.router.navigate([], {
       relativeTo: this.route,
       queryParams: {
-        ref: this.currentRef(),
+        ref: refParam,
         path: path || null,
         view: null
       }

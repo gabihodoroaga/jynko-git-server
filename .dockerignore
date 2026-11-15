@@ -1,10 +1,27 @@
+# Git & OS metadata
 .git
 .gitignore
-bin/
-dist/
-web/node_modules/
-web/dist/
-*.log
 .DS_Store
+
+# Local secrets & environment files
 .env
 .env.*
+*.pem
+*.key
+
+# Local build & test artifacts
+bin/
+tmp/
+coverage.out
+*.test
+*.out
+
+# Frontend local caches, dependencies & build outputs (rebuilt cleanly in Stage 1)
+web/node_modules/
+web/.angular/
+web/dist/
+
+# Documentation & local helper scripts (not needed inside container build context)
+docs/
+scripts/
+README.md

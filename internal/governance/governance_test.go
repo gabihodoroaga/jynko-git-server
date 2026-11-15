@@ -1,14 +1,20 @@
 package governance
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/gabihodoroaga/jynko-git-server/internal/gitserver"
 	"github.com/gabihodoroaga/jynko-git-server/internal/store"
@@ -384,5 +390,265 @@ func runGit(t *testing.T, dir string, args ...string) {
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("git %v failed: %v\n%s", args, err, string(out))
+	}
+}
+
+type countingReadCloser struct {
+	r     io.Reader
+	bytes atomic.Int64
+}
+
+func (c *countingReadCloser) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.bytes.Add(int64(n))
+	return n, err
+}
+
+func (c *countingReadCloser) Close() error {
+	return nil
+}
+
+func TestSSRFProtectionAndBoundedHookResponses(t *testing.T) {
+	ctx := context.Background()
+
+	// 1. ValidateOutboundHookURL blocks metadata, loopback, RFC1918, CGNAT, NAT64, IPv4-mapped IPv6,
+	// obfuscated numeric/hex/octal IPs, bad schemes, and embedded credentials.
+	blockedURLs := []string{
+		"",
+		"http://169.254.169.254/computeMetadata/v1/instance/service-accounts/default/token",
+		"http://[::ffff:169.254.169.254]/computeMetadata/v1/",
+		"http://[64:ff9b::a9fe:a9fe]/computeMetadata/v1/",
+		"http://metadata.google.internal/computeMetadata/v1/",
+		"http://metadata.google.internal./computeMetadata/v1/",
+		"http://metadata/computeMetadata/v1/",
+		"http://internal.google.internal/hook",
+		"http://localhost:8080/hook",
+		"http://sub.localhost/hook",
+		"http://127.0.0.1:8080/hook",
+		"http://127.12.34.56/hook",
+		"http://[::1]:8080/hook",
+		"http://0.0.0.0/hook",
+		"http://10.0.0.5/hook",
+		"http://100.64.0.1/hook",
+		"http://172.16.0.1/hook",
+		"http://192.168.1.1/hook",
+		"http://[fc00::1]/hook",
+		"http://[fe80::1]/hook",
+		"http://2130706433/hook",
+		"http://0x7f000001/hook",
+		"http://0177.0.0.1/hook",
+		"file:///etc/passwd",
+		"gopher://127.0.0.1:6379/_INFO",
+		"https://user:secret@hooks.example.com/hook",
+	}
+	for _, raw := range blockedURLs {
+		if _, err := ValidateOutboundHookURL(raw); !errors.Is(err, ErrBlockedHookURL) {
+			t.Fatalf("expected ValidateOutboundHookURL(%q) to fail with ErrBlockedHookURL, got %v", raw, err)
+		}
+	}
+
+	allowedURLs := []string{
+		"https://hooks.example.com/git/pre-receive",
+		"https://8.8.8.8:8443/webhook",
+		"https://[2606:4700:4700::1111]/webhook",
+	}
+	for _, raw := range allowedURLs {
+		if _, err := ValidateOutboundHookURL(raw); err != nil {
+			t.Fatalf("expected ValidateOutboundHookURL(%q) to succeed, got %v", raw, err)
+		}
+	}
+
+	// 2. Dial-time / socket-level SSRF guard in NewSafeWebhookHTTPClient refuses loopback connections.
+	var loopbackHit atomic.Bool
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		loopbackHit.Store(true)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer ts.Close()
+
+	safeClient := NewSafeWebhookHTTPClient(2 * time.Second)
+	if _, err := safeClient.Get(ts.URL); !errors.Is(err, ErrBlockedHookURL) {
+		t.Fatalf("expected NewSafeWebhookHTTPClient to block loopback server %s with ErrBlockedHookURL, got %v", ts.URL, err)
+	}
+	if loopbackHit.Load() {
+		t.Fatalf("loopback httptest.Server was reached despite NewSafeWebhookHTTPClient SSRF dialer guard")
+	}
+
+	// 3. Prepare bare repo + Engine to test redirect blocking, 64 KiB cap, fail-closed HTML, and error sanitization.
+	rootDir := t.TempDir()
+	bareDir := filepath.Join(rootDir, "repo.git")
+	workDir := filepath.Join(rootDir, "work")
+	if err := gitserver.InitBareRepo(ctx, bareDir, "refs/heads/main"); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, rootDir, "clone", bareDir, workDir)
+	runGit(t, workDir, "config", "user.name", "Alice")
+	runGit(t, workDir, "config", "user.email", "alice@company.com")
+	runGit(t, workDir, "checkout", "-b", "main")
+	if err := os.WriteFile(filepath.Join(workDir, "main.go"), []byte("package main\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, workDir, "add", ".")
+	runGit(t, workDir, "commit", "-m", "initial")
+	runGit(t, workDir, "push", "origin", "main")
+	refs, _ := gitserver.ShowRefs(ctx, bareDir)
+	mainSHA := refs["refs/heads/main"]
+
+	runGit(t, workDir, "checkout", "-b", "feat/h6")
+	if err := os.WriteFile(filepath.Join(workDir, "h6.go"), []byte("package main\n// h6\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, workDir, "add", ".")
+	runGit(t, workDir, "commit", "-m", "h6 commit")
+	runGit(t, workDir, "push", "origin", "feat/h6")
+	refs, _ = gitserver.ShowRefs(ctx, bareDir)
+	featSHA := refs["refs/heads/feat/h6"]
+
+	meta := store.NewMemoryStore()
+	repoID := store.RepoID("acme", "h6")
+	_ = meta.CreateRepository(ctx, &store.Repository{
+		ID:         repoID,
+		Owner:      "acme",
+		OwnerEmail: "alice@company.com",
+		Name:       "h6",
+	})
+
+	var metadataHit atomic.Bool
+	var webhookBodyReader *countingReadCloser
+	var preReceiveBodyReader *countingReadCloser
+	mode := ""
+
+	customClient := &http.Client{
+		Transport: mockRoundTripper(func(req *http.Request) (*http.Response, error) {
+			if req.URL.Host == "169.254.169.254" {
+				metadataHit.Store(true)
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Body:       io.NopCloser(strings.NewReader(`{"access_token":"leaked"}`)),
+				}, nil
+			}
+			switch mode {
+			case "redirect":
+				hdr := make(http.Header)
+				hdr.Set("Location", "http://169.254.169.254/computeMetadata/v1/instance/service-accounts/default/token")
+				return &http.Response{
+					StatusCode: http.StatusFound,
+					Header:     hdr,
+					Body:       io.NopCloser(strings.NewReader("")),
+				}, nil
+			case "oversize_prereceive":
+				preReceiveBodyReader = &countingReadCloser{
+					r: bytes.NewReader(bytes.Repeat([]byte("X"), 256*1024)),
+				}
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Body:       preReceiveBodyReader,
+				}, nil
+			case "html_200":
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Body:       io.NopCloser(strings.NewReader("<html><body>SSO Login Required</body></html>")),
+				}, nil
+			case "ansi_long_message":
+				longMsg := "\x1b[31mPOLICY ALERT\x1b[0m\n" + strings.Repeat("Z", 1200)
+				raw, _ := json.Marshal(SyncPreReceiveResponse{Allowed: false, Message: longMsg})
+				return &http.Response{
+					StatusCode: http.StatusForbidden,
+					Body:       io.NopCloser(bytes.NewReader(raw)),
+				}, nil
+			case "oversize_webhook":
+				webhookBodyReader = &countingReadCloser{
+					r: bytes.NewReader(bytes.Repeat([]byte("W"), 1024*1024)),
+				}
+				return &http.Response{
+					StatusCode: http.StatusAccepted,
+					Body:       webhookBodyReader,
+				}, nil
+			default:
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Body:       io.NopCloser(strings.NewReader(`{"allowed":true}`)),
+				}, nil
+			}
+		}),
+	}
+	engine := NewEngine(meta, customClient)
+	updates := []store.RefUpdate{{RefName: "refs/heads/feat/h6", OldSHA: mainSHA, NewSHA: featSHA}}
+
+	// 3a. Stored SSRF URL in HooksConfig is blocked before HTTP callout even happens
+	_ = meta.SaveHooksConfig(ctx, repoID, &store.HooksConfig{
+		SyncPreReceiveURL: "http://169.254.169.254/computeMetadata/v1/",
+	})
+	if err := engine.RunPreReceive(ctx, repoID, bareDir, "alice@company.com", updates); err == nil || !errors.Is(err, ErrBlockedHookURL) {
+		t.Fatalf("expected stored metadata URL in HooksConfig to fail with ErrBlockedHookURL, got %v", err)
+	}
+
+	// 3b. 302 Redirect to 169.254.169.254 is NOT followed in either pre-receive or webhooks
+	_ = meta.SaveHooksConfig(ctx, repoID, &store.HooksConfig{
+		SyncPreReceiveURL: "https://hooks.example.com/pre-receive",
+	})
+	mode = "redirect"
+	err := engine.RunPreReceive(ctx, repoID, bareDir, "alice@company.com", updates)
+	if err == nil || !strings.Contains(err.Error(), "HTTP 302") {
+		t.Fatalf("expected 302 redirect to be rejected without following, got %v", err)
+	}
+	if metadataHit.Load() {
+		t.Fatalf("169.254.169.254 redirect target was requested during pre-receive")
+	}
+
+	_ = meta.CreateWebhook(ctx, repoID, &store.Webhook{
+		ID:        "wh-redir",
+		TargetURL: "https://hooks.example.com/webhook",
+		Events:    []string{"push"},
+		Active:    true,
+	})
+	if err := engine.DispatchWebhooks(ctx, repoID, "push", "alice@company.com", map[string]any{"ok": true}); err != nil {
+		t.Fatalf("DispatchWebhooks failed: %v", err)
+	}
+	if metadataHit.Load() {
+		t.Fatalf("169.254.169.254 redirect target was requested during webhook dispatch")
+	}
+	whs, _ := meta.ListWebhooks(ctx, repoID)
+	if len(whs) != 1 || whs[0].LastStatusCode != http.StatusFound {
+		t.Fatalf("expected webhook LastStatusCode=302 (unfollowed), got %+v", whs)
+	}
+
+	// 3c. Oversized pre-receive response (> 64 KiB) stops reading at 64 KiB + 1 and rejects cleanly
+	mode = "oversize_prereceive"
+	err = engine.RunPreReceive(ctx, repoID, bareDir, "alice@company.com", updates)
+	if err == nil || !strings.Contains(err.Error(), "exceeded maximum allowed size") {
+		t.Fatalf("expected oversized pre-receive response to be rejected, got %v", err)
+	}
+	if gotRead := preReceiveBodyReader.bytes.Load(); gotRead > MaxHookResponseBytes+1 {
+		t.Fatalf("expected pre-receive reader to stop at %d bytes, read %d bytes", MaxHookResponseBytes+1, gotRead)
+	}
+
+	// 3d. 200 OK with non-JSON HTML body fails closed
+	mode = "html_200"
+	err = engine.RunPreReceive(ctx, repoID, bareDir, "alice@company.com", updates)
+	if err == nil || !strings.Contains(err.Error(), "SSO Login Required") {
+		t.Fatalf("expected 200 OK non-JSON HTML response to fail closed, got %v", err)
+	}
+
+	// 3e. ANSI escape codes stripped and long message capped to MaxHookErrorMessageChars
+	mode = "ansi_long_message"
+	err = engine.RunPreReceive(ctx, repoID, bareDir, "alice@company.com", updates)
+	if err == nil {
+		t.Fatalf("expected rejection for ansi_long_message")
+	}
+	if strings.Contains(err.Error(), "\x1b") {
+		t.Fatalf("expected ANSI escape characters to be stripped from error message, got %q", err.Error())
+	}
+	if !strings.HasSuffix(err.Error(), "...") || len(err.Error()) > MaxHookErrorMessageChars+100 {
+		t.Fatalf("expected truncated error message ending in '...', got len=%d: %q", len(err.Error()), err.Error())
+	}
+
+	// 3f. Oversized webhook response drains at most MaxHookResponseBytes (64 KiB)
+	mode = "oversize_webhook"
+	if err := engine.DispatchWebhooks(ctx, repoID, "push", "alice@company.com", map[string]any{"ok": true}); err != nil {
+		t.Fatalf("DispatchWebhooks failed: %v", err)
+	}
+	if gotRead := webhookBodyReader.bytes.Load(); gotRead > MaxHookResponseBytes {
+		t.Fatalf("expected webhook response drain to cap at %d bytes, drained %d bytes", MaxHookResponseBytes, gotRead)
 	}
 }

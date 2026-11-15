@@ -5,6 +5,7 @@ import { ActivatedRoute } from '@angular/router';
 import { ApiService } from '../../../core/services/api.service';
 import { RepoContextService } from '../../../core/services/repo-context.service';
 import {
+  BranchItem,
   BranchProtection,
   Collaborator,
   HooksConfig,
@@ -35,23 +36,32 @@ import {
           <h2 class="text-sm font-semibold text-slate-900">1. General &amp; Merge Options</h2>
           <form (ngSubmit)="saveGeneral()" class="space-y-3 text-xs">
             <div>
-              <label class="block font-medium text-slate-700 mb-1">Description</label>
-              <input type="text" name="desc" [(ngModel)]="r.description"
-                     class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900" />
+              <label for="settings-desc" class="block font-medium text-slate-700 mb-1">Description</label>
+              <input id="settings-desc" type="text" name="desc" [(ngModel)]="r.description"
+                     class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600" />
             </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
-                <label class="block font-medium text-slate-700 mb-1">Visibility</label>
-                <select name="vis" [(ngModel)]="r.visibility"
-                        class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900">
+                <label for="settings-default-branch" class="block font-medium text-slate-700 mb-1">Default Branch</label>
+                <select id="settings-default-branch" name="defaultBranch" [(ngModel)]="r.defaultBranch"
+                        class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900 code-font focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600">
+                  @for (opt of defaultBranchOptions(r); track opt.refName) {
+                    <option [value]="opt.refName">{{ opt.name }}</option>
+                  }
+                </select>
+              </div>
+              <div>
+                <label for="settings-vis" class="block font-medium text-slate-700 mb-1">Visibility</label>
+                <select id="settings-vis" name="vis" [(ngModel)]="r.visibility"
+                        class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600">
                   <option value="private">Private</option>
                   <option value="internal">Internal</option>
                 </select>
               </div>
               <div>
-                <label class="block font-medium text-slate-700 mb-1">Default Merge Strategy</label>
-                <select name="strategy" [(ngModel)]="r.defaultMergeStrategy"
-                        class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900">
+                <label for="settings-strategy" class="block font-medium text-slate-700 mb-1">Default Merge Strategy</label>
+                <select id="settings-strategy" name="strategy" [(ngModel)]="r.defaultMergeStrategy"
+                        class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600">
                   <option value="merge">Merge Commit (--no-ff)</option>
                   <option value="squash">Squash Merge</option>
                 </select>
@@ -329,6 +339,10 @@ export class RepoSettingsComponent implements OnInit {
     this.api.getSettingsBundle(owner, repo).subscribe({
       next: (res) => {
         this.repo.set(res.repository);
+        const defShort = this.shortBranchName(res.repository?.defaultBranch);
+        if (defShort && this.protForm.pattern === 'main') {
+          this.protForm.pattern = defShort;
+        }
         this.collaborators.set(res.collaborators || []);
         this.protections.set(res.branchProtections || []);
         this.hooks.set(
@@ -351,6 +365,31 @@ export class RepoSettingsComponent implements OnInit {
     this.errorBanner.set('');
     this.statusBanner.set(msg);
     setTimeout(() => this.statusBanner.set(''), 2500);
+  }
+
+  shortBranchName(refName?: string): string {
+    const raw = (refName || '').trim();
+    if (raw.startsWith('refs/heads/')) {
+      return raw.slice('refs/heads/'.length);
+    }
+    return raw || 'main';
+  }
+
+  defaultBranchOptions(r: Repository): BranchItem[] {
+    const known = this.ctx.branches();
+    const curRef = r.defaultBranch?.startsWith('refs/heads/')
+      ? r.defaultBranch
+      : `refs/heads/${this.shortBranchName(r.defaultBranch)}`;
+    if (known.length === 0) {
+      return [{ name: this.shortBranchName(curRef), refName: curRef, sha: '', isDefault: true }];
+    }
+    if (known.some((b) => b.refName === curRef)) {
+      return known;
+    }
+    return [
+      { name: this.shortBranchName(curRef), refName: curRef, sha: '', isDefault: true },
+      ...known
+    ];
   }
 
   saveGeneral(): void {

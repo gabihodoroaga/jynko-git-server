@@ -259,6 +259,68 @@ func TestCSRDiscoveryImportAndWriteThroughMirror(t *testing.T) {
 	}
 }
 
+func TestCSRImportPreservesNonMainRemoteDefaultBranch(t *testing.T) {
+	ctx := context.Background()
+	rootDir := t.TempDir()
+	csrBareDir := filepath.Join(rootDir, "csr-develop.git")
+	seedWorkDir := filepath.Join(rootDir, "seed-develop")
+
+	// Seed a CSR upstream repository whose symbolic HEAD is `refs/heads/develop`,
+	// even though a secondary `refs/heads/main` branch also exists.
+	if err := gitserver.InitBareRepo(ctx, csrBareDir, "refs/heads/develop"); err != nil {
+		t.Fatalf("InitBareRepo: %v", err)
+	}
+	runTestGit(t, rootDir, "clone", csrBareDir, seedWorkDir)
+	runTestGit(t, seedWorkDir, "config", "user.name", "Alice")
+	runTestGit(t, seedWorkDir, "config", "user.email", "alice@company.com")
+	runTestGit(t, seedWorkDir, "checkout", "-b", "develop")
+	if err := os.WriteFile(filepath.Join(seedWorkDir, "README.md"), []byte("# Develop Default\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runTestGit(t, seedWorkDir, "add", ".")
+	runTestGit(t, seedWorkDir, "commit", "-m", "develop commit")
+	runTestGit(t, seedWorkDir, "push", "origin", "develop")
+
+	runTestGit(t, seedWorkDir, "checkout", "-b", "main")
+	if err := os.WriteFile(filepath.Join(seedWorkDir, "legacy.txt"), []byte("legacy\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runTestGit(t, seedWorkDir, "add", ".")
+	runTestGit(t, seedWorkDir, "commit", "-m", "secondary main branch")
+	runTestGit(t, seedWorkDir, "push", "origin", "main")
+
+	meta := store.NewMemoryStore()
+	objStore, err := store.NewLocalObjectStorage(filepath.Join(rootDir, "gcs"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	syncMgr, err := store.NewSyncManager(meta, objStore, filepath.Join(rootDir, "tmp"), 500, 10, 30*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := NewService(
+		meta,
+		syncMgr,
+		func(_ context.Context) (string, error) { return "", nil },
+		func(_, _ string) string { return csrBareDir },
+	)
+
+	imported, err := svc.ImportRepository(ctx, ImportRequest{
+		GCPProject:     "acme-prod",
+		CSRRepoName:    "legacy-develop-service",
+		Owner:          "acme",
+		TargetRepoName: "legacy-develop-service",
+		OwnerEmail:     "alice@company.com",
+		Visibility:     store.VisibilityPrivate,
+	})
+	if err != nil {
+		t.Fatalf("ImportRepository: %v", err)
+	}
+	if imported.DefaultBranch != "refs/heads/develop" {
+		t.Fatalf("expected imported DefaultBranch to match remote HEAD refs/heads/develop, got %q", imported.DefaultBranch)
+	}
+}
+
 func runTestGit(t *testing.T, dir string, args ...string) {
 	t.Helper()
 	cmd := exec.Command("git", args...)

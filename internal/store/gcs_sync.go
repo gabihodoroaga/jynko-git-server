@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -610,24 +611,7 @@ func (s *SyncManager) FlushHydratedRepo(ctx context.Context, repoID, holder, upd
 		return failFlush(err)
 	}
 
-	defaultBranch := repo.DefaultBranch
-	if len(currentRefs) > 0 {
-		if _, hasDefault := currentRefs[defaultBranch]; !hasDefault {
-			// If defaultBranch doesn't exist yet, pick the first available branch or main/master.
-			if _, ok := currentRefs["refs/heads/main"]; ok {
-				defaultBranch = "refs/heads/main"
-			} else if _, ok := currentRefs["refs/heads/master"]; ok {
-				defaultBranch = "refs/heads/master"
-			} else {
-				for refName := range currentRefs {
-					if len(refName) > len("refs/heads/") && refName[:len("refs/heads/")] == "refs/heads/" {
-						defaultBranch = refName
-						break
-					}
-				}
-			}
-		}
-	}
+	defaultBranch := SelectDefaultBranch(repo.DefaultBranch, currentRefs)
 
 	// Stop the lease heartbeat before committing so no background renewal races with the commit transaction.
 	if stopHeartbeat != nil {
@@ -961,4 +945,41 @@ func measureDirSize(dir string) int64 {
 		return nil
 	})
 	return size
+}
+
+// SelectDefaultBranch returns `configured` (normalized to `refs/heads/<name>`) when `currentRefs` is empty
+// or contains `configured`; otherwise it deterministically selects `main`, `master`, `develop`, `trunk`,
+// or the lexicographically first `refs/heads/*` branch present in `currentRefs`.
+func SelectDefaultBranch(configured string, currentRefs map[string]string) string {
+	defNorm := NormalizeBranchRef(configured)
+	if defNorm == "" {
+		defNorm = "refs/heads/main"
+	}
+	if len(currentRefs) == 0 {
+		return defNorm
+	}
+	if _, ok := currentRefs[defNorm]; ok {
+		return defNorm
+	}
+	for _, candidate := range []string{
+		"refs/heads/main",
+		"refs/heads/master",
+		"refs/heads/develop",
+		"refs/heads/trunk",
+	} {
+		if _, ok := currentRefs[candidate]; ok {
+			return candidate
+		}
+	}
+	var heads []string
+	for refName := range currentRefs {
+		if strings.HasPrefix(refName, "refs/heads/") && len(refName) > len("refs/heads/") {
+			heads = append(heads, refName)
+		}
+	}
+	sort.Strings(heads)
+	if len(heads) > 0 {
+		return heads[0]
+	}
+	return defNorm
 }
