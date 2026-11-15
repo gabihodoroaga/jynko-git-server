@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,6 +17,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/oauth2"
+	"golang.org/x/oauth2/google"
 )
 
 func makeTestJWT(claims map[string]interface{}) string {
@@ -479,5 +483,106 @@ func TestMCPStdioBridgeAutoRefreshNotificationsAndLargePayloads(t *testing.T) {
 	}
 	if !strings.HasPrefix(clOut.String(), "Content-Length: ") {
 		t.Fatalf("expected Content-Length framed reply, got %q", clOut.String())
+	}
+}
+
+func TestBuildAuthCodeURLAccountChooserAndRevokeLogout(t *testing.T) {
+	conf := &oauth2.Config{
+		ClientID:    "test-client.apps.googleusercontent.com",
+		Endpoint:    google.Endpoint,
+		RedirectURL: "http://127.0.0.1:8085/callback",
+		Scopes:      []string{"openid", "email"},
+	}
+
+	rawURL := BuildAuthCodeURL(conf, "csrf-state-123", "pkce-verifier-456", "alice@company.com")
+	parsed, err := url.Parse(rawURL)
+	if err != nil {
+		t.Fatalf("url.Parse(BuildAuthCodeURL): %v", err)
+	}
+	q := parsed.Query()
+	if q.Get("prompt") != "select_account consent" {
+		t.Fatalf("expected prompt='select_account consent', got %q", q.Get("prompt"))
+	}
+	if q.Get("approval_prompt") != "" {
+		t.Fatalf("expected legacy approval_prompt to be absent so it cannot conflict with prompt, got %q", q.Get("approval_prompt"))
+	}
+	if q.Get("login_hint") != "alice@company.com" {
+		t.Fatalf("expected login_hint='alice@company.com', got %q", q.Get("login_hint"))
+	}
+	if q.Get("access_type") != "offline" {
+		t.Fatalf("expected access_type='offline', got %q", q.Get("access_type"))
+	}
+
+	// Test RevokeAndDeleteCredentials revokes refresh token and deletes local file
+	tmpHome := t.TempDir()
+	t.Setenv("HOME", tmpHome)
+
+	var revokedTokens []string
+	var shouldFailRevoke bool
+	mockClient := &http.Client{
+		Transport: mockRoundTripper(func(r *http.Request) (*http.Response, error) {
+			if r.Method != http.MethodPost {
+				return &http.Response{
+					StatusCode: http.StatusMethodNotAllowed,
+					Header:     make(http.Header),
+					Body:       io.NopCloser(strings.NewReader("")),
+				}, nil
+			}
+			bodyBytes, _ := io.ReadAll(r.Body)
+			vals, _ := url.ParseQuery(string(bodyBytes))
+			revokedTokens = append(revokedTokens, vals.Get("token"))
+			status := http.StatusOK
+			if shouldFailRevoke {
+				status = http.StatusBadGateway
+			}
+			return &http.Response{
+				StatusCode: status,
+				Header:     make(http.Header),
+				Body:       io.NopCloser(strings.NewReader("")),
+			}, nil
+		}),
+	}
+
+	if err := SaveCredentials(&Credentials{
+		ClientID:     "test-client",
+		RefreshToken: "refresh-token-xyz",
+		IDToken:      "id.tok.sig",
+		Email:        "alice@company.com",
+		ExpiresAt:    time.Now().Add(time.Hour),
+	}); err != nil {
+		t.Fatalf("SaveCredentials: %v", err)
+	}
+
+	revoked, err := RevokeAndDeleteCredentials(context.Background(), GoogleRevokeEndpoint, mockClient)
+	if err != nil {
+		t.Fatalf("RevokeAndDeleteCredentials failed: %v", err)
+	}
+	if !revoked || len(revokedTokens) != 1 || revokedTokens[0] != "refresh-token-xyz" {
+		t.Fatalf("expected refresh-token-xyz to be revoked, got revoked=%v tokens=%v", revoked, revokedTokens)
+	}
+	if _, loadErr := LoadCredentials(); loadErr == nil {
+		t.Fatalf("expected local credentials file to be deleted after logout")
+	}
+
+	// Even if revocation endpoint fails (e.g. offline / 502), local credentials MUST still be deleted
+	shouldFailRevoke = true
+	if err := SaveCredentials(&Credentials{
+		ClientID:     "test-client",
+		RefreshToken: "refresh-token-offline",
+		IDToken:      "id.tok.sig",
+		Email:        "bob@company.com",
+		ExpiresAt:    time.Now().Add(time.Hour),
+	}); err != nil {
+		t.Fatalf("SaveCredentials: %v", err)
+	}
+	revoked, err = RevokeAndDeleteCredentials(context.Background(), GoogleRevokeEndpoint, mockClient)
+	if err != nil {
+		t.Fatalf("expected local DeleteCredentials to succeed even when revoke fails, got %v", err)
+	}
+	if revoked {
+		t.Fatalf("expected revoked=false when endpoint returned 502")
+	}
+	if _, loadErr := LoadCredentials(); loadErr == nil {
+		t.Fatalf("expected local credentials file to be deleted even when revoke fails")
 	}
 }

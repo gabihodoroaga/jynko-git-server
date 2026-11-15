@@ -233,4 +233,38 @@ func TestStrictIAPAndOIDCSeparationAndHeaderHardening(t *testing.T) {
 	if _, err := authn.AuthenticateRequest(reqWrongAud); !errors.Is(err, ErrUnauthenticated) {
 		t.Fatalf("expected unrelated OAuth client audience to fail, got %v", err)
 	}
+
+	// 7. Verify AuthenticateRequestDetailed reports accurate AuthMethod ("iap" vs "oidc")
+	idIAP, err := authn.AuthenticateRequestDetailed(reqBoth)
+	if err != nil || idIAP.Method != AuthMethodIAP || idIAP.Email != "alice@company.com" {
+		t.Fatalf("expected AuthMethodIAP for alice@company.com, got %+v (err=%v)", idIAP, err)
+	}
+	idOIDC, err := authn.AuthenticateRequestDetailed(reqOIDC)
+	if err != nil || idOIDC.Method != AuthMethodOIDC || idOIDC.Email != "bob@company.com" {
+		t.Fatalf("expected AuthMethodOIDC for bob@company.com, got %+v (err=%v)", idOIDC, err)
+	}
+
+	// 8. Verify X-Dev-User-Email rejected when AllowDevAuth=false, validated & accepted when AllowDevAuth=true
+	reqDevBlocked := httptest.NewRequest(http.MethodGet, "/api/v1/me", nil)
+	reqDevBlocked.Header.Set("X-Dev-User-Email", "dev-override@company.com")
+	if _, err := authn.AuthenticateRequestDetailed(reqDevBlocked); !errors.Is(err, ErrUnauthenticated) {
+		t.Fatalf("expected X-Dev-User-Email to fail when AllowDevAuth=false, got %v", err)
+	}
+
+	devAuthn := NewAuthenticator("", true, "default-dev@localhost", nil)
+	reqDevSwitch := httptest.NewRequest(http.MethodGet, "/api/v1/me", nil)
+	reqDevSwitch.Header.Set("X-Dev-User-Email", "  Reviewer.One@Company.com ")
+	idDev, err := devAuthn.AuthenticateRequestDetailed(reqDevSwitch)
+	if err != nil || idDev.Email != "reviewer.one@company.com" || idDev.Method != AuthMethodDev {
+		t.Fatalf("expected normalized dev override email, got %+v (err=%v)", idDev, err)
+	}
+
+	// Malformed X-Dev-User-Email must fail closed rather than silently falling back to default-dev@localhost
+	for _, badEmail := range []string{"not-an-email", "@missinglocal.com", "missingdomain@", "has space@company.com", "bad@.com"} {
+		reqBad := httptest.NewRequest(http.MethodGet, "/api/v1/me", nil)
+		reqBad.Header.Set("X-Dev-User-Email", badEmail)
+		if _, err := devAuthn.AuthenticateRequestDetailed(reqBad); !errors.Is(err, ErrUnauthenticated) {
+			t.Fatalf("expected malformed X-Dev-User-Email %q to fail closed, got %v", badEmail, err)
+		}
+	}
 }

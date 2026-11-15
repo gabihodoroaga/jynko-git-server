@@ -23,16 +23,49 @@ var ErrUnauthenticated = errors.New("unauthenticated request: missing or invalid
 
 type contextKey string
 
-const userEmailContextKey contextKey = "authenticatedUserEmail"
+const (
+	userEmailContextKey  contextKey = "authenticatedUserEmail"
+	authMethodContextKey contextKey = "authenticatedMethod"
+)
+
+// AuthMethod identifies which mechanism authenticated an incoming HTTP request.
+type AuthMethod string
+
+const (
+	AuthMethodIAP  AuthMethod = "iap"
+	AuthMethodOIDC AuthMethod = "oidc"
+	AuthMethodDev  AuthMethod = "dev"
+)
+
+// Identity holds the verified user email and authentication mechanism for a request.
+type Identity struct {
+	Email  string
+	Method AuthMethod
+}
 
 // WithUser returns a new context carrying the authenticated user's email address.
 func WithUser(ctx context.Context, email string) context.Context {
 	return context.WithValue(ctx, userEmailContextKey, strings.ToLower(strings.TrimSpace(email)))
 }
 
+// WithIdentity returns a new context carrying both the authenticated user's email and AuthMethod.
+func WithIdentity(ctx context.Context, id Identity) context.Context {
+	ctx = WithUser(ctx, id.Email)
+	if id.Method != "" {
+		ctx = context.WithValue(ctx, authMethodContextKey, id.Method)
+	}
+	return ctx
+}
+
 // UserFromContext extracts the authenticated user's email from ctx, or returns "" if unauthenticated.
 func UserFromContext(ctx context.Context) string {
 	val, _ := ctx.Value(userEmailContextKey).(string)
+	return val
+}
+
+// MethodFromContext extracts the authentication method from ctx, or returns "" if unset.
+func MethodFromContext(ctx context.Context) AuthMethod {
+	val, _ := ctx.Value(authMethodContextKey).(AuthMethod)
 	return val
 }
 
@@ -209,21 +242,71 @@ func (a *Authenticator) validateOIDCToken(ctx context.Context, token string) (st
 	return "", lastErr
 }
 
+// AllowDevAuth reports whether local development authentication (`ALLOW_DEV_AUTH=true`) is enabled.
+func (a *Authenticator) AllowDevAuth() bool {
+	if a == nil {
+		return false
+	}
+	return a.allowDevAuth
+}
+
+// DefaultDevUserEmail returns the configured default development user email (`DEV_USER_EMAIL`) when `allowDevAuth` is enabled.
+func (a *Authenticator) DefaultDevUserEmail() string {
+	if a == nil || !a.allowDevAuth {
+		return ""
+	}
+	return a.devUserEmail
+}
+
+func isValidDevEmail(raw string) (string, bool) {
+	email := strings.ToLower(strings.TrimSpace(raw))
+	if len(email) < 3 || len(email) > 254 {
+		return "", false
+	}
+	for _, r := range email {
+		if r <= 0x20 || r == 0x7f {
+			return "", false
+		}
+	}
+	at := strings.IndexByte(email, '@')
+	if at <= 0 || at != strings.LastIndexByte(email, '@') || at == len(email)-1 {
+		return "", false
+	}
+	domain := email[at+1:]
+	if strings.HasPrefix(domain, ".") || strings.HasSuffix(domain, ".") {
+		return "", false
+	}
+	return email, true
+}
+
 // AuthenticateRequest verifies the caller's identity from `X-Goog-IAP-JWT-Assertion`,
 // `Authorization: Bearer <OIDC_JWT>`, or development fallback headers when `allowDevAuth` is enabled.
 // Unverified headers (such as bare `X-Goog-Authenticated-User-Email`) are never trusted.
 func (a *Authenticator) AuthenticateRequest(r *http.Request) (string, error) {
+	id, err := a.AuthenticateRequestDetailed(r)
+	if err != nil {
+		return "", err
+	}
+	return id.Email, nil
+}
+
+// AuthenticateRequestDetailed verifies the caller's identity and returns both the normalized email
+// and the authentication mechanism (`iap`, `oidc`, or `dev`).
+func (a *Authenticator) AuthenticateRequestDetailed(r *http.Request) (Identity, error) {
 	// 1. Primary path: Google Cloud IAP signed JWT header (`X-Goog-IAP-JWT-Assertion`).
 	// Fails closed whenever the header is present so invalid assertions can never fall through.
 	if assertion := strings.TrimSpace(r.Header.Get("X-Goog-IAP-JWT-Assertion")); assertion != "" {
 		if a.iapAudience == "" {
-			return "", fmt.Errorf("%w: IAP_AUDIENCE is not configured", ErrUnauthenticated)
+			return Identity{}, fmt.Errorf("%w: IAP_AUDIENCE is not configured", ErrUnauthenticated)
 		}
 		email, err := a.iapValidator(r.Context(), assertion, a.iapAudience)
 		if err != nil || email == "" {
-			return "", fmt.Errorf("%w: %v", ErrUnauthenticated, err)
+			return Identity{}, fmt.Errorf("%w: %v", ErrUnauthenticated, err)
 		}
-		return strings.ToLower(strings.TrimSpace(email)), nil
+		return Identity{
+			Email:  strings.ToLower(strings.TrimSpace(email)),
+			Method: AuthMethodIAP,
+		}, nil
 	}
 
 	// 2. OIDC Bearer JWT (e.g. direct Git CLI / MCP client when not traversing IAP).
@@ -232,52 +315,64 @@ func (a *Authenticator) AuthenticateRequest(r *http.Request) (string, error) {
 		if strings.Count(token, ".") == 2 {
 			email, err := a.validateOIDCToken(r.Context(), token)
 			if err != nil {
-				return "", fmt.Errorf("%w: %v", ErrUnauthenticated, err)
+				return Identity{}, fmt.Errorf("%w: %v", ErrUnauthenticated, err)
 			}
-			return email, nil
+			return Identity{Email: email, Method: AuthMethodOIDC}, nil
 		}
-		if a.allowDevAuth && strings.Contains(token, "@") {
-			return strings.ToLower(token), nil
+		if a.allowDevAuth {
+			if devEmail, ok := isValidDevEmail(token); ok {
+				return Identity{Email: devEmail, Method: AuthMethodDev}, nil
+			}
 		}
-		return "", ErrUnauthenticated
+		return Identity{}, ErrUnauthenticated
 	}
 
 	// 3. Basic Auth credential helper carrying an OIDC JWT as password (e.g. username=oauth2, password=<token>).
 	if _, pass, ok := r.BasicAuth(); ok && strings.Count(pass, ".") == 2 {
 		email, err := a.validateOIDCToken(r.Context(), pass)
 		if err == nil && email != "" {
-			return email, nil
+			return Identity{Email: email, Method: AuthMethodOIDC}, nil
 		}
 		if !a.allowDevAuth {
-			return "", fmt.Errorf("%w: %v", ErrUnauthenticated, err)
+			return Identity{}, fmt.Errorf("%w: %v", ErrUnauthenticated, err)
 		}
 	}
 
 	// 4. Development / local test mode fallback (never enabled in production unless ALLOW_DEV_AUTH=true).
 	if a.allowDevAuth {
-		if devHeader := strings.TrimSpace(r.Header.Get("X-Dev-User-Email")); devHeader != "" {
-			return strings.ToLower(devHeader), nil
+		if rawDevValues, present := r.Header["X-Dev-User-Email"]; present && len(rawDevValues) > 0 {
+			rawDevHeader := strings.TrimSpace(r.Header.Get("X-Dev-User-Email"))
+			if rawDevHeader != "" {
+				devEmail, ok := isValidDevEmail(rawDevHeader)
+				if !ok {
+					return Identity{}, fmt.Errorf("%w: invalid X-Dev-User-Email header", ErrUnauthenticated)
+				}
+				return Identity{Email: devEmail, Method: AuthMethodDev}, nil
+			}
 		}
 		if user, _, ok := r.BasicAuth(); ok && strings.TrimSpace(user) != "" {
-			return strings.ToLower(strings.TrimSpace(user)), nil
+			return Identity{
+				Email:  strings.ToLower(strings.TrimSpace(user)),
+				Method: AuthMethodDev,
+			}, nil
 		}
 		if a.devUserEmail != "" {
-			return a.devUserEmail, nil
+			return Identity{Email: a.devUserEmail, Method: AuthMethodDev}, nil
 		}
 	}
 
-	return "", ErrUnauthenticated
+	return Identity{}, ErrUnauthenticated
 }
 
-// Middleware enforces authentication on an http.Handler and attaches the verified email to the request context.
+// Middleware enforces authentication on an http.Handler and attaches the verified identity to the request context.
 func (a *Authenticator) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		email, err := a.AuthenticateRequest(r)
+		id, err := a.AuthenticateRequestDetailed(r)
 		if err != nil {
 			w.Header().Set("WWW-Authenticate", `Bearer realm="Google Cloud IAP"`)
 			http.Error(w, err.Error(), http.StatusUnauthorized)
 			return
 		}
-		next.ServeHTTP(w, r.WithContext(WithUser(r.Context(), email)))
+		next.ServeHTTP(w, r.WithContext(WithIdentity(r.Context(), id)))
 	})
 }

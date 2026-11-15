@@ -3,6 +3,7 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import {
   UserMe,
+  LogoutResponse,
   AppVersionInfo,
   Repository,
   BranchItem,
@@ -29,7 +30,13 @@ export class ApiService {
   private readonly baseUrl = '/api/v1';
 
   getMe(): Observable<UserMe> {
-    return this.http.get<UserMe>(`${this.baseUrl}/me`);
+    return this.http.get<UserMe>(`${this.baseUrl}/me`, {
+      headers: { 'Cache-Control': 'no-cache' }
+    });
+  }
+
+  logout(): Observable<LogoutResponse> {
+    return this.http.post<LogoutResponse>(`${this.baseUrl}/auth/logout`, {});
   }
 
   getVersion(): Observable<AppVersionInfo> {

@@ -7,8 +7,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os/exec"
 	"runtime"
 	"strings"
@@ -20,6 +22,9 @@ import (
 
 // DefaultPort is the preferred local loopback port for the OAuth callback.
 const DefaultPort = 8085
+
+// GoogleRevokeEndpoint is Google's OAuth 2.0 token revocation endpoint.
+const GoogleRevokeEndpoint = "https://oauth2.googleapis.com/revoke"
 
 // DefaultClientID and DefaultClientSecret are injected at build time via -ldflags:
 //   -X github.com/gabihodoroaga/jynko-git-server/internal/desktopauth.DefaultClientID=...
@@ -79,6 +84,21 @@ type LoginOptions struct {
 	ClientID     string
 	ClientSecret string
 	Port         int
+	LoginHint    string
+}
+
+// BuildAuthCodeURL constructs the Google OAuth 2.0 authorization URL with PKCE S256,
+// offline refresh token access, account chooser (`prompt=select_account consent`), and optional `login_hint`.
+func BuildAuthCodeURL(conf *oauth2.Config, state, pkceVerifier, loginHint string) string {
+	opts := []oauth2.AuthCodeOption{
+		oauth2.AccessTypeOffline,
+		oauth2.SetAuthURLParam("prompt", "select_account consent"),
+		oauth2.S256ChallengeOption(pkceVerifier),
+	}
+	if hint := strings.TrimSpace(loginHint); hint != "" {
+		opts = append(opts, oauth2.SetAuthURLParam("login_hint", hint))
+	}
+	return conf.AuthCodeURL(state, opts...)
 }
 
 // Login initiates the browser-based OAuth 2.0 code exchange flow.
@@ -137,13 +157,8 @@ func Login(ctx context.Context, opts LoginOptions) (*Credentials, error) {
 	state := base64.RawURLEncoding.EncodeToString(stateBytes)
 	pkceVerifier := oauth2.GenerateVerifier()
 
-	// Build authorization URL requesting offline access to acquire a refresh token
-	authURL := conf.AuthCodeURL(
-		state,
-		oauth2.AccessTypeOffline,
-		oauth2.ApprovalForce,
-		oauth2.S256ChallengeOption(pkceVerifier),
-	)
+	// Build authorization URL requesting offline access and explicit account chooser
+	authURL := BuildAuthCodeURL(conf, state, pkceVerifier, opts.LoginHint)
 
 	codeChan := make(chan string, 1)
 	errChan := make(chan error, 1)
@@ -277,6 +292,64 @@ func Login(ctx context.Context, opts LoginOptions) (*Credentials, error) {
 		_ = server.Close()
 		return nil, ctx.Err()
 	}
+}
+
+// RevokeToken revokes an OAuth refresh or access token against the specified OAuth2 revocation endpoint.
+func RevokeToken(ctx context.Context, revokeEndpoint, token string, client *http.Client) error {
+	tok := strings.TrimSpace(token)
+	if tok == "" {
+		return nil
+	}
+	endpoint := strings.TrimSpace(revokeEndpoint)
+	if endpoint == "" {
+		endpoint = GoogleRevokeEndpoint
+	}
+	if client == nil {
+		client = &http.Client{Timeout: 5 * time.Second}
+	}
+
+	reqCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	form := url.Values{"token": {tok}}.Encode()
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, endpoint, strings.NewReader(form))
+	if err != nil {
+		return fmt.Errorf("create revoke request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return fmt.Errorf("revoke oauth token: %w", err)
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return fmt.Errorf("revoke oauth token returned HTTP %d", resp.StatusCode)
+	}
+	return nil
+}
+
+// RevokeAndDeleteCredentials best-effort revokes the locally stored refresh/access token at
+// `revokeEndpoint` (defaulting to GoogleRevokeEndpoint) and unconditionally deletes `~/.config/jynko/auth.json`.
+func RevokeAndDeleteCredentials(ctx context.Context, revokeEndpoint string, client *http.Client) (bool, error) {
+	revoked := false
+	if creds, err := LoadCredentials(); err == nil && creds != nil {
+		tok := strings.TrimSpace(creds.RefreshToken)
+		if tok == "" {
+			tok = strings.TrimSpace(creds.AccessToken)
+		}
+		if tok != "" {
+			if revErr := RevokeToken(ctx, revokeEndpoint, tok, client); revErr == nil {
+				revoked = true
+			}
+		}
+	}
+	if err := DeleteCredentials(); err != nil {
+		return revoked, err
+	}
+	return revoked, nil
 }
 
 // OpenBrowser launches the user's default web browser for the given URL.

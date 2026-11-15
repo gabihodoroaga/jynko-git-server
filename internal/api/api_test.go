@@ -775,3 +775,85 @@ func TestNonMainDefaultBranchTreeBlobCommitsAndCompare(t *testing.T) {
 	}
 }
 
+func TestMeAuthModesDevSwitchAndLogoutClearSiteData(t *testing.T) {
+	meta := store.NewMemoryStore()
+
+	// 1. Production IAP mode (`allowDevAuth == false`)
+	iapAuthn := auth.NewAuthenticator("iap-aud", false, "ignored-dev@localhost", func(_ context.Context, token, aud string) (string, error) {
+		if aud == "iap-aud" && token == "valid.iap.jwt" {
+			return "alice@company.com", nil
+		}
+		return "", auth.ErrUnauthenticated
+	})
+	prodSrv := NewServer(RouterConfig{
+		Meta:  meta,
+		Authn: iapAuthn,
+	})
+
+	reqMe := httptest.NewRequest(http.MethodGet, "/api/v1/me", nil)
+	reqMe.Header.Set("X-Goog-IAP-JWT-Assertion", "valid.iap.jwt")
+	recMe := httptest.NewRecorder()
+	prodSrv.ServeHTTP(recMe, reqMe)
+	if recMe.Code != http.StatusOK {
+		t.Fatalf("GET /api/v1/me (IAP) expected 200, got %d: %s", recMe.Code, recMe.Body.String())
+	}
+	var prodMe map[string]any
+	if err := json.Unmarshal(recMe.Body.Bytes(), &prodMe); err != nil {
+		t.Fatalf("unmarshal /me: %v", err)
+	}
+	if prodMe["email"] != "alice@company.com" || prodMe["authMode"] != "iap" || prodMe["allowDevAuth"] != false {
+		t.Fatalf("unexpected IAP /me payload: %+v", prodMe)
+	}
+	if _, hasDevEmail := prodMe["defaultDevEmail"]; hasDevEmail {
+		t.Fatalf("expected defaultDevEmail to be omitted when allowDevAuth=false, got %+v", prodMe)
+	}
+
+	// 2. POST /api/v1/auth/logout works even without valid IAP credentials (e.g. expired cookie)
+	// and emits Clear-Site-Data: "cookies", "storage", "cache"
+	reqLogout := httptest.NewRequest(http.MethodPost, "/api/v1/auth/logout", nil)
+	recLogout := httptest.NewRecorder()
+	prodSrv.ServeHTTP(recLogout, reqLogout)
+	if recLogout.Code != http.StatusOK {
+		t.Fatalf("POST /api/v1/auth/logout expected 200, got %d: %s", recLogout.Code, recLogout.Body.String())
+	}
+	clearSiteData := recLogout.Header().Get("Clear-Site-Data")
+	if clearSiteData != `"cookies", "storage", "cache"` {
+		t.Fatalf("expected Clear-Site-Data header, got %q", clearSiteData)
+	}
+	if !strings.Contains(recLogout.Body.String(), "CLEAR_LOGIN_COOKIE") {
+		t.Fatalf("expected iapClearCookieUrl in logout response, got %s", recLogout.Body.String())
+	}
+
+	// 3. Local Dev mode (`allowDevAuth == true`): exposes defaultDevEmail and switches user via X-Dev-User-Email
+	devAuthn := auth.NewAuthenticator("", true, "dev@localhost", nil)
+	devSrv := NewServer(RouterConfig{
+		Meta:  meta,
+		Authn: devAuthn,
+	})
+
+	reqDevDefault := httptest.NewRequest(http.MethodGet, "/api/v1/me", nil)
+	recDevDefault := httptest.NewRecorder()
+	devSrv.ServeHTTP(recDevDefault, reqDevDefault)
+	if recDevDefault.Code != http.StatusOK {
+		t.Fatalf("GET /api/v1/me (dev default) expected 200, got %d", recDevDefault.Code)
+	}
+	var devMe map[string]any
+	_ = json.Unmarshal(recDevDefault.Body.Bytes(), &devMe)
+	if devMe["email"] != "dev@localhost" || devMe["authMode"] != "dev" || devMe["allowDevAuth"] != true || devMe["defaultDevEmail"] != "dev@localhost" {
+		t.Fatalf("unexpected dev default /me payload: %+v", devMe)
+	}
+
+	reqDevSwitched := httptest.NewRequest(http.MethodGet, "/api/v1/me", nil)
+	reqDevSwitched.Header.Set("X-Dev-User-Email", "bob.reviewer@company.com")
+	recDevSwitched := httptest.NewRecorder()
+	devSrv.ServeHTTP(recDevSwitched, reqDevSwitched)
+	if recDevSwitched.Code != http.StatusOK {
+		t.Fatalf("GET /api/v1/me (dev switched) expected 200, got %d", recDevSwitched.Code)
+	}
+	var switchedMe map[string]any
+	_ = json.Unmarshal(recDevSwitched.Body.Bytes(), &switchedMe)
+	if switchedMe["email"] != "bob.reviewer@company.com" || switchedMe["defaultOwner"] != "bob.reviewer" || switchedMe["authMode"] != "dev" {
+		t.Fatalf("unexpected dev switched /me payload: %+v", switchedMe)
+	}
+}
+

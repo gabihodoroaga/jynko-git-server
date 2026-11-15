@@ -34,13 +34,15 @@ func main() {
 
 	switch os.Args[1] {
 	case "login":
-		runLogin(ctx, os.Args[2:])
+		runLogin(ctx, os.Args[2:], false)
+	case "switch", "switch-user":
+		runLogin(ctx, os.Args[2:], true)
 	case "token":
 		runToken(ctx)
 	case "whoami", "status":
 		runWhoami()
 	case "logout":
-		runLogout()
+		runLogout(ctx)
 	case "credential-helper":
 		runCredentialHelper(ctx, os.Args[2:])
 	case "git-remote-jynko":
@@ -68,10 +70,11 @@ Usage:
   jynko <command> [arguments]
 
 Available Commands:
-  login              Authenticate with Google via Desktop OAuth PKCE flow
+  login              Authenticate with Google via Desktop OAuth PKCE flow (--account optional)
+  switch             Switch Google account via OAuth account chooser (--account optional)
   token              Print a valid Google OIDC ID token (auto-refreshes if needed)
   whoami / status    Show the currently authenticated user and token status
-  logout             Clear locally stored credentials
+  logout             Revoke OAuth token and clear locally stored credentials
   setup-git          Configure auto-refreshing Git transport (--global or --local)
   mcp                Run non-expiring MCP stdio-to-IAP proxy for AI IDEs/agents
   git-remote-jynko   Git Smart HTTP remote helper (invoked automatically by Git)
@@ -95,15 +98,29 @@ Examples:
   jynko mcp`)
 }
 
-func runLogin(ctx context.Context, args []string) {
-	fs := flag.NewFlagSet("login", flag.ExitOnError)
+func runLogin(ctx context.Context, args []string, isSwitch bool) {
+	cmdName := "login"
+	if isSwitch {
+		cmdName = "switch"
+	}
+	fs := flag.NewFlagSet(cmdName, flag.ExitOnError)
 	clientID := fs.String("client-id", "", "Google Desktop OAuth Client ID (optional, defaults to build-time client ID)")
 	clientSecret := fs.String("client-secret", "", "Google Desktop OAuth Client Secret (optional, defaults to build-time secret)")
+	account := fs.String("account", "", "Suggested Google account email (login_hint)")
 	port := fs.Int("port", desktopauth.DefaultPort, "Local callback port")
 	_ = fs.Parse(args)
 
 	id := strings.TrimSpace(*clientID)
 	secret := strings.TrimSpace(*clientSecret)
+	loginHint := strings.TrimSpace(*account)
+	if loginHint == "" && fs.NArg() > 0 && strings.Contains(fs.Arg(0), "@") {
+		loginHint = strings.TrimSpace(fs.Arg(0))
+	}
+
+	prevCreds, _ := desktopauth.LoadCredentials()
+	if isSwitch && prevCreds != nil && prevCreds.Email != "" {
+		fmt.Printf("Switching from %s...\n", prevCreds.Email)
+	}
 
 	if id == "" {
 		id = os.Getenv("JYNKO_CLIENT_ID")
@@ -119,12 +136,10 @@ func runLogin(ctx context.Context, args []string) {
 	}
 
 	// Fallback to existing saved credentials if already present
-	if id == "" {
-		if existing, err := desktopauth.LoadCredentials(); err == nil && existing.ClientID != "" {
-			id = existing.ClientID
-			if secret == "" {
-				secret = existing.ClientSecret
-			}
+	if id == "" && prevCreds != nil && prevCreds.ClientID != "" {
+		id = prevCreds.ClientID
+		if secret == "" {
+			secret = prevCreds.ClientSecret
 		}
 	}
 
@@ -153,12 +168,21 @@ func runLogin(ctx context.Context, args []string) {
 		ClientID:     id,
 		ClientSecret: secret,
 		Port:         *port,
+		LoginHint:    loginHint,
 	}
 
 	creds, err := desktopauth.Login(ctx, opts)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error: login failed: %v\n", err)
+		fmt.Fprintf(os.Stderr, "Error: %s failed: %v\n", cmdName, err)
 		os.Exit(1)
+	}
+
+	// If switching away from a previous different Google account, best-effort revoke the old refresh token
+	// after the new credentials are safely persisted on disk.
+	if prevCreds != nil && prevCreds.RefreshToken != "" &&
+		!strings.EqualFold(prevCreds.Email, creds.Email) &&
+		prevCreds.RefreshToken != creds.RefreshToken {
+		_ = desktopauth.RevokeToken(ctx, "", prevCreds.RefreshToken, nil)
 	}
 
 	fmt.Printf("\n✓ Successfully authenticated as %s\n", creds.Email)
@@ -207,12 +231,17 @@ func runWhoami() {
 	fmt.Printf("Config File        : %s\n", path)
 }
 
-func runLogout() {
-	if err := desktopauth.DeleteCredentials(); err != nil {
+func runLogout(ctx context.Context) {
+	revoked, err := desktopauth.RevokeAndDeleteCredentials(ctx, "", nil)
+	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error deleting credentials: %v\n", err)
 		os.Exit(1)
 	}
-	fmt.Println("✓ Logged out. Local credentials deleted.")
+	if revoked {
+		fmt.Println("✓ Logged out. Google OAuth token revoked and local credentials deleted.")
+	} else {
+		fmt.Println("✓ Logged out. Local credentials deleted.")
+	}
 }
 
 func runCredentialHelper(ctx context.Context, args []string) {

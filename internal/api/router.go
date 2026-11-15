@@ -242,14 +242,14 @@ func (s *Server) iapAuthMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		userEmail := auth.UserFromContext(c.Request.Context())
 		if userEmail == "" && s.cfg.Authn != nil {
-			var err error
-			userEmail, err = s.cfg.Authn.AuthenticateRequest(c.Request)
+			id, err := s.cfg.Authn.AuthenticateRequestDetailed(c.Request)
 			if err != nil {
 				c.Header("WWW-Authenticate", `Bearer realm="Google Cloud IAP"`)
 				c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": err.Error()})
 				return
 			}
-			c.Request = c.Request.WithContext(auth.WithUser(c.Request.Context(), userEmail))
+			userEmail = id.Email
+			c.Request = c.Request.WithContext(auth.WithIdentity(c.Request.Context(), id))
 		}
 		c.Set("userEmail", userEmail)
 		c.Next()
@@ -274,6 +274,9 @@ func (s *Server) registerRoutes() {
 		s.engine.Any("/mcp", gin.WrapH(s.cfg.MCPServer))
 		s.engine.Any("/mcp/*path", gin.WrapH(s.cfg.MCPServer))
 	}
+
+	// Logout endpoint accepts both authenticated and expired-cookie callers (still guarded by CORS/CSRF).
+	s.engine.POST("/api/v1/auth/logout", s.handleLogout)
 
 	v1 := s.engine.Group("/api/v1")
 	v1.Use(s.iapAuthMiddleware())
@@ -453,15 +456,46 @@ func (s *Server) checkAccess(c *gin.Context, requiredRole string) (*store.Reposi
 }
 
 func (s *Server) handleGetMe(c *gin.Context) {
-	userEmail := auth.UserFromContext(c.Request.Context())
+	ctx := c.Request.Context()
+	userEmail := auth.UserFromContext(ctx)
 	defaultOwner := userEmail
 	if at := strings.IndexByte(userEmail, '@'); at > 0 {
 		defaultOwner = userEmail[:at]
 	}
 	defaultOwner = sanitizeDefaultOwner(defaultOwner)
-	c.JSON(http.StatusOK, gin.H{
+
+	allowDevAuth := s.cfg.Authn != nil && s.cfg.Authn.AllowDevAuth()
+	authMode := string(auth.MethodFromContext(ctx))
+	if authMode == "" {
+		if allowDevAuth {
+			authMode = string(auth.AuthMethodDev)
+		} else {
+			authMode = string(auth.AuthMethodIAP)
+		}
+	}
+
+	resp := gin.H{
 		"email":        userEmail,
 		"defaultOwner": defaultOwner,
+		"authMode":     authMode,
+		"allowDevAuth": allowDevAuth,
+	}
+	if allowDevAuth {
+		if defaultDev := s.cfg.Authn.DefaultDevUserEmail(); defaultDev != "" {
+			resp["defaultDevEmail"] = defaultDev
+		}
+	}
+
+	c.Header("Cache-Control", "no-store, no-cache, must-revalidate")
+	c.JSON(http.StatusOK, resp)
+}
+
+func (s *Server) handleLogout(c *gin.Context) {
+	c.Header("Clear-Site-Data", `"cookies", "storage", "cache"`)
+	c.Header("Cache-Control", "no-store, no-cache, must-revalidate")
+	c.JSON(http.StatusOK, gin.H{
+		"status":            "logged_out",
+		"iapClearCookieUrl": "/?gcp-iap-mode=CLEAR_LOGIN_COOKIE",
 	})
 }
 

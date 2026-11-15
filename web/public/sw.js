@@ -42,6 +42,7 @@ self.addEventListener('fetch', (event) => {
   if (
     request.method !== 'GET' ||
     url.origin !== self.location.origin ||
+    url.searchParams.has('gcp-iap-mode') ||
     url.pathname.startsWith('/api/') ||
     url.pathname.startsWith('/git/') ||
     url.pathname.startsWith('/mcp') ||
@@ -59,7 +60,12 @@ self.addEventListener('fetch', (event) => {
       fetch(request)
         .then((response) => {
           const contentType = (response && response.headers.get('content-type')) || '';
-          if (response && response.status === 200 && contentType.includes('text/html')) {
+          if (
+            response &&
+            response.status === 200 &&
+            !response.redirected &&
+            contentType.includes('text/html')
+          ) {
             const responseClone = response.clone();
             caches.open(CACHE_NAME).then((cache) => cache.put('/', responseClone));
           }
@@ -127,9 +133,24 @@ self.addEventListener('fetch', (event) => {
   );
 });
 
-// Handle update activation from client
+// Handle update activation and auth cache clearing from client
 self.addEventListener('message', (event) => {
-  if (event.data && event.data.action === 'SKIP_WAITING') {
+  if (!event.data) {
+    return;
+  }
+  if (event.data.action === 'SKIP_WAITING') {
     self.skipWaiting();
+    return;
+  }
+  if (event.data.action === 'CLEAR_AUTH_CACHE') {
+    event.waitUntil(
+      caches.keys()
+        .then((keys) => Promise.all(keys.map((key) => caches.delete(key))))
+        .then(() => {
+          if (event.ports && event.ports[0]) {
+            event.ports[0].postMessage({ cleared: true });
+          }
+        })
+    );
   }
 });

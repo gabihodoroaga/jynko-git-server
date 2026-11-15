@@ -1,6 +1,16 @@
+export type AuthMode = 'iap' | 'oidc' | 'dev';
+
 export interface UserMe {
   email: string;
   defaultOwner: string;
+  authMode?: AuthMode;
+  allowDevAuth?: boolean;
+  defaultDevEmail?: string;
+}
+
+export interface LogoutResponse {
+  status: string;
+  iapClearCookieUrl: string;
 }
 
 export interface AppVersionInfo {
