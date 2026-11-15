@@ -63,6 +63,28 @@ func TestCodeOwnersParserAndEvaluator(t *testing.T) {
 	if !eval2.AllSatisfied {
 		t.Fatalf("expected AllSatisfied == true once cto@company.com approved, got %+v", eval2)
 	}
+
+	// Domain-scoped `@handle` verification (H-5):
+	handleRules := ParseCodeOwners("/auth/** @sec-lead\n")
+	if evalCross := EvaluatePRCodeOwnersForDomain(handleRules, []string{"auth/jwt.go"}, map[string]bool{
+		"sec-lead@attacker.org": true,
+	}, "company.com"); evalCross.AllSatisfied {
+		t.Fatalf("expected cross-domain sec-lead@attacker.org NOT to satisfy @sec-lead for company.com")
+	}
+	if evalOrg := EvaluatePRCodeOwnersForDomain(handleRules, []string{"auth/jwt.go"}, map[string]bool{
+		"sec-lead@company.com": true,
+	}, "company.com"); !evalOrg.AllSatisfied {
+		t.Fatalf("expected same-domain sec-lead@company.com to satisfy @sec-lead for company.com")
+	}
+	// Public freemail domains (e.g. gmail.com) must NEVER allow `@handle` wildcarding across unrelated accounts!
+	if got := ExtractTrustedHandleDomain("alice@gmail.com"); got != "" {
+		t.Fatalf("expected empty trusted handle domain for gmail.com, got %q", got)
+	}
+	if evalFreemail := EvaluatePRCodeOwnersForDomain(handleRules, []string{"auth/jwt.go"}, map[string]bool{
+		"sec-lead@gmail.com": true,
+	}, ExtractTrustedHandleDomain("owner@gmail.com")); evalFreemail.AllSatisfied {
+		t.Fatalf("expected gmail.com NOT to satisfy bare @sec-lead handle")
+	}
 }
 
 func TestPreReceivePipelineAndWebhooks(t *testing.T) {
@@ -231,6 +253,72 @@ func TestPreReceivePipelineAndWebhooks(t *testing.T) {
 	})
 	if err == nil || !strings.Contains(err.Error(), "Secret scan detected AWS Access Key ID") {
 		t.Fatalf("expected secret scan rejection, got %v", err)
+	}
+
+	// 6b. Multi-commit secret scan bypass check (H-5): add a GitHub PAT in commit 1, delete the file in commit 2,
+	// and push both commits together — MUST STILL BE REJECTED even though `mainSHA..head` net tree diff is empty!
+	runGit(t, workDir, "reset", "--hard", mainSHA)
+	fakePAT := "ghp_" + strings.Repeat("a1B2", 9) // 36 alnum chars after ghp_
+	if err := os.WriteFile(filepath.Join(workDir, "temp-secret.txt"), []byte("TOKEN="+fakePAT+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, workDir, "add", ".")
+	runGit(t, workDir, "commit", "-m", "FEAT-30: Accidentally add token")
+	runGit(t, workDir, "rm", "temp-secret.txt")
+	runGit(t, workDir, "commit", "-m", "FEAT-31: Remove temp-secret.txt")
+	runGit(t, workDir, "push", "--force", "origin", "feat/test-hooks")
+	refs, _ = gitserver.ShowRefs(ctx, bareDir)
+	addedRemovedSecretSHA := refs["refs/heads/feat/test-hooks"]
+
+	err = engine.RunPreReceive(ctx, repo.ID, bareDir, "alice@company.com", []store.RefUpdate{
+		{RefName: "refs/heads/feat/test-hooks", OldSHA: mainSHA, NewSHA: addedRemovedSecretSHA},
+	})
+	if err == nil || !strings.Contains(err.Error(), "GitHub Personal Access Token") {
+		t.Fatalf("expected secret added and removed in same push to be rejected, got %v", err)
+	}
+
+	// 6c. Added line starting with `++` (`+++` in unified diff) must NOT be skipped as a file header!
+	runGit(t, workDir, "reset", "--hard", mainSHA)
+	if err := os.WriteFile(filepath.Join(workDir, "plusplus.txt"), []byte("++AKIAIOSFODNN7EXAMPLE\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, workDir, "add", ".")
+	runGit(t, workDir, "commit", "-m", "FEAT-32: Leading double-plus secret")
+	runGit(t, workDir, "push", "--force", "origin", "feat/test-hooks")
+	refs, _ = gitserver.ShowRefs(ctx, bareDir)
+	plusPlusSecretSHA := refs["refs/heads/feat/test-hooks"]
+
+	err = engine.RunPreReceive(ctx, repo.ID, bareDir, "alice@company.com", []store.RefUpdate{
+		{RefName: "refs/heads/feat/test-hooks", OldSHA: mainSHA, NewSHA: plusPlusSecretSHA},
+	})
+	if err == nil || !strings.Contains(err.Error(), "AWS Access Key ID") {
+		t.Fatalf("expected ++-prefixed secret line to be rejected, got %v", err)
+	}
+
+	// 6d. Unbounded commit inspection check (H-5): push 110 commits where the OLDEST commit (#1, >100 back)
+	// violates CommitMsgRegex — MUST BE REJECTED!
+	runGit(t, workDir, "reset", "--hard", mainSHA)
+	for i := 1; i <= 110; i++ {
+		content := strings.Repeat("x", i%17+1) + "\n"
+		if err := os.WriteFile(filepath.Join(workDir, "seq.txt"), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		runGit(t, workDir, "add", "seq.txt")
+		msg := "FEAT-100: Valid commit"
+		if i == 1 {
+			msg = "sneaky invalid oldest commit beyond 100 cap"
+		}
+		runGit(t, workDir, "commit", "-m", msg)
+	}
+	runGit(t, workDir, "push", "--force", "origin", "feat/test-hooks")
+	refs, _ = gitserver.ShowRefs(ctx, bareDir)
+	manyCommitsSHA := refs["refs/heads/feat/test-hooks"]
+
+	err = engine.RunPreReceive(ctx, repo.ID, bareDir, "alice@company.com", []store.RefUpdate{
+		{RefName: "refs/heads/feat/test-hooks", OldSHA: mainSHA, NewSHA: manyCommitsSHA},
+	})
+	if err == nil || !strings.Contains(err.Error(), "sneaky invalid oldest commit") {
+		t.Fatalf("expected oldest commit in 110-commit push to be rejected by CommitMsgRegex, got %v", err)
 	}
 
 	// 7. Clean commit + Synchronous HTTP Pre-Receive Hook (both allowed and rejected states)

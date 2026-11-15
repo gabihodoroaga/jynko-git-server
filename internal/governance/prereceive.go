@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 
@@ -105,7 +106,30 @@ func (e *Engine) RunPreReceive(ctx context.Context, repoID, repoDir, pusherEmail
 		}
 	}
 
-	var allNewCommits []gitserver.CommitInfo
+	var (
+		allNewCommits   []gitserver.CommitInfo
+		existingRefs    map[string]string
+		loadedRefs      bool
+	)
+
+	excludeHeadsExcept := func(targetRef string) []string {
+		if !loadedRefs {
+			existingRefs, _ = gitserver.ShowRefs(ctx, repoDir)
+			loadedRefs = true
+		}
+		if len(existingRefs) == 0 {
+			return nil
+		}
+		var out []string
+		for refName, sha := range existingRefs {
+			if refName == targetRef || !strings.HasPrefix(refName, "refs/heads/") || gitserver.IsZeroSHA(sha) {
+				continue
+			}
+			out = append(out, sha)
+		}
+		sort.Strings(out)
+		return out
+	}
 
 	for _, u := range updates {
 		// Stage 1: Protected Branch Enforcement
@@ -125,11 +149,12 @@ func (e *Engine) RunPreReceive(ctx context.Context, repoID, repoDir, pusherEmail
 			}
 		}
 
-		revSpec := u.NewSHA
-		if !gitserver.IsZeroSHA(u.OldSHA) {
-			revSpec = u.OldSHA + ".." + u.NewSHA
+		var excludeSHAs []string
+		if gitserver.IsZeroSHA(u.OldSHA) {
+			excludeSHAs = excludeHeadsExcept(u.RefName)
 		}
-		commits, err := gitserver.CommitLog(ctx, repoDir, revSpec, 100)
+
+		commits, err := gitserver.ListPushedCommits(ctx, repoDir, u.OldSHA, u.NewSHA, excludeSHAs)
 		if err != nil {
 			return fmt.Errorf("inspect pushed commits: %w", err)
 		}
@@ -157,9 +182,9 @@ func (e *Engine) RunPreReceive(ctx context.Context, repoID, repoDir, pusherEmail
 			}
 		}
 
-		// Stage 2D: Secret Scanning
+		// Stage 2D: Secret Scanning across every pushed commit
 		if hooksCfg.EnableSecretScan {
-			if err := scanPushedCommitsForSecrets(ctx, repoDir, u.OldSHA, u.NewSHA); err != nil {
+			if err := scanPushedCommitsForSecrets(ctx, repoDir, u.OldSHA, u.NewSHA, excludeSHAs); err != nil {
 				return err
 			}
 		}
@@ -175,34 +200,27 @@ func (e *Engine) RunPreReceive(ctx context.Context, repoID, repoDir, pusherEmail
 	return nil
 }
 
-func scanPushedCommitsForSecrets(ctx context.Context, repoDir, oldSHA, newSHA string) error {
-	var diffText string
-	var err error
-	if gitserver.IsZeroSHA(oldSHA) {
-		// Empty tree SHA in Git is 4b825dc642cb6eb9a060e54bf8d69288fbee4904
-		diffText, err = gitserver.DiffUnified(ctx, repoDir, "4b825dc642cb6eb9a060e54bf8d69288fbee4904", newSHA, false)
-	} else {
-		diffText, err = gitserver.DiffUnified(ctx, repoDir, oldSHA, newSHA, false)
-	}
-	if err != nil {
-		return fmt.Errorf("scan diff for secrets: %w", err)
-	}
-
-	var currentFile string
-	for _, line := range strings.Split(diffText, "\n") {
-		if strings.HasPrefix(line, "+++ b/") {
-			currentFile = strings.TrimPrefix(line, "+++ b/")
-			continue
-		}
-		if !strings.HasPrefix(line, "+") || strings.HasPrefix(line, "+++") {
-			continue
-		}
-		addedContent := line[1:]
+func scanPushedCommitsForSecrets(ctx context.Context, repoDir, oldSHA, newSHA string, excludeSHAs []string) error {
+	err := gitserver.ScanPushedCommitsPatch(ctx, repoDir, oldSHA, newSHA, excludeSHAs, func(commitSHA, filePath, addedContent string) error {
 		for _, rule := range builtInSecretRules {
 			if rule.Regex.MatchString(addedContent) {
-				return fmt.Errorf("[REJECTED] Secret scan detected %s in %q", rule.Name, currentFile)
+				shortSHA := commitSHA
+				if len(shortSHA) > 7 {
+					shortSHA = shortSHA[:7]
+				}
+				if shortSHA != "" {
+					return fmt.Errorf("[REJECTED] Secret scan detected %s in %q (commit %s)", rule.Name, filePath, shortSHA)
+				}
+				return fmt.Errorf("[REJECTED] Secret scan detected %s in %q", rule.Name, filePath)
 			}
 		}
+		return nil
+	})
+	if err != nil {
+		if strings.HasPrefix(err.Error(), "[REJECTED]") {
+			return err
+		}
+		return fmt.Errorf("scan pushed commits for secrets: %w", err)
 	}
 	return nil
 }

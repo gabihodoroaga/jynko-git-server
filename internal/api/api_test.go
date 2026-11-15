@@ -90,7 +90,12 @@ func TestGinRESTAPIEndpointsAndPersistence(t *testing.T) {
 	csrSvc := csr.NewService(meta, syncMgr, func(ctx context.Context) (string, error) {
 		return "mock-token", nil
 	}, nil)
-	authn := auth.NewAuthenticator("test-audience", true, "alice@company.com", nil)
+	authn := auth.NewAuthenticator("test-audience", true, "alice@company.com", func(ctx context.Context, token, audience string) (string, error) {
+		if email, ok := strings.CutPrefix(token, "user:"); ok {
+			return email, nil
+		}
+		return "", auth.ErrUnauthenticated
+	})
 
 	srv := NewServer(RouterConfig{
 		Meta:      meta,
@@ -101,7 +106,7 @@ func TestGinRESTAPIEndpointsAndPersistence(t *testing.T) {
 		Authn:     authn,
 	})
 
-	doJSON := func(method, url string, payload any) *httptest.ResponseRecorder {
+	doJSONAs := func(userToken, method, url string, payload any) *httptest.ResponseRecorder {
 		t.Helper()
 		var body *bytes.Reader
 		if payload != nil {
@@ -112,9 +117,15 @@ func TestGinRESTAPIEndpointsAndPersistence(t *testing.T) {
 		}
 		req := httptest.NewRequest(method, url, body)
 		req.Header.Set("Content-Type", "application/json")
+		if userToken != "" {
+			req.Header.Set("X-Goog-IAP-JWT-Assertion", userToken)
+		}
 		rec := httptest.NewRecorder()
 		srv.ServeHTTP(rec, req)
 		return rec
+	}
+	doJSON := func(method, url string, payload any) *httptest.ResponseRecorder {
+		return doJSONAs("", method, url, payload)
 	}
 
 	// 0. Reject invalid / shell-injection / collision repository identifiers with 400 Bad Request
@@ -224,7 +235,48 @@ func TestGinRESTAPIEndpointsAndPersistence(t *testing.T) {
 		t.Fatalf("POST /pulls/1/comments expected 201, got %d: %s", rec.Code, rec.Body.String())
 	}
 
+	// Self-approval by PR author (`alice@company.com`) MUST return 403 Forbidden (H-5)
 	rec = doJSON(http.MethodPost, "/api/v1/repos/acme/jynko-service/pulls/1/reviews", map[string]any{
+		"state": "APPROVED",
+		"body":  "Self LGTM",
+	})
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("POST /pulls/1/reviews (self-approval) expected 403, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// Read-only internal user (`viewer@company.com`) MUST return 403 on APPROVED / CHANGES_REQUESTED, 200 on COMMENTED (H-5)
+	rec = doJSONAs("user:viewer@company.com", http.MethodPost, "/api/v1/repos/acme/jynko-service/pulls/1/reviews", map[string]any{
+		"state": "CHANGES_REQUESTED",
+		"body":  "Trying to block without write role",
+	})
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("POST /pulls/1/reviews (RoleRead CHANGES_REQUESTED) expected 403, got %d: %s", rec.Code, rec.Body.String())
+	}
+	rec = doJSONAs("user:viewer@company.com", http.MethodPost, "/api/v1/repos/acme/jynko-service/pulls/1/reviews", map[string]any{
+		"state": "COMMENTED",
+		"body":  "Read-only comment is fine",
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST /pulls/1/reviews (RoleRead COMMENTED) expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// Grant `bob@company.com` RoleWrite: stale `headSha` returns 409 Conflict, valid approval returns 200 OK!
+	if err := meta.SetCollaborator(ctx, repoID, &store.Collaborator{
+		Email: "bob@company.com",
+		Role:  store.RoleWrite,
+	}); err != nil {
+		t.Fatalf("SetCollaborator bob: %v", err)
+	}
+	rec = doJSONAs("user:bob@company.com", http.MethodPost, "/api/v1/repos/acme/jynko-service/pulls/1/reviews", map[string]any{
+		"state":   "APPROVED",
+		"body":    "Stale SHA",
+		"headSha": "0000000000000000000000000000000000000001",
+	})
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("POST /pulls/1/reviews (stale headSha) expected 409, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	rec = doJSONAs("user:bob@company.com", http.MethodPost, "/api/v1/repos/acme/jynko-service/pulls/1/reviews", map[string]any{
 		"state": "APPROVED",
 		"body":  "LGTM",
 	})
@@ -256,7 +308,12 @@ func TestPWAStaticRoutes(t *testing.T) {
 		t.Fatalf("failed to create index.html: %v", err)
 	}
 
-	authn := auth.NewAuthenticator("test-audience", true, "alice@company.com", nil)
+	authn := auth.NewAuthenticator("test-audience", true, "alice@company.com", func(ctx context.Context, token, audience string) (string, error) {
+		if email, ok := strings.CutPrefix(token, "user:"); ok {
+			return email, nil
+		}
+		return "", auth.ErrUnauthenticated
+	})
 	srv := NewServer(RouterConfig{
 		SPADistDir: tempDist,
 		Authn:      authn,

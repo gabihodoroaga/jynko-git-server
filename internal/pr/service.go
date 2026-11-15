@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/gabihodoroaga/jynko-git-server/internal/auth"
 	"github.com/gabihodoroaga/jynko-git-server/internal/gitserver"
 	"github.com/gabihodoroaga/jynko-git-server/internal/governance"
 	"github.com/gabihodoroaga/jynko-git-server/internal/store"
@@ -16,6 +17,10 @@ var (
 	ErrMergeBlocked = errors.New("pull request merge is blocked")
 	// ErrInvalidPRState is returned when attempting to merge or modify a closed/already-merged pull request.
 	ErrInvalidPRState = errors.New("pull request is not open")
+	// ErrSelfApproval is returned when a pull request author tries to approve or request changes on their own pull request.
+	ErrSelfApproval = errors.New("pull request authors cannot approve or request changes on their own pull request")
+	// ErrStaleReviewHead is returned when the source branch head moved away from the commit being reviewed.
+	ErrStaleReviewHead = errors.New("pull request head commit changed; refresh before submitting review")
 )
 
 // MergeReadiness captures the live evaluation of whether a Pull Request can be merged.
@@ -269,6 +274,14 @@ func (s *Service) AddComment(ctx context.Context, repoID string, number int, aut
 // SubmitReview records a formal review (`APPROVED`, `CHANGES_REQUESTED`, or `COMMENTED`) on a Pull Request
 // and updates the PR's approval count in Firestore.
 func (s *Service) SubmitReview(ctx context.Context, repoID string, number int, reviewerEmail, state, body string) (*store.PullRequest, error) {
+	return s.SubmitReviewAtHead(ctx, repoID, number, reviewerEmail, state, body, "")
+}
+
+// SubmitReviewAtHead records a formal review on a Pull Request while enforcing:
+// 1. At least `RoleWrite` for `APPROVED` / `CHANGES_REQUESTED` (`RoleRead` for `COMMENTED`),
+// 2. No self-approval or self-`CHANGES_REQUESTED` by the PR author, and
+// 3. `HeadSHA` TOCTOU protection when `expectedHeadSHA` is provided or when the source branch moved concurrently.
+func (s *Service) SubmitReviewAtHead(ctx context.Context, repoID string, number int, reviewerEmail, state, body, expectedHeadSHA string) (*store.PullRequest, error) {
 	normState := strings.ToUpper(strings.TrimSpace(state))
 	switch normState {
 	case store.ReviewApproved, store.ReviewChangesRequested, store.ReviewCommented:
@@ -276,11 +289,13 @@ func (s *Service) SubmitReview(ctx context.Context, repoID string, number int, r
 		return nil, fmt.Errorf("invalid review state %q: must be APPROVED, CHANGES_REQUESTED, or COMMENTED", state)
 	}
 
-	repoDir, _, release, err := s.syncMgr.HydrateRepo(ctx, repoID)
-	if err != nil {
+	requiredRole := store.RoleWrite
+	if normState == store.ReviewCommented {
+		requiredRole = store.RoleRead
+	}
+	if _, _, err := auth.CheckRepoAccess(ctx, s.meta, repoID, reviewerEmail, requiredRole); err != nil {
 		return nil, err
 	}
-	defer release()
 
 	pr, err := s.meta.GetPullRequest(ctx, repoID, number)
 	if err != nil {
@@ -290,12 +305,45 @@ func (s *Service) SubmitReview(ctx context.Context, repoID string, number int, r
 		return nil, ErrInvalidPRState
 	}
 
+	normReviewer := strings.ToLower(strings.TrimSpace(reviewerEmail))
+	if (normState == store.ReviewApproved || normState == store.ReviewChangesRequested) && strings.EqualFold(normReviewer, pr.AuthorEmail) {
+		return nil, ErrSelfApproval
+	}
+
+	priorHeadSHA := strings.TrimSpace(pr.HeadSHA)
+	wantSHA := strings.TrimSpace(expectedHeadSHA)
+
+	// Check canonical ref in MetadataStore first so cross-instance pushes invalidate stale cached generations.
+	if liveRef, refErr := s.meta.GetRef(ctx, repoID, pr.SourceBranch); refErr == nil && liveRef != nil && liveRef.SHA != "" {
+		if wantSHA != "" && !strings.EqualFold(wantSHA, liveRef.SHA) {
+			return nil, fmt.Errorf("%w: expected %s, current head is %s", ErrStaleReviewHead, wantSHA, liveRef.SHA)
+		}
+	}
+
+	repoDir, _, release, err := s.syncMgr.HydrateRepo(ctx, repoID)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+
+	liveHeadSHA, err := gitserver.ResolveRef(ctx, repoDir, pr.SourceBranch)
+	if err != nil {
+		return nil, fmt.Errorf("resolve source branch %q: %w", pr.SourceBranch, err)
+	}
+
 	_ = s.refreshPRGitState(ctx, repoID, repoDir, pr)
 
+	if wantSHA != "" && !strings.EqualFold(wantSHA, liveHeadSHA) {
+		return nil, fmt.Errorf("%w: expected %s, current head is %s", ErrStaleReviewHead, wantSHA, liveHeadSHA)
+	}
+	if wantSHA == "" && normState == store.ReviewApproved && priorHeadSHA != "" && !strings.EqualFold(priorHeadSHA, liveHeadSHA) {
+		return nil, fmt.Errorf("%w: pull request head moved from %s to %s", ErrStaleReviewHead, priorHeadSHA, liveHeadSHA)
+	}
+
 	review := &store.PRReview{
-		ReviewerEmail: strings.ToLower(strings.TrimSpace(reviewerEmail)),
+		ReviewerEmail: normReviewer,
 		State:         normState,
-		CommitSHA:     pr.HeadSHA,
+		CommitSHA:     liveHeadSHA,
 		Body:          strings.TrimSpace(body),
 	}
 	if err := s.meta.UpsertPRReview(ctx, repoID, number, review); err != nil {
@@ -561,6 +609,11 @@ func (s *Service) computeRequiredCodeOwnerSummaries(ctx context.Context, repoDir
 func (s *Service) evaluateMergeReadiness(ctx context.Context, repoID, repoDir string, pr *store.PullRequest, reviews []*store.PRReview) (MergeReadiness, error) {
 	var readiness MergeReadiness
 
+	repo, err := s.meta.GetRepository(ctx, repoID)
+	if err != nil {
+		return readiness, err
+	}
+
 	protections, err := s.meta.ListBranchProtections(ctx, repoID)
 	if err != nil {
 		return readiness, err
@@ -598,6 +651,18 @@ func (s *Service) evaluateMergeReadiness(ctx context.Context, repoID, repoDir st
 			continue
 		}
 		email := strings.ToLower(strings.TrimSpace(rev.ReviewerEmail))
+		if email == "" {
+			continue
+		}
+		if rev.State == store.ReviewApproved || rev.State == store.ReviewChangesRequested {
+			if strings.EqualFold(email, pr.AuthorEmail) {
+				continue
+			}
+			role, roleErr := auth.EffectiveRepoRole(ctx, s.meta, repo, email)
+			if roleErr != nil || !auth.HasMinimumRole(role, store.RoleWrite) {
+				continue
+			}
+		}
 		switch rev.State {
 		case store.ReviewApproved:
 			if dismissStale && rev.CommitSHA != "" && rev.CommitSHA != pr.HeadSHA {
@@ -617,7 +682,8 @@ func (s *Service) evaluateMergeReadiness(ctx context.Context, repoID, repoDir st
 	rules, found, _ := governance.LoadCodeOwners(ctx, repoDir, pr.TargetBranch)
 	if found {
 		changedFiles, _ := gitserver.DiffNameOnly(ctx, repoDir, pr.BaseSHA, pr.HeadSHA, false)
-		readiness.CodeOwnersEval = governance.EvaluatePRCodeOwners(rules, changedFiles, approvedEmails)
+		trustedDomain := governance.ExtractTrustedHandleDomain(repo.OwnerEmail)
+		readiness.CodeOwnersEval = governance.EvaluatePRCodeOwnersForDomain(rules, changedFiles, approvedEmails, trustedDomain)
 	} else {
 		readiness.CodeOwnersEval = governance.CodeOwnersEvaluation{AllSatisfied: true}
 	}

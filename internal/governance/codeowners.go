@@ -92,15 +92,62 @@ func normalizeOwnerIdentifier(owner string) string {
 	return o
 }
 
+var publicEmailDomains = map[string]bool{
+	"gmail.com":      true,
+	"googlemail.com": true,
+	"yahoo.com":      true,
+	"ymail.com":      true,
+	"hotmail.com":    true,
+	"outlook.com":    true,
+	"live.com":       true,
+	"msn.com":        true,
+	"icloud.com":     true,
+	"me.com":         true,
+	"mac.com":        true,
+	"aol.com":        true,
+	"proton.me":      true,
+	"protonmail.com": true,
+	"gmx.com":        true,
+	"mail.com":       true,
+	"yandex.com":     true,
+	"zoho.com":       true,
+}
+
+// ExtractTrustedHandleDomain returns the organization domain of `ownerEmail` suitable for matching
+// `@handle` shorthand in `CODEOWNERS`, or `""` if `ownerEmail` is empty, malformed, or uses a public freemail provider.
+func ExtractTrustedHandleDomain(ownerEmail string) string {
+	email := strings.ToLower(strings.TrimSpace(ownerEmail))
+	localPart, domain, ok := strings.Cut(email, "@")
+	if !ok || localPart == "" || domain == "" || strings.Contains(domain, "@") || !strings.Contains(domain, ".") {
+		return ""
+	}
+	if publicEmailDomains[domain] {
+		return ""
+	}
+	return domain
+}
+
 // EvaluatePRCodeOwners matches each changed file against the last matching rule in `rules`
 // and verifies whether at least one listed owner in each matched rule has approved (`approvedEmails[owner] == true`).
+// Domainless `@handle` entries do NOT match arbitrary email domains unless evaluated via `EvaluatePRCodeOwnersForDomain`.
 func EvaluatePRCodeOwners(rules []CodeOwnerRule, changedFiles []string, approvedEmails map[string]bool) CodeOwnersEvaluation {
+	return EvaluatePRCodeOwnersForDomain(rules, changedFiles, approvedEmails, "")
+}
+
+// EvaluatePRCodeOwnersForDomain evaluates `CODEOWNERS` rules while restricting `@handle` shorthand
+// (owner entries without an `@domain`) to reviewers whose email domain matches `trustedHandleDomain`.
+func EvaluatePRCodeOwnersForDomain(rules []CodeOwnerRule, changedFiles []string, approvedEmails map[string]bool, trustedHandleDomain string) CodeOwnersEvaluation {
 	eval := CodeOwnersEvaluation{
 		FoundFile:    len(rules) > 0,
 		AllSatisfied: true,
 	}
 	if len(rules) == 0 || len(changedFiles) == 0 {
 		return eval
+	}
+
+	trustedDomain := strings.ToLower(strings.TrimSpace(trustedHandleDomain))
+	if publicEmailDomains[trustedDomain] {
+		trustedDomain = ""
 	}
 
 	// Map rule index -> matched files (preserving rule order).
@@ -131,10 +178,12 @@ func EvaluatePRCodeOwners(rules []CodeOwnerRule, changedFiles []string, approved
 		if ok {
 			norm := normalizeOwnerIdentifier(email)
 			normApprovals[norm] = true
-			// Also allow matching `@username` shorthand against `username@...` email prefix.
-			if atIdx := strings.IndexByte(norm, '@'); atIdx > 0 {
-				normApprovals["@"+norm[:atIdx]] = true
-				normApprovals[norm[:atIdx]] = true
+			// Only allow `@handle` shorthand when the reviewer's email belongs to the repository's trusted org domain.
+			if localPart, domain, hasAt := strings.Cut(norm, "@"); hasAt && localPart != "" && domain != "" {
+				if trustedDomain != "" && domain == trustedDomain {
+					normApprovals["@"+localPart] = true
+					normApprovals[localPart] = true
+				}
 			}
 		}
 	}

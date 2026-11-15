@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gabihodoroaga/jynko-git-server/internal/auth"
 	"github.com/gabihodoroaga/jynko-git-server/internal/gitserver"
 	"github.com/gabihodoroaga/jynko-git-server/internal/governance"
 	"github.com/gabihodoroaga/jynko-git-server/internal/store"
@@ -97,6 +98,19 @@ func TestPullRequestWorkflowAndMergeStrategies(t *testing.T) {
 	}
 	if err := meta.CreateRepository(ctx, repo); err != nil {
 		t.Fatalf("CreateRepository: %v", err)
+	}
+	for _, collabEmail := range []string{
+		"dev@company.com",
+		"sec-lead@company.com",
+		"arch-lead@company.com",
+		"peer@company.com",
+	} {
+		if err := meta.SetCollaborator(ctx, repoID, &store.Collaborator{
+			Email: collabEmail,
+			Role:  store.RoleWrite,
+		}); err != nil {
+			t.Fatalf("SetCollaborator(%s): %v", collabEmail, err)
+		}
 	}
 
 	// Configure branch protection on main: 2 required approvals + CODEOWNERS + DismissStaleReviews
@@ -354,5 +368,179 @@ func Charge(cents int) int {
 	}
 	if mergedPR2.Status != store.PRStatusMerged {
 		t.Fatalf("expected PR #2 merged, got %s", mergedPR2.Status)
+	}
+}
+
+func TestPRReviewSecurityGuardsSelfApprovalRoleReadAndHeadTOCTOU(t *testing.T) {
+	ctx := context.Background()
+	meta := store.NewMemoryStore()
+	obj, err := store.NewLocalObjectStorage(t.TempDir())
+	if err != nil {
+		t.Fatalf("NewLocalObjectStorage: %v", err)
+	}
+	syncMgr, err := store.NewSyncManager(meta, obj, t.TempDir(), 512, 50, 30*time.Second)
+	if err != nil {
+		t.Fatalf("NewSyncManager: %v", err)
+	}
+	govEngine := governance.NewEngine(meta, nil)
+	prSvc := NewService(meta, syncMgr, govEngine)
+
+	repoID := store.RepoID("acme", "internal-sec")
+	repo := &store.Repository{
+		Owner:                  "acme",
+		Name:                   "internal-sec",
+		OwnerEmail:             "owner@company.com",
+		Visibility:             store.VisibilityInternal,
+		DefaultBranch:          "refs/heads/main",
+		AllowMergeCommit:       true,
+		AllowSquashMerge:       true,
+		DefaultMergeStrategy:   store.MergeStrategyMerge,
+		AutoDeleteSourceBranch: false,
+	}
+	if err := meta.CreateRepository(ctx, repo); err != nil {
+		t.Fatalf("CreateRepository: %v", err)
+	}
+	if err := meta.SetCollaborator(ctx, repoID, &store.Collaborator{
+		Email: "author@company.com",
+		Role:  store.RoleWrite,
+	}); err != nil {
+		t.Fatalf("SetCollaborator author: %v", err)
+	}
+	if err := meta.SetCollaborator(ctx, repoID, &store.Collaborator{
+		Email: "reviewer@company.com",
+		Role:  store.RoleWrite,
+	}); err != nil {
+		t.Fatalf("SetCollaborator reviewer: %v", err)
+	}
+	// External contractor with matching local-part "sec-lead" on a DIFFERENT domain!
+	if err := meta.SetCollaborator(ctx, repoID, &store.Collaborator{
+		Email: "sec-lead@external-vendor.com",
+		Role:  store.RoleWrite,
+	}); err != nil {
+		t.Fatalf("SetCollaborator external: %v", err)
+	}
+	if err := meta.SetCollaborator(ctx, repoID, &store.Collaborator{
+		Email: "sec-lead@company.com",
+		Role:  store.RoleWrite,
+	}); err != nil {
+		t.Fatalf("SetCollaborator sec-lead@company.com: %v", err)
+	}
+
+	if err := meta.UpsertBranchProtection(ctx, repoID, &store.BranchProtection{
+		Pattern:             "main",
+		RequiredApprovals:   1,
+		RequireCodeOwners:   true,
+		DismissStaleReviews: true,
+	}); err != nil {
+		t.Fatalf("UpsertBranchProtection: %v", err)
+	}
+
+	_, err = syncMgr.WithWriteLockAndFlush(ctx, repoID, "owner@company.com", func(repoDir string, _ *store.Repository) error {
+		commitFilesToBareRepo(t, repoDir, "main", map[string]string{
+			"CODEOWNERS": "/sec/ @sec-lead\n",
+			"sec/key.go": "package sec\n",
+		}, "Initial main")
+		commitFilesToBareRepo(t, repoDir, "feat/sec", map[string]string{
+			"sec/key.go": "package sec\n// v1\n",
+		}, "feat: v1")
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+
+	prObj, err := prSvc.CreatePullRequest(ctx, CreatePRInput{
+		RepoID:       repoID,
+		AuthorEmail:  "author@company.com",
+		Title:        "Update sec/key.go",
+		SourceBranch: "feat/sec",
+		TargetBranch: "main",
+	})
+	if err != nil {
+		t.Fatalf("CreatePullRequest: %v", err)
+	}
+	initialHeadSHA := prObj.HeadSHA
+
+	// 1. Implicit RoleRead user on an `internal` repo CAN comment, CANNOT approve or request changes!
+	if _, err := prSvc.SubmitReview(ctx, repoID, prObj.Number, "bystander@company.com", store.ReviewCommented, "Just reading"); err != nil {
+		t.Fatalf("expected RoleRead bystander COMMENTED review to succeed, got %v", err)
+	}
+	if _, err := prSvc.SubmitReview(ctx, repoID, prObj.Number, "bystander@company.com", store.ReviewApproved, "Trying to approve"); !errors.Is(err, auth.ErrForbidden) {
+		t.Fatalf("expected RoleRead bystander APPROVED review to fail with ErrForbidden, got %v", err)
+	}
+	if _, err := prSvc.SubmitReview(ctx, repoID, prObj.Number, "bystander@company.com", store.ReviewChangesRequested, "Trying to block PR"); !errors.Is(err, auth.ErrForbidden) {
+		t.Fatalf("expected RoleRead bystander CHANGES_REQUESTED review to fail with ErrForbidden, got %v", err)
+	}
+
+	// 2. PR Author CANNOT self-approve or self-request-changes, but CAN submit COMMENTED!
+	if _, err := prSvc.SubmitReview(ctx, repoID, prObj.Number, "author@company.com", store.ReviewApproved, "Self LGTM"); !errors.Is(err, ErrSelfApproval) {
+		t.Fatalf("expected PR author self-approval to fail with ErrSelfApproval, got %v", err)
+	}
+	if _, err := prSvc.SubmitReview(ctx, repoID, prObj.Number, "author@company.com", store.ReviewChangesRequested, "Self block"); !errors.Is(err, ErrSelfApproval) {
+		t.Fatalf("expected PR author CHANGES_REQUESTED to fail with ErrSelfApproval, got %v", err)
+	}
+	if _, err := prSvc.SubmitReview(ctx, repoID, prObj.Number, "author@company.com", store.ReviewCommented, "Author note"); err != nil {
+		t.Fatalf("expected PR author COMMENTED review to succeed, got %v", err)
+	}
+
+	// 3. Cross-domain `@sec-lead` spoofing check: `sec-lead@external-vendor.com` approves,
+	// which satisfies RequiredApprovals (1) because they have RoleWrite, MUST NOT satisfy `@sec-lead` CODEOWNERS!
+	if _, err := prSvc.SubmitReviewAtHead(ctx, repoID, prObj.Number, "sec-lead@external-vendor.com", store.ReviewApproved, "Vendor LGTM", initialHeadSHA); err != nil {
+		t.Fatalf("SubmitReviewAtHead vendor: %v", err)
+	}
+	details, err := prSvc.GetPullRequestDetails(ctx, repoID, prObj.Number)
+	if err != nil {
+		t.Fatalf("GetPullRequestDetails: %v", err)
+	}
+	if details.Readiness.CodeOwnersSatisfied || details.Readiness.CanMerge {
+		t.Fatalf("CRITICAL: cross-domain sec-lead@external-vendor.com satisfied @sec-lead CODEOWNERS! readiness=%+v", details.Readiness)
+	}
+
+	// 4. HeadSHA TOCTOU race check: push a new commit to `feat/sec` WITHOUT calling SyncOpenPullRequestsOnPush yet!
+	var secondHeadSHA string
+	_, err = syncMgr.WithWriteLockAndFlush(ctx, repoID, "author@company.com", func(repoDir string, _ *store.Repository) error {
+		secondHeadSHA = commitFilesToBareRepo(t, repoDir, "feat/sec", map[string]string{
+			"sec/key.go": "package sec\n// v2 unreviewed push\n",
+		}, "feat: v2")
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("push v2: %v", err)
+	}
+
+	// 4a. Reviewer passing stale `initialHeadSHA` MUST be rejected with ErrStaleReviewHead!
+	if _, err := prSvc.SubmitReviewAtHead(ctx, repoID, prObj.Number, "sec-lead@company.com", store.ReviewApproved, "Approve v1", initialHeadSHA); !errors.Is(err, ErrStaleReviewHead) {
+		t.Fatalf("expected ErrStaleReviewHead when approving stale headSHA, got %v", err)
+	}
+
+	// 4b. Even if another push (`v3`) lands before SyncOpenPullRequestsOnPush updates `pr.HeadSHA`,
+	// calling `SubmitReview` without explicit SHA while `pr.HeadSHA != liveHeadSHA` MUST also reject!
+	var thirdHeadSHA string
+	_, err = syncMgr.WithWriteLockAndFlush(ctx, repoID, "author@company.com", func(repoDir string, _ *store.Repository) error {
+		thirdHeadSHA = commitFilesToBareRepo(t, repoDir, "feat/sec", map[string]string{
+			"sec/key.go": "package sec\n// v3 stealth push\n",
+		}, "feat: v3")
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("push v3: %v", err)
+	}
+	if secondHeadSHA == thirdHeadSHA {
+		t.Fatalf("expected distinct SHAs")
+	}
+	if _, err := prSvc.SubmitReview(ctx, repoID, prObj.Number, "sec-lead@company.com", store.ReviewApproved, "Blind approve"); !errors.Is(err, ErrStaleReviewHead) {
+		t.Fatalf("expected ErrStaleReviewHead when pr.HeadSHA was stale relative to live branch head, got %v", err)
+	}
+
+	// 5. Once `sec-lead@company.com` (same org domain as `owner@company.com`) approves `thirdHeadSHA`, CODEOWNERS is satisfied!
+	if _, err := prSvc.SubmitReviewAtHead(ctx, repoID, prObj.Number, "sec-lead@company.com", store.ReviewApproved, "Verified v3 LGTM", thirdHeadSHA); err != nil {
+		t.Fatalf("SubmitReviewAtHead sec-lead@company.com: %v", err)
+	}
+	details, err = prSvc.GetPullRequestDetails(ctx, repoID, prObj.Number)
+	if err != nil {
+		t.Fatalf("GetPullRequestDetails final: %v", err)
+	}
+	if !details.Readiness.CodeOwnersSatisfied || !details.Readiness.CanMerge {
+		t.Fatalf("expected CanMerge=true after org sec-lead@company.com approved thirdHeadSHA, got %+v", details.Readiness)
 	}
 }

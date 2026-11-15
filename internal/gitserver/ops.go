@@ -1,10 +1,12 @@
 package gitserver
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -497,7 +499,10 @@ func CommitLog(ctx context.Context, repoDir, revRange string, maxCount int) ([]C
 	if err != nil {
 		return nil, fmt.Errorf("git log %s: %w", revRange, err)
 	}
+	return parseCommitLogOutput(out), nil
+}
 
+func parseCommitLogOutput(out string) []CommitInfo {
 	records := strings.Split(out, "\x1e")
 	var commits []CommitInfo
 	for _, rec := range records {
@@ -524,7 +529,178 @@ func CommitLog(ctx context.Context, repoDir, revRange string, maxCount int) ([]C
 			Body:        body,
 		})
 	}
-	return commits, nil
+	return commits
+}
+
+func buildPushRevisionArgs(oldSHA, newSHA string, excludeSHAs []string) ([]string, error) {
+	if err := ValidateGitRef(newSHA); err != nil {
+		return nil, err
+	}
+	if !IsZeroSHA(oldSHA) {
+		if err := ValidateGitRef(oldSHA); err != nil {
+			return nil, err
+		}
+		return []string{oldSHA + ".." + newSHA}, nil
+	}
+	revs := []string{newSHA}
+	seen := make(map[string]bool, len(excludeSHAs))
+	for _, ex := range excludeSHAs {
+		ex = strings.TrimSpace(ex)
+		if ex == "" || IsZeroSHA(ex) || ex == newSHA || seen[ex] {
+			continue
+		}
+		if err := ValidateGitRef(ex); err != nil {
+			return nil, err
+		}
+		seen[ex] = true
+		revs = append(revs, "^"+ex)
+	}
+	return revs, nil
+}
+
+// ListPushedCommits returns all commits introduced between `oldSHA` and `newSHA` without any count cap,
+// ensuring large pushes (>100 commits) cannot bypass pre-receive commit message policies.
+func ListPushedCommits(ctx context.Context, repoDir, oldSHA, newSHA string, excludeSHAs []string) ([]CommitInfo, error) {
+	revArgs, err := buildPushRevisionArgs(oldSHA, newSHA, excludeSHAs)
+	if err != nil {
+		return nil, err
+	}
+	format := "%H%x00%h%x00%an%x00%ae%x00%ct%x00%s%x00%b%x1e"
+	args := append([]string{"log", "--format=" + format, "--end-of-options"}, revArgs...)
+	out, err := runGit(ctx, repoDir, nil, args...)
+	if err != nil {
+		return nil, fmt.Errorf("git log pushed commits: %w", err)
+	}
+	return parseCommitLogOutput(out), nil
+}
+
+// ScanPushedCommitsPatch streams added lines across every pushed commit (including root commits,
+// intermediate commits later reverted/deleted in the same push, and evil merge commits) via `git log -p -c`.
+// If `visitAddedLine` returns a non-nil error, scanning halts immediately and returns that error.
+func ScanPushedCommitsPatch(
+	ctx context.Context,
+	repoDir, oldSHA, newSHA string,
+	excludeSHAs []string,
+	visitAddedLine func(commitSHA, filePath, addedLine string) error,
+) error {
+	revArgs, err := buildPushRevisionArgs(oldSHA, newSHA, excludeSHAs)
+	if err != nil {
+		return err
+	}
+
+	scanCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	const commitMarker = "__JYNKO_COMMIT__:"
+	gitArgs := []string{
+		"-C", repoDir,
+		"log",
+		"-p",
+		"-c",
+		"-a",
+		"--root",
+		"--no-color",
+		"--unified=0",
+		"--format=" + commitMarker + "%H:%P",
+		"--end-of-options",
+	}
+	gitArgs = append(gitArgs, revArgs...)
+
+	cmd := exec.CommandContext(scanCtx, "git", gitArgs...)
+	if ctxEnv := GitEnvFromContext(ctx); len(ctxEnv) > 0 {
+		cmd.Env = append(os.Environ(), ctxEnv...)
+	}
+
+	stdoutPipe, err := cmd.StdoutPipe()
+	if err != nil {
+		return fmt.Errorf("git log patch pipe: %w", err)
+	}
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("start git log patch scan: %w", err)
+	}
+
+	reader := bufio.NewReaderSize(stdoutPipe, 64*1024)
+	var (
+		currentCommit string
+		plusCols      = 1
+		currentFile   string
+		inHunk        bool
+		visitErr      error
+	)
+
+	for {
+		rawLine, readErr := reader.ReadString('\n')
+		if len(rawLine) > 0 {
+			line := strings.TrimRight(rawLine, "\r\n")
+			switch {
+			case strings.HasPrefix(line, commitMarker):
+				rest := strings.TrimPrefix(line, commitMarker)
+				commitSHA, parentsStr, _ := strings.Cut(rest, ":")
+				currentCommit = commitSHA
+				parents := strings.Fields(parentsStr)
+				if len(parents) >= 2 {
+					plusCols = len(parents)
+				} else {
+					plusCols = 1
+				}
+				currentFile = ""
+				inHunk = false
+
+			case strings.HasPrefix(line, "diff --git "),
+				strings.HasPrefix(line, "diff --cc "),
+				strings.HasPrefix(line, "diff --combined "):
+				inHunk = false
+
+			case !inHunk && strings.HasPrefix(line, "+++ b/"):
+				currentFile = strings.TrimPrefix(line, "+++ b/")
+
+			case strings.HasPrefix(line, "@@"):
+				inHunk = true
+
+			case inHunk && hasLeadingPluses(line, plusCols):
+				addedContent := line[plusCols:]
+				if err := visitAddedLine(currentCommit, currentFile, addedContent); err != nil {
+					visitErr = err
+					cancel()
+				}
+			}
+		}
+		if visitErr != nil {
+			break
+		}
+		if readErr != nil {
+			if errors.Is(readErr, io.EOF) {
+				break
+			}
+			cancel()
+			_ = cmd.Wait()
+			return fmt.Errorf("read git log patch stream: %w", readErr)
+		}
+	}
+
+	waitErr := cmd.Wait()
+	if visitErr != nil {
+		return visitErr
+	}
+	if waitErr != nil {
+		return fmt.Errorf("git log patch scan failed: %w (%s)", waitErr, strings.TrimSpace(stderr.String()))
+	}
+	return nil
+}
+
+func hasLeadingPluses(s string, count int) bool {
+	if count <= 0 || len(s) < count {
+		return false
+	}
+	for i := 0; i < count; i++ {
+		if s[i] != '+' {
+			return false
+		}
+	}
+	return true
 }
 
 // DiffUnified returns the unified diff between `baseRef` and `headRef`.

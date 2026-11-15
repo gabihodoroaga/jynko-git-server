@@ -648,20 +648,26 @@ func (s *Server) toolReviewPullRequest(ctx context.Context, userEmail string, ar
 	if err != nil {
 		return nil, err
 	}
-	if _, _, err := auth.CheckRepoAccess(ctx, s.meta, repoID, userEmail, store.RoleRead); err != nil {
+	state := strArg(args, "state")
+	requiredRole := store.RoleWrite
+	if strings.EqualFold(strings.TrimSpace(state), store.ReviewCommented) {
+		requiredRole = store.RoleRead
+	}
+	if _, _, err := auth.CheckRepoAccess(ctx, s.meta, repoID, userEmail, requiredRole); err != nil {
 		return nil, err
 	}
 	number, err := intArg(args, "number")
 	if err != nil {
 		return nil, err
 	}
-	return s.prSvc.SubmitReview(
+	return s.prSvc.SubmitReviewAtHead(
 		ctx,
 		repoID,
 		number,
 		userEmail,
-		strArg(args, "state"),
+		state,
 		strArg(args, "body"),
+		strArg(args, "head_sha"),
 	)
 }
 
@@ -926,11 +932,12 @@ func buildToolDefinitions() []ToolDefinition {
 				"type":     "object",
 				"required": []string{"owner", "repo", "number", "state"},
 				"properties": map[string]any{
-					"owner":  map[string]any{"type": "string"},
-					"repo":   map[string]any{"type": "string"},
-					"number": map[string]any{"type": "integer"},
-					"state":  map[string]any{"type": "string", "description": "APPROVED, CHANGES_REQUESTED, or COMMENTED"},
-					"body":   map[string]any{"type": "string"},
+					"owner":    map[string]any{"type": "string"},
+					"repo":     map[string]any{"type": "string"},
+					"number":   map[string]any{"type": "integer"},
+					"state":    map[string]any{"type": "string", "description": "APPROVED, CHANGES_REQUESTED, or COMMENTED"},
+					"body":     map[string]any{"type": "string"},
+					"head_sha": map[string]any{"type": "string", "description": "Optional expected source branch head SHA to prevent approving a concurrently updated PR"},
 				},
 			},
 		},

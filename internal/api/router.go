@@ -979,26 +979,50 @@ func (s *Server) handleAddPullComment(c *gin.Context) {
 func (s *Server) handleSubmitPullReview(c *gin.Context) {
 	ctx := c.Request.Context()
 	userEmail := auth.UserFromContext(ctx)
-	_, repoID, _, ok := s.checkAccess(c, store.RoleRead)
-	if !ok {
-		return
-	}
-	number, err := strconv.Atoi(c.Param("number"))
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid pull request number"})
-		return
-	}
+
 	var body struct {
-		State string `json:"state"`
-		Body  string `json:"body"`
+		State     string `json:"state"`
+		Body      string `json:"body"`
+		HeadSHA   string `json:"headSha"`
+		CommitSHA string `json:"commitSha"`
 	}
 	if err := c.ShouldBindJSON(&body); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-	updatedPR, err := s.cfg.PRSvc.SubmitReview(ctx, repoID, number, userEmail, body.State, body.Body)
+
+	requiredRole := store.RoleWrite
+	if strings.EqualFold(strings.TrimSpace(body.State), store.ReviewCommented) {
+		requiredRole = store.RoleRead
+	}
+	_, repoID, _, ok := s.checkAccess(c, requiredRole)
+	if !ok {
+		return
+	}
+
+	number, err := strconv.Atoi(c.Param("number"))
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid pull request number"})
+		return
+	}
+
+	expectedSHA := strings.TrimSpace(body.HeadSHA)
+	if expectedSHA == "" {
+		expectedSHA = strings.TrimSpace(body.CommitSHA)
+	}
+
+	updatedPR, err := s.cfg.PRSvc.SubmitReviewAtHead(ctx, repoID, number, userEmail, body.State, body.Body, expectedSHA)
+	if err != nil {
+		switch {
+		case errors.Is(err, auth.ErrForbidden), errors.Is(err, pr.ErrSelfApproval):
+			s.respondClientError(c, http.StatusForbidden, err.Error(), err)
+		case errors.Is(err, pr.ErrStaleReviewHead), errors.Is(err, pr.ErrInvalidPRState):
+			s.respondClientError(c, http.StatusConflict, err.Error(), err)
+		case errors.Is(err, store.ErrNotFound):
+			s.respondClientError(c, http.StatusNotFound, err.Error(), err)
+		default:
+			s.respondClientError(c, http.StatusBadRequest, err.Error(), err)
+		}
 		return
 	}
 	c.JSON(http.StatusOK, updatedPR)
