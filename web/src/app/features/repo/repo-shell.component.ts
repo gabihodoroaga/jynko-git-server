@@ -1,6 +1,7 @@
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { PwaService } from '../../core/services/pwa.service';
 import { RepoContextService } from '../../core/services/repo-context.service';
 
 @Component({
@@ -84,16 +85,22 @@ import { RepoContextService } from '../../core/services/repo-context.service';
 
                 <!-- Step 1: Download the jynko CLI -->
                 <div class="space-y-2 bg-slate-50 border border-slate-200 rounded-xl p-3 sm:p-4">
-                  <div class="flex items-center justify-between">
+                  <div class="flex items-center justify-between gap-2">
                     <span class="text-xs font-semibold text-slate-800">1. Download jynko CLI</span>
-                    <span class="text-[11px] text-slate-500">Zero dependencies</span>
+                    @if (pwa.currentVersion(); as ver) {
+                      <span class="text-[11px] font-mono text-slate-600 bg-white px-2 py-0.5 rounded border border-slate-200">
+                        v{{ ver.version }} ({{ ver.commit }})
+                      </span>
+                    } @else {
+                      <span class="text-[11px] text-slate-500">Zero dependencies</span>
+                    }
                   </div>
                   <p class="text-xs text-slate-600">Download the lightweight standalone binary for your operating system:</p>
                   <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
                     @for (dl of downloads; track dl.file) {
-                      <a [href]="dl.url" [download]="dl.file"
+                      <a [href]="downloadUrl(dl.url)" [download]="dl.file"
                          class="flex flex-col items-center justify-center p-2.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-center transition group shadow-2xs hover:border-slate-300">
-                        <span class="text-base mb-0.5">{{ dl.icon }}</span>
+                        <span aria-hidden="true" class="text-base mb-0.5">{{ dl.icon }}</span>
                         <span class="text-xs font-semibold text-slate-800 group-hover:text-sky-600">{{ dl.name }}</span>
                         <span class="text-[10px] text-slate-400">{{ dl.arch }}</span>
                       </a>
@@ -201,6 +208,7 @@ import { RepoContextService } from '../../core/services/repo-context.service';
 export class RepoShellComponent implements OnInit {
   private readonly route = inject(ActivatedRoute);
   readonly ctx = inject(RepoContextService);
+  readonly pwa = inject(PwaService);
   readonly copied = signal<boolean>(false);
   readonly showIapModal = signal<boolean>(false);
   readonly copiedSetup = signal<boolean>(false);
@@ -242,8 +250,16 @@ export class RepoShellComponent implements OnInit {
     return `${this.originUrl()}/git/${owner}/${repo}.git`;
   }
 
+  downloadUrl(baseUrl: string): string {
+    const ver = this.pwa.currentVersion();
+    if (!ver?.buildId) {
+      return baseUrl;
+    }
+    return `${baseUrl}?v=${encodeURIComponent(ver.buildId)}`;
+  }
+
   installSnippet(): string {
-    return `xattr -d com.apple.quarantine jynko-darwin-arm64 2>/dev/null; chmod +x jynko-darwin-arm64 && sudo mkdir -p /usr/local/bin && sudo install -m 755 jynko-darwin-arm64 /usr/local/bin/jynko && sudo ln -sf /usr/local/bin/jynko /usr/local/bin/git-remote-jynko`;
+    return `BIN=$([ "$(uname -s)" = "Linux" ] && echo jynko-linux-amd64 || ([ "$(uname -m)" = "arm64" ] && echo jynko-darwin-arm64 || echo jynko-darwin-amd64)); xattr -d com.apple.quarantine "$BIN" 2>/dev/null; chmod +x "$BIN" && sudo mkdir -p /usr/local/bin && sudo install -m 755 "$BIN" /usr/local/bin/jynko && sudo ln -sf /usr/local/bin/jynko /usr/local/bin/git-remote-jynko && rm -f "\${GOPATH:-$HOME/go}/bin/jynko" && hash -r && jynko version`;
   }
 
   jynkoSetupCmd(): string {

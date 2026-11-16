@@ -359,7 +359,7 @@ func (s *Server) registerRoutes() {
 						} else if strings.HasPrefix(cleanRel, "downloads/") {
 							c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=%q", filepath.Base(cleanRel)))
 							c.Header("Content-Type", "application/octet-stream")
-							c.Header("Cache-Control", "public, max-age=3600")
+							c.Header("Cache-Control", "no-cache, must-revalidate")
 						}
 						c.File(candidate)
 						return
