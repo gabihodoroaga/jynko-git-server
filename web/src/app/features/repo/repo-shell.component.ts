@@ -1,4 +1,4 @@
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, ElementRef, OnInit, ViewChild, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { PwaService } from '../../core/services/pwa.service';
@@ -53,35 +53,38 @@ import { RepoContextService } from '../../core/services/repo-context.service';
                 </button>
               </div>
 
-              <button type="button" (click)="showIapModal.set(true)"
+              <button type="button" (click)="openIapModal()"
                       class="px-2.5 py-1.5 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 text-xs font-semibold transition cursor-pointer flex items-center gap-1.5 shadow-2xs shrink-0">
-                <span>🔑</span>
+                <span aria-hidden="true">🔑</span>
                 <span>Git Auth (IAP)</span>
               </button>
             </div>
           </div>
 
-          <!-- Git IAP Authentication Modal -->
-          @if (showIapModal()) {
-            <div class="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/40 backdrop-blur-xs"
-                 (click)="showIapModal.set(false)">
-              <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-2xl w-full p-4 sm:p-6 space-y-4 sm:space-y-5 text-left max-h-[90vh] overflow-y-auto"
-                   (click)="$event.stopPropagation()">
-                <div class="flex items-start justify-between">
-                  <div class="space-y-1">
-                    <div class="flex items-center space-x-2">
-                      <span class="text-xl">🔑</span>
-                      <h3 class="text-base sm:text-lg font-bold text-slate-900">Git Authentication with Identity-Aware Proxy (IAP)</h3>
-                    </div>
-                    <p class="text-xs text-slate-500">
-                      When accessing Jynko Git Server behind Google Cloud IAP, Git operations require an authenticated Google user identity token. Use the <strong class="text-slate-700">jynko</strong> CLI app to authenticate seamlessly.
-                    </p>
+          <!-- Git IAP Authentication Native Modal Dialog -->
+          <dialog #iapDialog
+                  aria-labelledby="iap-auth-dialog-title"
+                  (click)="onIapBackdropClick($event)"
+                  class="m-auto rounded-2xl border border-slate-200 shadow-2xl max-w-2xl w-[calc(100%-1.5rem)] p-0 bg-white text-slate-900">
+            <div class="p-4 sm:p-6 space-y-4 sm:space-y-5 text-left max-h-[88vh] overflow-y-auto">
+              <div class="flex items-start justify-between gap-3">
+                <div class="space-y-1">
+                  <div class="flex items-center space-x-2">
+                    <span aria-hidden="true" class="text-xl">🔑</span>
+                    <h2 id="iap-auth-dialog-title" class="text-base sm:text-lg font-bold text-slate-900">
+                      Git Authentication with Identity-Aware Proxy (IAP)
+                    </h2>
                   </div>
-                  <button type="button" (click)="showIapModal.set(false)"
-                          class="text-slate-400 hover:text-slate-600 p-1 text-lg rounded-lg hover:bg-slate-100 transition cursor-pointer">
-                    ✕
-                  </button>
+                  <p class="text-xs text-slate-500">
+                    When accessing Jynko Git Server behind Google Cloud IAP, Git operations require an authenticated Google user identity token. Use the <strong class="text-slate-700">jynko</strong> CLI app to authenticate seamlessly.
+                  </p>
                 </div>
+                <button type="button" (click)="closeIapModal()"
+                        aria-label="Close Git authentication dialog"
+                        class="min-h-8 min-w-8 text-slate-400 hover:text-slate-600 p-1 text-lg rounded-lg hover:bg-slate-100 transition cursor-pointer inline-flex items-center justify-center">
+                  ✕
+                </button>
+              </div>
 
                 <!-- Step 1: Download the jynko CLI -->
                 <div class="space-y-2 bg-slate-50 border border-slate-200 rounded-xl p-3 sm:p-4">
@@ -132,7 +135,7 @@ import { RepoContextService } from '../../core/services/repo-context.service';
                 <!-- Step 3: Standard Git Clone / Push / Pull -->
                 <div class="space-y-2 bg-slate-50 border border-slate-200 rounded-xl p-3 sm:p-4">
                   <div class="flex items-center justify-between">
-                    <span class="text-xs font-semibold text-slate-800">3. Clone &amp; Work Using Standard Git</span>
+                    <span class="text-xs font-semibold text-slate-800">3. Clone a Repository Using Standard Git</span>
                     <button type="button" (click)="copyText(standardGitCloneCmd(repo.owner, repo.name), 'clone')"
                             class="px-2 py-0.5 text-xs rounded bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 font-medium transition cursor-pointer">
                       {{ copiedClone() ? 'Copied!' : 'Copy Clone Command' }}
@@ -142,16 +145,31 @@ import { RepoContextService } from '../../core/services/repo-context.service';
                   <pre class="code-font text-xs bg-slate-900 text-slate-100 p-3 rounded-lg overflow-x-auto whitespace-pre-wrap break-all sm:break-normal">{{ standardGitCloneCmd(repo.owner, repo.name) }}</pre>
                 </div>
 
-                <!-- Step 4: Optional One-Off Clone / Per-Repo Local Setup -->
+                <!-- Step 4: Push an Existing Local Repository (Add Remote) -->
                 <div class="space-y-2 bg-slate-50 border border-slate-200 rounded-xl p-3 sm:p-4">
-                  <div class="flex items-center justify-between">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="text-xs font-semibold text-slate-800">4. Push an Existing Local Repository (Add Remote)</span>
+                    <button type="button" (click)="copyText(existingRepoAddRemoteCmd(repo.owner, repo.name), 'existing')"
+                            class="px-2 py-0.5 text-xs rounded bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 font-medium transition cursor-pointer shrink-0">
+                      {{ copiedExisting() ? 'Copied!' : 'Copy Commands' }}
+                    </button>
+                  </div>
+                  <p class="text-xs text-slate-600">
+                    Already have a local Git repository? Add this repository as <code class="code-font bg-white px-1 py-0.5 rounded border border-slate-200">origin</code> (or use <code class="code-font bg-white px-1 py-0.5 rounded border border-slate-200">git remote set-url origin</code> if <code class="code-font bg-white px-1 py-0.5 rounded border border-slate-200">origin</code> already exists) and push all branches &amp; tags:
+                  </p>
+                  <pre class="code-font text-xs bg-slate-900 text-slate-100 p-3 rounded-lg overflow-x-auto whitespace-pre-wrap break-all sm:break-normal">{{ existingRepoAddRemoteCmd(repo.owner, repo.name) }}</pre>
+                </div>
+
+                <!-- Optional One-Off Clone / Per-Repo Local Setup -->
+                <div class="space-y-2 bg-slate-50 border border-slate-200 rounded-xl p-3 sm:p-4">
+                  <div class="flex items-center justify-between gap-2">
                     <span class="text-xs font-semibold text-slate-800">Optional: One-Off Clone or Per-Repository Local Setup</span>
                     <button type="button" (click)="copyText(repoConfigCmd(repo.owner, repo.name), 'repoCfg')"
-                            class="px-2 py-0.5 text-xs rounded bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 font-medium transition cursor-pointer">
+                            class="px-2 py-0.5 text-xs rounded bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 font-medium transition cursor-pointer shrink-0">
                       {{ copiedRepoCfg() ? 'Copied!' : 'Copy Commands' }}
                     </button>
                   </div>
-                  <p class="text-xs text-slate-600">If you prefer not to modify <code class="code-font bg-white px-1 py-0.5 rounded border border-slate-200">~/.gitconfig</code> globally, clone with <code class="code-font bg-white px-1 py-0.5 rounded border border-slate-200">-c http.extraHeader</code> and configure only this repository:</p>
+                  <p class="text-xs text-slate-600">If you prefer not to modify <code class="code-font bg-white px-1 py-0.5 rounded border border-slate-200">~/.gitconfig</code> globally, configure auto-refreshing IAP auth strictly inside a cloned or existing repository with <code class="code-font bg-white px-1 py-0.5 rounded border border-slate-200">jynko setup-git --local</code>:</p>
                   <pre class="code-font text-xs bg-slate-900 text-slate-100 p-3 rounded-lg overflow-x-auto whitespace-pre-wrap break-all sm:break-normal">{{ repoConfigCmd(repo.owner, repo.name) }}</pre>
                 </div>
 
@@ -160,14 +178,13 @@ import { RepoContextService } from '../../core/services/repo-context.service';
                 </div>
 
                 <div class="flex justify-end pt-1">
-                  <button type="button" (click)="showIapModal.set(false)"
+                  <button type="button" (click)="closeIapModal()"
                           class="px-4 py-1.5 text-xs rounded-lg bg-slate-800 hover:bg-slate-900 text-white font-medium transition cursor-pointer">
                     Done
                   </button>
                 </div>
-              </div>
             </div>
-          }
+          </dialog>
 
           <!-- Instant Sub-Navigation Tabs (Horizontal swipeable on mobile) -->
           <div class="mt-4 sm:mt-5 pt-3 border-t border-slate-200 flex items-center space-x-1 overflow-x-auto scrollbar-none text-xs sm:text-sm -mx-4 px-4 sm:mx-0 sm:px-0">
@@ -209,10 +226,12 @@ export class RepoShellComponent implements OnInit {
   private readonly route = inject(ActivatedRoute);
   readonly ctx = inject(RepoContextService);
   readonly pwa = inject(PwaService);
+  @ViewChild('iapDialog') private iapDialogRef?: ElementRef<HTMLDialogElement>;
+
   readonly copied = signal<boolean>(false);
-  readonly showIapModal = signal<boolean>(false);
   readonly copiedSetup = signal<boolean>(false);
   readonly copiedClone = signal<boolean>(false);
+  readonly copiedExisting = signal<boolean>(false);
   readonly copiedRepoCfg = signal<boolean>(false);
   readonly copiedInstall = signal<boolean>(false);
 
@@ -268,18 +287,54 @@ jynko status
 jynko setup-git --host="${this.originHost()}"`;
   }
 
+  openIapModal(): void {
+    const dlg = this.iapDialogRef?.nativeElement;
+    if (dlg && !dlg.open) {
+      dlg.showModal();
+    }
+  }
+
+  closeIapModal(): void {
+    const dlg = this.iapDialogRef?.nativeElement;
+    if (dlg?.open) {
+      dlg.close();
+    }
+  }
+
+  onIapBackdropClick(event: MouseEvent): void {
+    const dlg = this.iapDialogRef?.nativeElement;
+    if (dlg && event.target === dlg) {
+      this.closeIapModal();
+    }
+  }
+
   standardGitCloneCmd(owner: string, repo: string): string {
     return `git clone ${this.cloneUrl(owner, repo)}`;
   }
 
-  repoConfigCmd(owner: string, repoName: string): string {
-    const url = this.cloneUrl(owner, repoName);
-    return `git -c http.extraHeader="Authorization: Bearer $(jynko token)" clone ${url}
-cd ${repoName}
-jynko setup-git --local`;
+  existingRepoAddRemoteCmd(owner: string, repo: string): string {
+    const url = this.cloneUrl(owner, repo);
+    return `cd existing-repo
+git remote add origin ${url}
+git push -u origin --all
+git push -u origin --tags`;
   }
 
-  copyText(text: string, type: 'setup' | 'clone' | 'repoCfg' | 'install'): void {
+  repoConfigCmd(owner: string, repoName: string): string {
+    const url = this.cloneUrl(owner, repoName);
+    return `# New clone (local repo config only):
+git -c http.extraHeader="Authorization: Bearer $(jynko token)" clone ${url}
+cd ${repoName}
+jynko setup-git --local
+
+# Existing local repository (local repo config only):
+cd existing-repo
+git remote add origin ${url}
+jynko setup-git --local
+git push -u origin --all`;
+  }
+
+  copyText(text: string, type: 'setup' | 'clone' | 'existing' | 'repoCfg' | 'install'): void {
     if (typeof navigator !== 'undefined' && navigator.clipboard) {
       navigator.clipboard.writeText(text);
       if (type === 'setup') {
@@ -288,6 +343,9 @@ jynko setup-git --local`;
       } else if (type === 'clone') {
         this.copiedClone.set(true);
         setTimeout(() => this.copiedClone.set(false), 1800);
+      } else if (type === 'existing') {
+        this.copiedExisting.set(true);
+        setTimeout(() => this.copiedExisting.set(false), 1800);
       } else if (type === 'repoCfg') {
         this.copiedRepoCfg.set(true);
         setTimeout(() => this.copiedRepoCfg.set(false), 1800);

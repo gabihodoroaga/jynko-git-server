@@ -12,11 +12,15 @@ import {
   Repository,
   Webhook
 } from '../../../core/models/api.models';
+import {
+  BranchSelectComponent,
+  sortBranchesDefaultFirst
+} from '../../../shared/components/branch-select.component';
 
 @Component({
   selector: 'app-repo-settings',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, BranchSelectComponent],
   template: `
     @if (statusBanner()) {
       <div class="mb-4 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 font-medium">
@@ -42,13 +46,17 @@ import {
             </div>
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
-                <label for="settings-default-branch" class="block font-medium text-slate-700 mb-1">Default Branch</label>
-                <select id="settings-default-branch" name="defaultBranch" [(ngModel)]="r.defaultBranch"
-                        class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900 code-font focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600">
-                  @for (opt of defaultBranchOptions(r); track opt.refName) {
-                    <option [value]="opt.refName">{{ opt.name }}</option>
-                  }
-                </select>
+                <label id="settings-default-branch-label" for="settings-default-branch" class="block font-medium text-slate-700 mb-1">Default Branch</label>
+                <app-branch-select
+                  buttonId="settings-default-branch"
+                  ariaLabelledBy="settings-default-branch-label"
+                  headerLabel="Select default branch"
+                  valueMode="refName"
+                  [fullWidth]="true"
+                  [branches]="defaultBranchOptions(r)"
+                  [value]="r.defaultBranch"
+                  (valueChange)="r.defaultBranch = $event">
+                </app-branch-select>
               </div>
               <div>
                 <label for="settings-vis" class="block font-medium text-slate-700 mb-1">Visibility</label>
@@ -384,12 +392,13 @@ export class RepoSettingsComponent implements OnInit {
       return [{ name: this.shortBranchName(curRef), refName: curRef, sha: '', isDefault: true }];
     }
     if (known.some((b) => b.refName === curRef)) {
-      return known;
+      return sortBranchesDefaultFirst(known);
     }
-    return [
-      { name: this.shortBranchName(curRef), refName: curRef, sha: '', isDefault: true },
+    const hasExistingDefault = known.some((b) => b.isDefault);
+    return sortBranchesDefaultFirst([
+      { name: this.shortBranchName(curRef), refName: curRef, sha: '', isDefault: !hasExistingDefault },
       ...known
-    ];
+    ]);
   }
 
   saveGeneral(): void {

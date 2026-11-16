@@ -1519,7 +1519,15 @@ func (s *Server) listBranchItemsAndDefault(ctx context.Context, repoID, defaultB
 			refNames = append(refNames, refName)
 		}
 	}
-	sort.Strings(refNames)
+	// Always place the effective default branch first, then sort remaining branches alphabetically.
+	sort.Slice(refNames, func(i, j int) bool {
+		iDef := refNames[i] == defNorm
+		jDef := refNames[j] == defNorm
+		if iDef != jDef {
+			return iDef
+		}
+		return refNames[i] < refNames[j]
+	})
 	out := make([]BranchItem, 0, len(refNames)+1)
 	seenDefault := false
 	for _, refName := range refNames {

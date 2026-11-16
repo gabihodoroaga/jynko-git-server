@@ -367,26 +367,36 @@ func (s *Server) toolListBranches(ctx context.Context, userEmail string, args ma
 	if err != nil {
 		return nil, err
 	}
-	if _, _, err := auth.CheckRepoAccess(ctx, s.meta, repoID, userEmail, store.RoleRead); err != nil {
+	repo, _, err := auth.CheckRepoAccess(ctx, s.meta, repoID, userEmail, store.RoleRead)
+	if err != nil {
 		return nil, err
 	}
 	refs, err := s.meta.GetRefs(ctx, repoID)
 	if err != nil {
 		return nil, err
 	}
+	defNorm := store.SelectDefaultBranch(repo.DefaultBranch, refs)
 	var refNames []string
 	for refName := range refs {
 		if strings.HasPrefix(refName, "refs/heads/") {
 			refNames = append(refNames, refName)
 		}
 	}
-	sort.Strings(refNames)
+	sort.Slice(refNames, func(i, j int) bool {
+		iDef := refNames[i] == defNorm
+		jDef := refNames[j] == defNorm
+		if iDef != jDef {
+			return iDef
+		}
+		return refNames[i] < refNames[j]
+	})
 	var branches []map[string]any
 	for _, refName := range refNames {
 		branches = append(branches, map[string]any{
-			"name":    store.ShortBranchName(refName),
-			"refName": refName,
-			"sha":     refs[refName],
+			"name":      store.ShortBranchName(refName),
+			"refName":   refName,
+			"sha":       refs[refName],
+			"isDefault": refName == defNorm,
 		})
 	}
 	return branches, nil

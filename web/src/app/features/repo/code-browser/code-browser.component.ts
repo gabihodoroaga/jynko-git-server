@@ -7,28 +7,31 @@ import { combineLatest, of } from 'rxjs';
 import { ApiService } from '../../../core/services/api.service';
 import { RepoContextService } from '../../../core/services/repo-context.service';
 import { BlobResponse, BranchItem, CommitInfo, TreeEntry } from '../../../core/models/api.models';
+import {
+  BranchSelectComponent,
+  sortBranchesDefaultFirst
+} from '../../../shared/components/branch-select.component';
 
 @Component({
   selector: 'app-code-browser',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink],
+  imports: [CommonModule, FormsModule, RouterLink, BranchSelectComponent],
   template: `
     <div class="space-y-4">
       <!-- Branch Selector, Breadcrumbs & Compare Shortcut -->
       <div class="bg-white border border-slate-200 rounded-xl p-3 sm:p-3.5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div class="flex flex-wrap items-center gap-2 sm:gap-2.5">
-          <!-- Reactive Branch Selector (supports branch names containing '/') -->
+          <!-- Styled Branch Selector (default branch always first, supports '/' in branch names) -->
           <div class="flex items-center space-x-1.5 sm:space-x-2">
-            <label for="code-branch-select" class="text-xs font-medium text-slate-600">Branch:</label>
-            <select id="code-branch-select"
-                    name="branch"
-                    [ngModel]="activeBranchValue()"
-                    (ngModelChange)="onSwitchBranch($event)"
-                    class="px-2.5 sm:px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-300 text-slate-900 text-xs font-medium code-font focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600 max-w-[150px] xs:max-w-[200px] sm:max-w-none">
-              @for (b of branches(); track b.refName) {
-                <option [value]="b.name">{{ b.name }} {{ b.isDefault ? '(default)' : '' }}</option>
-              }
-            </select>
+            <label id="code-branch-label" for="code-branch-select" class="text-xs font-medium text-slate-600">Branch:</label>
+            <app-branch-select
+              buttonId="code-branch-select"
+              ariaLabelledBy="code-branch-label"
+              headerLabel="Switch branch"
+              [branches]="branches()"
+              [value]="activeBranchValue()"
+              (valueChange)="onSwitchBranch($event)">
+            </app-branch-select>
           </div>
 
           <!-- Path Breadcrumbs -->
@@ -176,13 +179,27 @@ import { BlobResponse, BranchItem, CommitInfo, TreeEntry } from '../../../core/m
 
                 <div class="space-y-1.5">
                   <div class="flex items-center justify-between text-xs">
-                    <span class="font-semibold text-slate-800">2. Clone and push your first commit</span>
+                    <span class="font-semibold text-slate-800">2. Create or clone a new repository</span>
                     <button type="button" (click)="copySnippet(pushCommands(), 'push')"
                             class="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 font-medium transition cursor-pointer">
                       {{ copiedPush() ? 'Copied!' : 'Copy Commands' }}
                     </button>
                   </div>
                   <pre class="code-font text-xs bg-slate-900 text-slate-100 p-4 rounded-lg overflow-x-auto whitespace-pre-wrap">{{ pushCommands() }}</pre>
+                </div>
+
+                <div class="space-y-1.5">
+                  <div class="flex items-center justify-between text-xs">
+                    <span class="font-semibold text-slate-800">3. Push an existing repository from the command line (Add Remote)</span>
+                    <button type="button" (click)="copySnippet(existingRepoCommands(), 'existing')"
+                            class="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 font-medium transition cursor-pointer">
+                      {{ copiedExisting() ? 'Copied!' : 'Copy Commands' }}
+                    </button>
+                  </div>
+                  <p class="text-xs text-slate-600">
+                    Run inside your existing local Git repository directory to link <code class="code-font bg-slate-100 px-1 py-0.5 rounded">origin</code> and push all branches &amp; tags:
+                  </p>
+                  <pre class="code-font text-xs bg-slate-900 text-slate-100 p-4 rounded-lg overflow-x-auto whitespace-pre-wrap">{{ existingRepoCommands() }}</pre>
                 </div>
 
                 <div class="text-[11px] text-slate-600 bg-sky-50/70 border border-sky-100 rounded-lg p-3 space-y-1">
@@ -197,15 +214,28 @@ import { BlobResponse, BranchItem, CommitInfo, TreeEntry } from '../../../core/m
                 </div>
               </div>
             } @else {
-              <div class="space-y-2">
-                <div class="flex items-center justify-between text-xs">
-                  <span class="font-semibold text-slate-800">Clone and push initial commit</span>
-                  <button type="button" (click)="copySnippet(standardPushCommands(), 'push')"
-                          class="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 font-medium transition cursor-pointer">
-                    {{ copiedPush() ? 'Copied!' : 'Copy Commands' }}
-                  </button>
+              <div class="space-y-4">
+                <div class="space-y-2">
+                  <div class="flex items-center justify-between text-xs">
+                    <span class="font-semibold text-slate-800">1. Clone and push initial commit</span>
+                    <button type="button" (click)="copySnippet(standardPushCommands(), 'push')"
+                            class="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 font-medium transition cursor-pointer">
+                      {{ copiedPush() ? 'Copied!' : 'Copy Commands' }}
+                    </button>
+                  </div>
+                  <pre class="code-font text-xs bg-slate-900 text-slate-100 p-4 rounded-lg overflow-x-auto whitespace-pre-wrap">{{ standardPushCommands() }}</pre>
                 </div>
-                <pre class="code-font text-xs bg-slate-900 text-slate-100 p-4 rounded-lg overflow-x-auto whitespace-pre-wrap">{{ standardPushCommands() }}</pre>
+
+                <div class="space-y-2">
+                  <div class="flex items-center justify-between text-xs">
+                    <span class="font-semibold text-slate-800">2. Or push an existing repository (Add Remote)</span>
+                    <button type="button" (click)="copySnippet(existingRepoCommands(), 'existing')"
+                            class="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 font-medium transition cursor-pointer">
+                      {{ copiedExisting() ? 'Copied!' : 'Copy Commands' }}
+                    </button>
+                  </div>
+                  <pre class="code-font text-xs bg-slate-900 text-slate-100 p-4 rounded-lg overflow-x-auto whitespace-pre-wrap">{{ existingRepoCommands() }}</pre>
+                </div>
               </div>
             }
           </div>
@@ -296,7 +326,7 @@ export class CodeBrowserComponent implements OnInit {
   private readonly treeBranches = signal<BranchItem[]>([]);
   readonly branches = computed<BranchItem[]>(() => {
     const local = this.treeBranches();
-    return local.length > 0 ? local : this.ctx.branches();
+    return sortBranchesDefaultFirst(local.length > 0 ? local : this.ctx.branches());
   });
   readonly hasRealBranches = computed<boolean>(() => this.branches().some((b) => Boolean(b.sha)));
   readonly defaultBranchName = computed<string>(() => {
@@ -325,6 +355,7 @@ export class CodeBrowserComponent implements OnInit {
   readonly setupMode = signal<'iap' | 'standard'>('iap');
   readonly copiedHelper = signal<boolean>(false);
   readonly copiedPush = signal<boolean>(false);
+  readonly copiedExisting = signal<boolean>(false);
   readonly copiedSingle = signal<boolean>(false);
 
   originHost(): string {
@@ -354,11 +385,19 @@ git commit -m "chore: initial commit"
 git push -u origin ${branch}`;
   }
 
+  existingRepoCommands(): string {
+    const remoteUrl = `${this.origin}/git/${this.owner()}/${this.repoName()}.git`;
+    return `cd existing-repo
+git remote add origin ${remoteUrl}
+git push -u origin --all
+git push -u origin --tags`;
+  }
+
   standardPushCommands(): string {
     return this.pushCommands();
   }
 
-  copySnippet(text: string, type: 'helper' | 'push' | 'single'): void {
+  copySnippet(text: string, type: 'helper' | 'push' | 'existing' | 'single'): void {
     if (typeof navigator !== 'undefined' && navigator.clipboard) {
       navigator.clipboard.writeText(text);
       if (type === 'helper') {
@@ -367,6 +406,9 @@ git push -u origin ${branch}`;
       } else if (type === 'push') {
         this.copiedPush.set(true);
         setTimeout(() => this.copiedPush.set(false), 1800);
+      } else if (type === 'existing') {
+        this.copiedExisting.set(true);
+        setTimeout(() => this.copiedExisting.set(false), 1800);
       } else if (type === 'single') {
         this.copiedSingle.set(true);
         setTimeout(() => this.copiedSingle.set(false), 1800);

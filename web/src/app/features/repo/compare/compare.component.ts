@@ -6,11 +6,15 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { combineLatest, of } from 'rxjs';
 import { ApiService } from '../../../core/services/api.service';
 import { BranchItem, CommitInfo, DiffResult } from '../../../core/models/api.models';
+import {
+  BranchSelectComponent,
+  sortBranchesDefaultFirst
+} from '../../../shared/components/branch-select.component';
 
 @Component({
   selector: 'app-compare',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, BranchSelectComponent],
   template: `
     <div class="space-y-5">
       <!-- Base & Head Branch Selector -->
@@ -21,25 +25,27 @@ import { BranchItem, CommitInfo, DiffResult } from '../../../core/models/api.mod
         </div>
         <div class="flex flex-wrap items-center gap-2 text-xs">
           <div class="flex items-center space-x-1.5">
-            <label for="compare-base-branch" class="text-slate-600 font-medium">Base:</label>
-            <select id="compare-base-branch" name="baseBranch"
-                    [ngModel]="baseBranch()" (ngModelChange)="onChangeBranches($event, headBranch())"
-                    class="px-2.5 sm:px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-300 text-slate-900 code-font font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600 max-w-[130px] xs:max-w-none">
-              @for (b of branches(); track b.refName) {
-                <option [value]="b.name">{{ b.name }} {{ b.isDefault ? '(default)' : '' }}</option>
-              }
-            </select>
+            <label id="compare-base-label" for="compare-base-branch" class="text-slate-600 font-medium">Base:</label>
+            <app-branch-select
+              buttonId="compare-base-branch"
+              ariaLabelledBy="compare-base-label"
+              headerLabel="Target (base) branch"
+              [branches]="branches()"
+              [value]="baseBranch()"
+              (valueChange)="onChangeBranches($event, headBranch())">
+            </app-branch-select>
           </div>
           <span class="text-slate-400 font-bold" aria-hidden="true">←</span>
           <div class="flex items-center space-x-1.5">
-            <label for="compare-head-branch" class="text-slate-600 font-medium">Head:</label>
-            <select id="compare-head-branch" name="headBranch"
-                    [ngModel]="headBranch()" (ngModelChange)="onChangeBranches(baseBranch(), $event)"
-                    class="px-2.5 sm:px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-300 text-slate-900 code-font font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600 max-w-[130px] xs:max-w-none">
-              @for (b of branches(); track b.refName) {
-                <option [value]="b.name">{{ b.name }}</option>
-              }
-            </select>
+            <label id="compare-head-label" for="compare-head-branch" class="text-slate-600 font-medium">Head:</label>
+            <app-branch-select
+              buttonId="compare-head-branch"
+              ariaLabelledBy="compare-head-label"
+              headerLabel="Source (head) branch"
+              [branches]="branches()"
+              [value]="headBranch()"
+              (valueChange)="onChangeBranches(baseBranch(), $event)">
+            </app-branch-select>
           </div>
         </div>
       </div>
@@ -219,7 +225,7 @@ export class CompareComponent implements OnInit {
       next: (res) => {
         this.baseBranch.set(res.base);
         this.headBranch.set(res.head);
-        this.branches.set(res.branches || []);
+        this.branches.set(sortBranchesDefaultFirst(res.branches || []));
         this.commits.set(res.commits || []);
         this.diff.set(res.diff || null);
         this.loading.set(false);

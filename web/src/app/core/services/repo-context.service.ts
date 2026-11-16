@@ -1,6 +1,7 @@
 import { Injectable, inject, signal } from '@angular/core';
 import { ApiService } from './api.service';
 import { BranchItem, Repository } from '../models/api.models';
+import { sortBranchesDefaultFirst } from '../../shared/components/branch-select.component';
 
 @Injectable({
   providedIn: 'root'
@@ -23,7 +24,7 @@ export class RepoContextService {
     this.api.getRepo(owner, repo).subscribe({
       next: (res) => {
         this.repository.set(res.repository);
-        this.branches.set(res.branches || []);
+        this.branches.set(sortBranchesDefaultFirst(res.branches || []));
         this.role.set(res.role || 'read');
         this.loading.set(false);
       },
@@ -36,7 +37,7 @@ export class RepoContextService {
 
   refreshBranches(owner: string, repo: string): void {
     this.api.listBranches(owner, repo).subscribe({
-      next: (res) => this.branches.set(res.branches || [])
+      next: (res) => this.branches.set(sortBranchesDefaultFirst(res.branches || []))
     });
   }
 }

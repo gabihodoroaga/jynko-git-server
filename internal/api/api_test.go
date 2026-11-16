@@ -857,3 +857,65 @@ func TestMeAuthModesDevSwitchAndLogoutClearSiteData(t *testing.T) {
 	}
 }
 
+func TestDefaultBranchAlwaysListedFirst(t *testing.T) {
+	ctx := context.Background()
+	meta := store.NewMemoryStore()
+	repoID := store.RepoID("acme", "branch-order")
+	if err := meta.CreateRepository(ctx, &store.Repository{
+		ID:            repoID,
+		Owner:         "acme",
+		Name:          "branch-order",
+		OwnerEmail:    "alice@company.com",
+		Visibility:    store.VisibilityPrivate,
+		DefaultBranch: "refs/heads/main",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Seed refs where alphabetically earlier branches ("aaa-alpha", "develop") precede "main"
+	leaseGen, err := meta.AcquireWriteLease(ctx, repoID, "test-holder", 30*time.Second)
+	if err != nil {
+		t.Fatalf("AcquireWriteLease: %v", err)
+	}
+	_, err = meta.CommitRepoFlush(ctx, repoID, "test-holder", leaseGen, nil, map[string]string{
+		"refs/heads/aaa-alpha":   "1111111111111111111111111111111111111111",
+		"refs/heads/develop":     "2222222222222222222222222222222222222222",
+		"refs/heads/main":        "3333333333333333333333333333333333333333",
+		"refs/heads/zzz-release": "4444444444444444444444444444444444444444",
+	}, "refs/heads/main", "alice@company.com")
+	if err != nil {
+		t.Fatalf("CommitRepoFlush: %v", err)
+	}
+
+	srv := NewServer(RouterConfig{
+		Meta:  meta,
+		Authn: auth.NewAuthenticator("", true, "alice@company.com", nil),
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/repos/acme/branch-order/branches", nil)
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /branches expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	var payload struct {
+		Branches []BranchItem `json:"branches"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("unmarshal /branches: %v", err)
+	}
+	wantOrder := []string{"main", "aaa-alpha", "develop", "zzz-release"}
+	if len(payload.Branches) != len(wantOrder) {
+		t.Fatalf("expected %d branches, got %+v", len(wantOrder), payload.Branches)
+	}
+	for i, want := range wantOrder {
+		if payload.Branches[i].Name != want {
+			t.Fatalf("index %d: expected branch %q, got %q (all=%+v)", i, want, payload.Branches[i].Name, payload.Branches)
+		}
+	}
+	if !payload.Branches[0].IsDefault {
+		t.Fatalf("expected branches[0] (%s) to have IsDefault=true", payload.Branches[0].Name)
+	}
+}
+
