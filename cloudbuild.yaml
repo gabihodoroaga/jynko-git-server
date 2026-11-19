@@ -1,5 +1,108 @@
-# Google Cloud Build pipeline for jynko-git-server (dev / stg / prd)
+# Google Cloud Build pipeline for jynko-git-server across all 3 environments:
+#   - branch `main` -> environment `prd` -> Cloud Run service `jynko-git-server-prd` (PR merges only)
+#   - branch `stg`  -> environment `stg` -> Cloud Run service `jynko-git-server-stg` (release validation)
+#   - branch `dev`  -> environment `dev` -> Cloud Run service `jynko-git-server-dev` (feature integration & testing)
 steps:
+  # 0. Resolve target environment, Cloud Run service name, GCS bucket, and IAP audience from BRANCH_NAME
+  - name: 'alpine:3.20'
+    id: 'resolve-env'
+    entrypoint: 'sh'
+    args:
+      - '-c'
+      - |
+        set -eu
+        case "${BRANCH_NAME}" in
+          main)
+            ENV_PREFIX="prd"
+            ;;
+          stg)
+            ENV_PREFIX="stg"
+            ;;
+          dev)
+            ENV_PREFIX="dev"
+            ;;
+          "")
+            # Fallback for manual `gcloud builds submit` (where BRANCH_NAME is empty)
+            case "${_ENV_PREFIX}" in
+              prd|stg|dev)
+                ENV_PREFIX="${_ENV_PREFIX}"
+                ;;
+              *)
+                echo "ERROR: BRANCH_NAME is empty and _ENV_PREFIX ('${_ENV_PREFIX}') is not one of: prd, stg, dev." >&2
+                exit 1
+                ;;
+            esac
+            ;;
+          *)
+            echo "ERROR: Branch '${BRANCH_NAME}' is not a deployable environment branch. Only 'main' (prd), 'stg' (stg), and 'dev' (dev) are deployed." >&2
+            exit 1
+            ;;
+        esac
+
+        CLOUD_RUN_SERVICE="${_SERVICE_NAME}-$${ENV_PREFIX}"
+
+        TARGET_BUCKET="${_GCS_BUCKET}"
+        if [ -z "$${TARGET_BUCKET}" ]; then
+          case "$${ENV_PREFIX}" in
+            prd) TARGET_BUCKET="${_GCS_BUCKET_PRD}" ;;
+            stg) TARGET_BUCKET="${_GCS_BUCKET_STG}" ;;
+            dev) TARGET_BUCKET="${_GCS_BUCKET_DEV}" ;;
+          esac
+        fi
+        if [ -z "$${TARGET_BUCKET}" ]; then
+          TARGET_BUCKET="${PROJECT_ID}-jynko-git-packs-$${ENV_PREFIX}"
+        fi
+        if [ -z "$${TARGET_BUCKET}" ]; then
+          echo "ERROR: GCS bucket is empty for environment '$${ENV_PREFIX}'." >&2
+          exit 1
+        fi
+
+        IAP_AUD="${_IAP_AUDIENCE}"
+        if [ -z "$${IAP_AUD}" ]; then
+          case "$${ENV_PREFIX}" in
+            prd) IAP_AUD="${_IAP_AUDIENCE_PRD}" ;;
+            stg) IAP_AUD="${_IAP_AUDIENCE_STG}" ;;
+            dev) IAP_AUD="${_IAP_AUDIENCE_DEV}" ;;
+          esac
+        fi
+        if [ -z "$${IAP_AUD}" ]; then
+          IAP_AUD="/projects/${PROJECT_NUMBER}/locations/${_REGION}/services/$${CLOUD_RUN_SERVICE}"
+        fi
+
+        OIDC_AUDS="${_ALLOWED_OIDC_AUDIENCES}"
+        if [ -z "$${OIDC_AUDS}" ]; then
+          OIDC_AUDS="${_DESKTOP_CLIENT_ID}"
+        fi
+
+        IMAGE_SHA="${SHORT_SHA}"
+        if [ -z "$${IMAGE_SHA}" ]; then
+          IMAGE_SHA="manual"
+        fi
+
+        IMAGE_URI="eu.gcr.io/${PROJECT_ID}/$${CLOUD_RUN_SERVICE}:$${IMAGE_SHA}"
+        IMAGE_LATEST_URI="eu.gcr.io/${PROJECT_ID}/$${CLOUD_RUN_SERVICE}:latest"
+        RAW_BRANCH="${BRANCH_NAME}"
+
+        cat > /workspace/.env.cloudbuild <<EOF
+        ENV_PREFIX='$${ENV_PREFIX}'
+        CLOUD_RUN_SERVICE='$${CLOUD_RUN_SERVICE}'
+        TARGET_BUCKET='$${TARGET_BUCKET}'
+        IAP_AUD='$${IAP_AUD}'
+        OIDC_AUDS='$${OIDC_AUDS}'
+        IMAGE_SHA='$${IMAGE_SHA}'
+        IMAGE_URI='$${IMAGE_URI}'
+        IMAGE_LATEST_URI='$${IMAGE_LATEST_URI}'
+        EOF
+
+        echo "==> Resolved deployment configuration:"
+        echo "    Branch            : $${RAW_BRANCH:-(manual)}"
+        echo "    Environment       : $${ENV_PREFIX}"
+        echo "    Cloud Run Service : $${CLOUD_RUN_SERVICE}"
+        echo "    Firestore Prefix  : ${_PROJECT_PREFIX}-$${ENV_PREFIX}-*"
+        echo "    GCS Bucket        : $${TARGET_BUCKET}"
+        echo "    IAP Audience      : $${IAP_AUD}"
+        echo "    Container Image   : $${IMAGE_URI}"
+
   # 1. Run Go unit & integration tests
   - name: 'golang:1.27-alpine'
     id: 'go-test'
@@ -11,24 +114,31 @@ steps:
   # 2. Build multi-stage container image (Angular SPA + Go Gin Server + native git + cross-platform jynko CLI downloads)
   - name: 'gcr.io/cloud-builders/docker'
     id: 'docker-build'
+    entrypoint: 'sh'
     args:
-      - 'build'
-      - '--build-arg'
-      - 'COMMIT_SHA=${SHORT_SHA}'
-      - '--build-arg'
-      - 'DESKTOP_CLIENT_ID=${_DESKTOP_CLIENT_ID}'
-      - '--build-arg'
-      - 'DESKTOP_CLIENT_SECRET=${_DESKTOP_CLIENT_SECRET}'
-      - '-t'
-      - 'eu.gcr.io/$PROJECT_ID/${_SERVICE_NAME}:$SHORT_SHA'
-      - '.'
+      - '-c'
+      - |
+        set -eu
+        . /workspace/.env.cloudbuild
+        docker build \
+          --build-arg "COMMIT_SHA=$${IMAGE_SHA}" \
+          --build-arg "DESKTOP_CLIENT_ID=${_DESKTOP_CLIENT_ID}" \
+          --build-arg "DESKTOP_CLIENT_SECRET=${_DESKTOP_CLIENT_SECRET}" \
+          -t "$${IMAGE_URI}" \
+          -t "$${IMAGE_LATEST_URI}" \
+          .
 
-  # 3. Push container image to Artifact Registry / Container Registry
+  # 3. Push container image tags to Artifact Registry / Container Registry
   - name: 'gcr.io/cloud-builders/docker'
     id: 'docker-push'
+    entrypoint: 'sh'
     args:
-      - 'push'
-      - 'eu.gcr.io/$PROJECT_ID/${_SERVICE_NAME}:$SHORT_SHA'
+      - '-c'
+      - |
+        set -eu
+        . /workspace/.env.cloudbuild
+        docker push "$${IMAGE_URI}"
+        docker push "$${IMAGE_LATEST_URI}"
 
   # 4. Deploy to Google Cloud Run (Gen2 execution environment with 2Gi RAM for /tmp bare-repo cache)
   # Note: `--iap` on Cloud Run requires `gcloud beta`, and `--update-env-vars` preserves any out-of-band Cloud Run env vars.
@@ -38,21 +148,11 @@ steps:
     args:
       - '-c'
       - |
-        if [ -z "${_GCS_BUCKET}" ]; then
-          echo "ERROR: _GCS_BUCKET substitution must be non-empty in production to prevent ephemeral /tmp packfile loss" >&2
-          exit 1
-        fi
-        IAP_AUD="${_IAP_AUDIENCE}"
-        if [ -z "$${IAP_AUD}" ]; then
-          IAP_AUD="/projects/${PROJECT_NUMBER}/locations/${_REGION}/services/${_SERVICE_NAME}-${_ENV_PREFIX}"
-        fi
-        OIDC_AUDS="${_ALLOWED_OIDC_AUDIENCES}"
-        if [ -z "$${OIDC_AUDS}" ]; then
-          OIDC_AUDS="${_DESKTOP_CLIENT_ID}"
-        fi
-        gcloud beta run deploy "${_SERVICE_NAME}-${_ENV_PREFIX}" \
+        set -eu
+        . /workspace/.env.cloudbuild
+        gcloud beta run deploy "$${CLOUD_RUN_SERVICE}" \
           --quiet \
-          --image="eu.gcr.io/${PROJECT_ID}/${_SERVICE_NAME}:${SHORT_SHA}" \
+          --image="$${IMAGE_URI}" \
           --region="${_REGION}" \
           --platform=managed \
           --execution-environment=gen2 \
@@ -63,17 +163,23 @@ steps:
           --no-allow-unauthenticated \
           --iap \
           --service-account="${_SERVICE_ACCOUNT}@${PROJECT_ID}.iam.gserviceaccount.com" \
-          --update-env-vars="^;^GCP_PROJECT_ID=${PROJECT_ID};FIRESTORE_DATABASE=${_FIRESTORE_DATABASE};PROJECT_PREFIX=${_PROJECT_PREFIX};ENV_PREFIX=${_ENV_PREFIX};GCS_BUCKET=${_GCS_BUCKET};IAP_AUDIENCE=$${IAP_AUD};ALLOWED_OIDC_AUDIENCES=$${OIDC_AUDS};LOG_LEVEL=${_LOG_LEVEL}"
+          --update-env-vars="^;^GCP_PROJECT_ID=${PROJECT_ID};FIRESTORE_DATABASE=${_FIRESTORE_DATABASE};PROJECT_PREFIX=${_PROJECT_PREFIX};ENV_PREFIX=$${ENV_PREFIX};GCS_BUCKET=$${TARGET_BUCKET};IAP_AUDIENCE=$${IAP_AUD};ALLOWED_OIDC_AUDIENCES=$${OIDC_AUDS};LOG_LEVEL=${_LOG_LEVEL}"
 
 substitutions:
   _REGION: 'europe-west3'
   _SERVICE_NAME: 'jynko-git-server'
   _SERVICE_ACCOUNT: 'jynko-git-runner'
   _PROJECT_PREFIX: 'jg'
-  _ENV_PREFIX: 'prd'
+  _ENV_PREFIX: ''
   _FIRESTORE_DATABASE: '(default)'
   _GCS_BUCKET: ''
+  _GCS_BUCKET_PRD: ''
+  _GCS_BUCKET_STG: ''
+  _GCS_BUCKET_DEV: ''
   _IAP_AUDIENCE: ''
+  _IAP_AUDIENCE_PRD: ''
+  _IAP_AUDIENCE_STG: ''
+  _IAP_AUDIENCE_DEV: ''
   _ALLOWED_OIDC_AUDIENCES: ''
   _DESKTOP_CLIENT_ID: ''
   _DESKTOP_CLIENT_SECRET: ''

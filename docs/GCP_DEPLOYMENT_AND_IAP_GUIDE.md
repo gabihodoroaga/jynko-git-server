@@ -205,46 +205,36 @@ Or using the helper script [scripts/deploy-cloudrun.sh](../scripts/deploy-cloudr
 
 ## 5. Setting Up Continuous Deployment (Cloud Build Triggers)
 
-Automate deployments whenever code is pushed to your repository via **GitHub** or **Google Cloud Source Repositories**.
+[cloudbuild.yaml](../cloudbuild.yaml) automatically resolves the target environment, Cloud Run service name, Firestore collection prefix, and GCS bucket from `BRANCH_NAME`:
 
-### Option A: Trigger from GitHub (Cloud Build 2nd Gen)
-1. In the Google Cloud Console, navigate to **Cloud Build > Repositories (2nd gen)**.
-2. Select your region (`europe-west3`) and click **Create Host Connection** > **GitHub**.
-3. Authenticate with GitHub and link your repository (`gabihodoroaga/jynko-git-server`).
-4. Create the build trigger via `gcloud`:
-   ```bash
-   gcloud builds triggers create github \
-     --name="jynko-git-github-main" \
-     --repo-name="jynko-git-server" \
-     --repo-owner="gabihodoroaga" \
-     --branch-pattern="^main$" \
-     --build-config="cloudbuild.yaml" \
-     --region=$REGION \
-     --service-account="projects/${PROJECT_ID}/serviceAccounts/${BUILDER_SA}@${PROJECT_ID}.iam.gserviceaccount.com" \
-     --substitutions=_REGION=$REGION,_SERVICE_NAME=jynko-git-server,_PROJECT_PREFIX=$PROJECT_PREFIX,_ENV_PREFIX=$ENV_PREFIX,_GCS_BUCKET=$GCS_BUCKET,_DESKTOP_CLIENT_ID=$DESKTOP_CLIENT_ID,_DESKTOP_CLIENT_SECRET=$DESKTOP_CLIENT_SECRET
-   ```
+| Environment | Git Branch | Branch Workflow | Cloud Build Trigger Name | Cloud Run Service Name | Firestore Prefix |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **`prd`** | `main` (`^main$`) | PR merges only (no direct pushes) | `jynko-git-server-prd` | `jynko-git-server-prd` | `jg-prd-*` |
+| **`stg`** | `stg` (`^stg$`) | End-of-cycle validation merges from `dev` | `jynko-git-server-stg` | `jynko-git-server-stg` | `jg-stg-*` |
+| **`dev`** | `dev` (`^dev$`) | Feature integration & testing | `jynko-git-server-dev` | `jynko-git-server-dev` | `jg-dev-*` |
 
-### Option B: Trigger from Google Cloud Source Repositories (Alternate)
-1. **Create the Cloud Source Repository**:
-   ```bash
-   gcloud source repos create jynko-git-server
-   ```
-2. **Push your code to Cloud Source Repositories**:
-   ```bash
-   git remote add google https://source.developers.google.com/p/$PROJECT_ID/r/jynko-git-server
-   git push --all google
-   ```
-3. **Create the Cloud Build Trigger**:
-   ```bash
-   gcloud builds triggers create cloud-source-repositories \
-     --name="jynko-git-prd" \
-     --repo="jynko-git-server" \
-     --branch-pattern="^main$" \
-     --build-config="cloudbuild.yaml" \
-     --region=$REGION \
-     --service-account="projects/${PROJECT_ID}/serviceAccounts/${BUILDER_SA}@${PROJECT_ID}.iam.gserviceaccount.com" \
-     --substitutions=_REGION=$REGION,_SERVICE_NAME=jynko-git-server,_PROJECT_PREFIX=$PROJECT_PREFIX,_ENV_PREFIX=$ENV_PREFIX,_GCS_BUCKET=$GCS_BUCKET,_DESKTOP_CLIENT_ID=$DESKTOP_CLIENT_ID,_DESKTOP_CLIENT_SECRET=$DESKTOP_CLIENT_SECRET
-   ```
+Feature branches do **not** have a Cloud Build trigger (and `cloudbuild.yaml` rejects any branch other than `main`, `stg`, or `dev`).
+
+### Automated Trigger Creation (`scripts/create-cloudbuild-triggers.sh`)
+Use [scripts/create-cloudbuild-triggers.sh](../scripts/create-cloudbuild-triggers.sh) to provision all three triggers (`jynko-git-server-prd`, `jynko-git-server-stg`, `jynko-git-server-dev`) in one step:
+
+```bash
+# Cloud Source Repositories (default TRIGGER_SOURCE=csr):
+DESKTOP_CLIENT_ID="$DESKTOP_CLIENT_ID" \
+DESKTOP_CLIENT_SECRET="$DESKTOP_CLIENT_SECRET" \
+./scripts/create-cloudbuild-triggers.sh "$PROJECT_ID" \
+  "${PROJECT_ID}-jynko-git-packs-prd" \
+  "${PROJECT_ID}-jynko-git-packs-stg" \
+  "${PROJECT_ID}-jynko-git-packs-dev"
+
+# Or GitHub triggers (TRIGGER_SOURCE=github):
+TRIGGER_SOURCE=github \
+GITHUB_OWNER="gabihodoroaga" \
+GITHUB_REPO="jynko-git-server" \
+DESKTOP_CLIENT_ID="$DESKTOP_CLIENT_ID" \
+DESKTOP_CLIENT_SECRET="$DESKTOP_CLIENT_SECRET" \
+./scripts/create-cloudbuild-triggers.sh "$PROJECT_ID"
+```
 
 ---
 
