@@ -3,8 +3,10 @@ package main
 import (
 	"bufio"
 	"context"
+	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -40,7 +42,7 @@ func main() {
 	case "token":
 		runToken(ctx)
 	case "whoami", "status":
-		runWhoami()
+		runWhoami(ctx)
 	case "logout":
 		runLogout(ctx)
 	case "credential-helper":
@@ -200,35 +202,73 @@ func runToken(ctx context.Context) {
 	fmt.Print(token)
 }
 
-func runWhoami() {
-	creds, err := desktopauth.LoadCredentials()
-	if err != nil {
+func runWhoami(ctx context.Context) {
+	if err := writeWhoami(ctx, os.Stdout); err != nil {
 		fmt.Fprintf(os.Stderr, "%v\n", err)
 		os.Exit(1)
 	}
+}
 
-	path, _ := desktopauth.CredentialsPath()
-	now := time.Now()
-	remaining := creds.ExpiresAt.Sub(now).Round(time.Second)
+func writeWhoami(ctx context.Context, out io.Writer) error {
+	if !desktopauth.IsMetadataAuthForced() {
+		creds, err := desktopauth.LoadCredentials()
+		if err == nil && creds != nil {
+			path, _ := desktopauth.CredentialsPath()
+			now := time.Now()
+			remaining := creds.ExpiresAt.Sub(now).Round(time.Second)
 
-	displayClientID := creds.ClientID
-	if displayClientID == "" {
-		displayClientID = desktopauth.DefaultClientID
+			displayClientID := creds.ClientID
+			if displayClientID == "" {
+				displayClientID = desktopauth.DefaultClientID
+			}
+
+			fmt.Fprintf(out, "Authenticated User : %s\n", creds.Email)
+			fmt.Fprintf(out, "OAuth Client ID    : %s\n", displayClientID)
+			if remaining > 0 {
+				fmt.Fprintf(out, "ID Token Status    : Valid (expires in %s at %s)\n", remaining, creds.ExpiresAt.Local().Format("15:04:05"))
+			} else {
+				fmt.Fprintf(out, "ID Token Status    : Expired (will auto-refresh on next use)\n")
+			}
+			hasRefresh := "No"
+			if creds.RefreshToken != "" {
+				hasRefresh = "Yes (silent auto-refresh enabled)"
+			}
+			fmt.Fprintf(out, "Refresh Token      : %s\n", hasRefresh)
+			fmt.Fprintf(out, "Config File        : %s\n", path)
+			return nil
+		}
+		if err != nil && !errors.Is(err, desktopauth.ErrNotLoggedIn) {
+			return err
+		}
 	}
 
-	fmt.Printf("Authenticated User : %s\n", creds.Email)
-	fmt.Printf("OAuth Client ID    : %s\n", displayClientID)
+	// Headless GCE/GKE Workload Identity Metadata Server path (either JYNKO_AUTH_MODE=metadata or no ~/.config/jynko/auth.json)
+	token, err := desktopauth.GetValidIDToken(ctx)
+	if err != nil {
+		return err
+	}
+	claims, err := desktopauth.ParseIDTokenClaims(token)
+	if err != nil {
+		return fmt.Errorf("Error parsing metadata ID token: %w", err)
+	}
+
+	resolvedAudience := desktopauth.ResolveTargetAudience()
+	if resolvedAudience == "" {
+		resolvedAudience = claims.Audience
+	}
+
+	expiresAt := time.Unix(claims.ExpiresAt, 0)
+	remaining := time.Until(expiresAt).Round(time.Second)
+
+	fmt.Fprintf(out, "Authenticated User : %s\n", claims.Email)
+	fmt.Fprintf(out, "OIDC Audience      : %s\n", resolvedAudience)
+	fmt.Fprintf(out, "Auth Source        : GCE/GKE Metadata Server (Workload Identity)\n")
 	if remaining > 0 {
-		fmt.Printf("ID Token Status    : Valid (expires in %s at %s)\n", remaining, creds.ExpiresAt.Local().Format("15:04:05"))
+		fmt.Fprintf(out, "ID Token Status    : Valid (expires in %s at %s)\n", remaining, expiresAt.Local().Format("15:04:05"))
 	} else {
-		fmt.Printf("ID Token Status    : Expired (will auto-refresh on next use)\n")
+		fmt.Fprintf(out, "ID Token Status    : Expired (will auto-refresh on next use)\n")
 	}
-	hasRefresh := "No"
-	if creds.RefreshToken != "" {
-		hasRefresh = "Yes (silent auto-refresh enabled)"
-	}
-	fmt.Printf("Refresh Token      : %s\n", hasRefresh)
-	fmt.Printf("Config File        : %s\n", path)
+	return nil
 }
 
 func runLogout(ctx context.Context) {

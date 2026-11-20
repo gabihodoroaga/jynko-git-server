@@ -9,6 +9,9 @@ import (
 	"time"
 )
 
+// ErrNotLoggedIn is returned by LoadCredentials when ~/.config/jynko/auth.json does not exist.
+var ErrNotLoggedIn = errors.New("not logged in: run 'jynko login' first")
+
 // Credentials holds locally persisted OAuth 2.0 and OIDC credentials.
 type Credentials struct {
 	ClientID     string    `json:"client_id"`
@@ -48,7 +51,7 @@ func LoadCredentials() (*Credentials, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return nil, errors.New("not logged in: run 'jynko login' first")
+			return nil, ErrNotLoggedIn
 		}
 		return nil, fmt.Errorf("read credentials: %w", err)
 	}

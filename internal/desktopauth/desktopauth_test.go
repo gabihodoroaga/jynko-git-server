@@ -9,12 +9,14 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -584,5 +586,165 @@ func TestBuildAuthCodeURLAccountChooserAndRevokeLogout(t *testing.T) {
 	}
 	if _, loadErr := LoadCredentials(); loadErr == nil {
 		t.Fatalf("expected local credentials file to be deleted even when revoke fails")
+	}
+}
+
+func TestGCEMetadataServerOIDCAuthFallbackCachingAndOverride(t *testing.T) {
+	ctx := context.Background()
+	ResetMetadataTokenCache()
+	t.Cleanup(ResetMetadataTokenCache)
+
+	var hitCount atomic.Int32
+	metaSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := hitCount.Add(1)
+		if r.Method != http.MethodGet {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if r.Header.Get("Metadata-Flavor") != "Google" {
+			http.Error(w, "missing Metadata-Flavor: Google header", http.StatusForbidden)
+			return
+		}
+		if r.URL.Path != "/computeMetadata/v1/instance/service-accounts/default/identity" {
+			http.Error(w, "unexpected path: "+r.URL.Path, http.StatusNotFound)
+			return
+		}
+		if r.URL.Query().Get("format") != "full" {
+			http.Error(w, "missing format=full", http.StatusBadRequest)
+			return
+		}
+		aud := r.URL.Query().Get("audience")
+		if aud == "" {
+			http.Error(w, "missing audience", http.StatusBadRequest)
+			return
+		}
+
+		jwt := makeTestJWT(map[string]interface{}{
+			"email":          "gke-agent@aparaturafiscala-178410.iam.gserviceaccount.com",
+			"email_verified": true,
+			"aud":            aud,
+			"sub":            fmt.Sprintf("sa-token-%d", n),
+			"exp":            time.Now().Add(45 * time.Minute).Unix(),
+			"iat":            time.Now().Unix(),
+		})
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(jwt))
+	}))
+	defer metaSrv.Close()
+
+	// 1. Automatic fallback to GCE/GKE Metadata Server when ~/.config/jynko/auth.json does not exist
+	emptyHome := t.TempDir()
+	t.Setenv("HOME", emptyHome)
+	t.Setenv("JYNKO_AUTH_MODE", "")
+	// Test bare host:port form of GCE_METADATA_HOST
+	t.Setenv("GCE_METADATA_HOST", strings.TrimPrefix(metaSrv.URL, "http://"))
+	expectedAud := "/projects/32362200361/locations/europe-west3/services/jynko-git-server-dev"
+	t.Setenv("JYNKO_IAP_AUDIENCE", expectedAud)
+	t.Setenv("JYNKO_CLIENT_ID", "fallback-client-id.apps.googleusercontent.com")
+
+	tok1, err := GetValidIDToken(ctx)
+	if err != nil {
+		t.Fatalf("GetValidIDToken metadata fallback failed: %v", err)
+	}
+	if hitCount.Load() != 1 {
+		t.Fatalf("expected 1 metadata server request, got %d", hitCount.Load())
+	}
+	claims1, err := ParseIDTokenClaims(tok1)
+	if err != nil {
+		t.Fatalf("ParseIDTokenClaims(tok1): %v", err)
+	}
+	if claims1.Email != "gke-agent@aparaturafiscala-178410.iam.gserviceaccount.com" {
+		t.Fatalf("unexpected metadata email claim: %q", claims1.Email)
+	}
+	if claims1.Audience != expectedAud {
+		t.Fatalf("expected JYNKO_IAP_AUDIENCE %q to win priority, got %q", expectedAud, claims1.Audience)
+	}
+
+	// Verify auth.json was NOT written to disk in metadata mode
+	credPath, _ := CredentialsPath()
+	if _, statErr := os.Stat(credPath); !os.IsNotExist(statErr) {
+		t.Fatalf("expected metadata mode not to create %s, got statErr=%v", credPath, statErr)
+	}
+
+	// 2. In-memory cache: repeated GetValidIDToken returns cached token without hitting server again
+	tok2, err := GetValidIDToken(ctx)
+	if err != nil {
+		t.Fatalf("second GetValidIDToken failed: %v", err)
+	}
+	if tok2 != tok1 || hitCount.Load() != 1 {
+		t.Fatalf("expected cached token on second GetValidIDToken (hits=1), got hits=%d same=%v", hitCount.Load(), tok2 == tok1)
+	}
+
+	// 3. ForceRefreshIDToken bypasses in-memory cache and hits metadata server again
+	tok3, err := ForceRefreshIDToken(ctx)
+	if err != nil {
+		t.Fatalf("ForceRefreshIDToken failed: %v", err)
+	}
+	if hitCount.Load() != 2 || tok3 == tok1 {
+		t.Fatalf("expected ForceRefreshIDToken to fetch a fresh token (hits=2), got hits=%d same=%v", hitCount.Load(), tok3 == tok1)
+	}
+
+	// 4. Cache is keyed by audience: switching audience fetches a new token for the new audience
+	t.Setenv("JYNKO_IAP_AUDIENCE", "")
+	tokClientAud, err := GetValidIDToken(ctx)
+	if err != nil {
+		t.Fatalf("GetValidIDToken with JYNKO_CLIENT_ID audience failed: %v", err)
+	}
+	if hitCount.Load() != 3 {
+		t.Fatalf("expected new audience to miss cache (hits=3), got %d", hitCount.Load())
+	}
+	claimsClientAud, _ := ParseIDTokenClaims(tokClientAud)
+	if claimsClientAud.Audience != "fallback-client-id.apps.googleusercontent.com" {
+		t.Fatalf("expected JYNKO_CLIENT_ID audience, got %q", claimsClientAud.Audience)
+	}
+
+	// 5. When auth.json DOES exist:
+	//    - Default mode preserves auth.json token without calling metadata server.
+	//    - JYNKO_AUTH_MODE=metadata overrides auth.json and fetches from metadata server (also testing http:// prefix on GCE_METADATA_HOST).
+	localJWT := makeTestJWT(map[string]interface{}{
+		"email":          "workstation-user@company.com",
+		"email_verified": true,
+		"aud":            "desktop-client.apps.googleusercontent.com",
+		"exp":            time.Now().Add(45 * time.Minute).Unix(),
+	})
+	if err := SaveCredentials(&Credentials{
+		ClientID:     "desktop-client.apps.googleusercontent.com",
+		RefreshToken: "local-refresh-token",
+		IDToken:      localJWT,
+		ExpiresAt:    time.Now().Add(45 * time.Minute),
+		Email:        "workstation-user@company.com",
+	}); err != nil {
+		t.Fatalf("SaveCredentials: %v", err)
+	}
+
+	gotLocal, err := GetValidIDToken(ctx)
+	if err != nil || gotLocal != localJWT || hitCount.Load() != 3 {
+		t.Fatalf("expected existing auth.json to be used when JYNKO_AUTH_MODE is unset (hits=3), got err=%v hits=%d", err, hitCount.Load())
+	}
+
+	ResetMetadataTokenCache()
+	t.Setenv("JYNKO_AUTH_MODE", "metadata")
+	t.Setenv("GCE_METADATA_HOST", metaSrv.URL) // includes http:// prefix
+	gotForcedMeta, err := GetValidIDToken(ctx)
+	if err != nil {
+		t.Fatalf("GetValidIDToken with JYNKO_AUTH_MODE=metadata failed: %v", err)
+	}
+	if gotForcedMeta == localJWT || hitCount.Load() != 4 {
+		t.Fatalf("expected JYNKO_AUTH_MODE=metadata to override auth.json (hits=4), got hits=%d", hitCount.Load())
+	}
+
+	// 6. Graceful error mentioning 'jynko login' when neither auth.json nor metadata server is reachable
+	offlineHome := t.TempDir()
+	t.Setenv("HOME", offlineHome)
+	t.Setenv("JYNKO_AUTH_MODE", "")
+	ResetMetadataTokenCache()
+	metaSrv.Close() // make metadata endpoint unreachable
+
+	_, err = GetValidIDToken(ctx)
+	if err == nil {
+		t.Fatalf("expected error when auth.json is absent and metadata server is closed, got nil")
+	}
+	if !strings.Contains(err.Error(), "jynko login") {
+		t.Fatalf("expected error to mention 'jynko login', got %q", err.Error())
 	}
 }
