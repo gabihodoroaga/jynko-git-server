@@ -298,6 +298,39 @@ export class PwaService {
     return choice.outcome === 'accepted';
   }
 
+  /**
+   * User-initiated refresh (pull-to-refresh gesture or header refresh button).
+   * Standalone PWAs have no browser reload control, so this is the only way for the user
+   * to pick up a new deployment and fresh data. When a newer build or a waiting service worker
+   * is detected, caches are cleared and the new worker is activated; otherwise a plain reload is
+   * enough because navigations are network-first in `sw.js`.
+   */
+  async refreshApp(): Promise<void> {
+    if (typeof window === 'undefined' || this.reloading()) return;
+
+    if (!this.isOnline()) {
+      this.liveAnnouncement.set('You are offline. Reconnect to refresh jynko Git Server.');
+      return;
+    }
+
+    this.reloading.set(true);
+    this.liveAnnouncement.set('Refreshing jynko Git Server…');
+
+    try {
+      await withTimeout(this.checkForUpdates(false), 3_000);
+    } catch {
+      // Ignore update-check failures; a plain reload still fetches fresh data
+    }
+
+    if (this.hasPendingUpdate()) {
+      this.reloading.set(false);
+      await this.applyUpdate();
+      return;
+    }
+
+    window.location.reload();
+  }
+
   async applyUpdate(): Promise<void> {
     if (typeof window === 'undefined' || this.reloading()) return;
     this.reloading.set(true);
@@ -333,6 +366,13 @@ export class PwaService {
 
     window.location.reload();
   }
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | void> {
+  return Promise.race([
+    promise,
+    new Promise<void>((resolve) => setTimeout(resolve, ms))
+  ]);
 }
 
 function compareSemver(a: string, b: string): number {
