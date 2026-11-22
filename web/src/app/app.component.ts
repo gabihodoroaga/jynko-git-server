@@ -11,12 +11,16 @@ import {
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { AuthService } from './core/services/auth.service';
 import { PwaService } from './core/services/pwa.service';
+import { PullToRefreshComponent } from './shared/components/pull-to-refresh.component';
 
 @Component({
   selector: 'app-root',
   standalone: true,
-  imports: [RouterOutlet, RouterLink, RouterLinkActive],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, PullToRefreshComponent],
   template: `
+    <!-- Pull-to-refresh gesture & indicator (installed PWA only) -->
+    <app-pull-to-refresh></app-pull-to-refresh>
+
     <!-- Persistent polite live region for screen-reader version/status announcements -->
     <div class="sr-only" aria-live="polite" aria-atomic="true">
       {{ liveStatusMessage() }}
@@ -174,6 +178,21 @@ import { PwaService } from './core/services/pwa.service';
 
         <!-- Right Side Header Controls -->
         <div class="flex items-center space-x-1.5 sm:space-x-3 text-xs shrink-0">
+          <!-- Refresh Button (installed PWA only: no browser reload control is available there) -->
+          @if (pwa.isStandalone()) {
+            <button type="button"
+                    (click)="refreshApp()"
+                    [disabled]="pwa.reloading()"
+                    [attr.aria-label]="pwa.reloading() ? 'Refreshing…' : 'Refresh page'"
+                    title="Refresh (or pull down from the top of the page)"
+                    class="inline-flex items-center justify-center min-h-8 min-w-8 p-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 border border-slate-200 disabled:opacity-60 transition cursor-pointer">
+              <svg aria-hidden="true" class="w-4 h-4" [class.animate-spin]="pwa.reloading()" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                      d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path>
+              </svg>
+            </button>
+          }
+
           <!-- Install PWA Button (Desktop / Tablet) -->
           @if (pwa.canInstall()) {
             <button type="button"
@@ -811,6 +830,11 @@ export class AppComponent implements OnInit {
 
   ngOnInit(): void {
     this.auth.loadCurrentUser();
+  }
+
+  refreshApp(): void {
+    this.mobileMenuOpen.set(false);
+    void this.pwa.refreshApp();
   }
 
   authModeLabel(authMode?: string, allowDevAuth?: boolean): string {

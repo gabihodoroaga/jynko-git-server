@@ -238,3 +238,11 @@ dialog::backdrop {
     }
   }
 }
+
+/* Installed PWA: the app provides its own pull-to-refresh (see PullToRefreshComponent),
+   so suppress native overscroll chaining / bounce that would fight the gesture. */
+@media (display-mode: standalone) {
+  html, body {
+    overscroll-behavior-y: contain;
+  }
+}
