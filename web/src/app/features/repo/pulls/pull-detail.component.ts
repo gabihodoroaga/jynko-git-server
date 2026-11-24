@@ -213,7 +213,7 @@ import { DiffLine, PRDetailsResponse } from '../../../core/models/api.models';
               Files Changed ({{ d.diff.totalFiles }} files:
               <span class="text-emerald-600">+{{ d.diff.totalAdditions }}</span> /
               <span class="text-rose-600">-{{ d.diff.totalDeletions }}</span>)
-              — Click <code class="px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200">+</code> on any line to comment inline
+              — Select a line, then click <code class="px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200">+</code> to comment inline
             </span>
           </div>
 
@@ -234,11 +234,14 @@ import { DiffLine, PRDetailsResponse } from '../../../core/models/api.models';
                         <td colspan="4" class="py-1 px-3">{{ hunk.header }}</td>
                       </tr>
                       @for (line of hunk.lines; track line.anchorId) {
-                        <tr [class]="'diff-line-row group ' + (line.type === 'add' ? 'bg-emerald-50/70 text-emerald-950 hover:bg-emerald-100/70' : (line.type === 'del' ? 'bg-rose-50/70 text-rose-950 hover:bg-rose-100/70' : 'text-slate-800 hover:bg-slate-50'))">
+                        <tr (click)="selectLine(file.displayPath, line)"
+                            [class.is-selected]="isLineSelected(file.displayPath, line)"
+                            [attr.aria-selected]="isLineSelected(file.displayPath, line)"
+                            [class]="'diff-line-row group ' + (line.type === 'add' ? 'bg-emerald-50/70 text-emerald-950 hover:bg-emerald-100/70' : (line.type === 'del' ? 'bg-rose-50/70 text-rose-950 hover:bg-rose-100/70' : 'text-slate-800 hover:bg-slate-50'))">
                           <td class="w-8 py-0.5 px-1 text-center select-none border-r border-slate-200">
-                            <button type="button" (click)="openInlineCommentBox(file.displayPath, line)"
+                            <button type="button" (click)="$event.stopPropagation(); openInlineCommentBox(file.displayPath, line)"
                                     title="Add inline comment"
-                                    class="inline-comment-btn w-5 h-5 rounded bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs opacity-0 group-hover:opacity-100 transition cursor-pointer">
+                                    class="inline-comment-btn w-5 h-5 rounded bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs cursor-pointer">
                               +
                             </button>
                           </td>
@@ -362,6 +365,8 @@ export class PullDetailComponent implements OnInit {
   readonly submittingReview = signal<boolean>(false);
 
   readonly activeInlineKey = signal<string>('');
+  /** Key of the diff line currently selected (tapped/clicked); controls add-comment button visibility. */
+  readonly selectedLineKey = signal<string>('');
   inlineCommentBody = '';
   generalCommentBody = '';
 
@@ -491,7 +496,18 @@ export class PullDetailComponent implements OnInit {
     return line.side === 'LEFT' ? (line.oldLine || 1) : (line.newLine || 1);
   }
 
+  isLineSelected(filePath: string, line: DiffLine): boolean {
+    return this.selectedLineKey() === this.inlineKey(filePath, line);
+  }
+
+  /** Toggle selection of a diff line; the add-comment button is only shown for the selected line. */
+  selectLine(filePath: string, line: DiffLine): void {
+    const key = this.inlineKey(filePath, line);
+    this.selectedLineKey.set(this.selectedLineKey() === key ? '' : key);
+  }
+
   openInlineCommentBox(filePath: string, line: DiffLine): void {
+    this.selectedLineKey.set(this.inlineKey(filePath, line));
     this.inlineCommentBody = '';
     this.activeInlineKey.set(this.inlineKey(filePath, line));
   }
