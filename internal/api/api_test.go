@@ -183,6 +183,9 @@ func TestGinRESTAPIEndpointsAndPersistence(t *testing.T) {
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Updated in feature/hodo-001") {
 		t.Fatalf("GET /tree?ref=feature/hodo-001 failed: code=%d body=%s", rec.Code, rec.Body.String())
 	}
+	if !strings.Contains(rec.Body.String(), `"readmePath":"README.md"`) {
+		t.Fatalf("GET /tree expected readmePath README.md (GITS-3), body=%s", rec.Body.String())
+	}
 
 	rec = doJSON(http.MethodGet, "/api/v1/repos/acme/jynko-service/blob?ref=feature/hodo-001&path=main.go", nil)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "hodo001()") {
@@ -1087,5 +1090,33 @@ func TestSetBranchProtectedToggle(t *testing.T) {
 		if rec := do(http.MethodPut, endpoint, body); rec.Code != http.StatusBadRequest {
 			t.Fatalf("expected 400 for %s, got %d %s", body, rec.Code, rec.Body.String())
 		}
+	}
+}
+
+// GITS-3: README detection is case-insensitive and prefers Markdown so the UI can render it.
+func TestReadmeCandidates(t *testing.T) {
+	blob := func(name string) gitserver.TreeEntry {
+		return gitserver.TreeEntry{Type: "blob", Name: name, Path: name}
+	}
+	cases := []struct {
+		name    string
+		entries []gitserver.TreeEntry
+		want    []string
+	}{
+		{"none", []gitserver.TreeEntry{blob("main.go")}, nil},
+		{"lowercase md", []gitserver.TreeEntry{blob("main.go"), blob("readme.md")}, []string{"readme.md"}},
+		{"mixed case md", []gitserver.TreeEntry{blob("Readme.MD")}, []string{"Readme.MD"}},
+		{"markdown preferred over txt and plain", []gitserver.TreeEntry{blob("README"), blob("README.txt"), blob("README.md")}, []string{"README.md", "README.txt", "README"}},
+		{"markdown extension", []gitserver.TreeEntry{blob("README.markdown"), blob("README")}, []string{"README.markdown", "README"}},
+		{"uppercase first", []gitserver.TreeEntry{blob("readme.md"), blob("README.md")}, []string{"README.md", "readme.md"}},
+		{"directories ignored", []gitserver.TreeEntry{{Type: "tree", Name: "README.md", Path: "README.md"}}, nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := readmeCandidates(tc.entries)
+			if strings.Join(got, ",") != strings.Join(tc.want, ",") {
+				t.Fatalf("readmeCandidates() = %v, want %v", got, tc.want)
+			}
+		})
 	}
 }

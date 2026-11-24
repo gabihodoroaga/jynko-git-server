@@ -5,7 +5,8 @@
     "ng": "ng",
     "start": "CI=true ng serve --proxy-config proxy.conf.json --port 4204",
     "build": "CI=true HOME=/tmp ng build --configuration production",
-    "watch": "CI=true HOME=/tmp ng build --watch --configuration development"
+    "watch": "CI=true HOME=/tmp ng build --watch --configuration development",
+    "test": "node --test 'src/**/*.test.mts'"
   },
   "private": true,
   "dependencies": {
@@ -16,6 +17,7 @@
     "@angular/platform-browser": "^19.2.0",
     "@angular/platform-browser-dynamic": "^19.2.0",
     "@angular/router": "^19.2.0",
+    "marked": "18.1.3",
     "rxjs": "~7.8.0",
     "tslib": "^2.3.0",
     "zone.js": "~0.15.0"
