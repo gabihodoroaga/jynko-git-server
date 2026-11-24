@@ -14,6 +14,7 @@ import (
 	"github.com/gabihodoroaga/jynko-git-server/internal/auth"
 	"github.com/gabihodoroaga/jynko-git-server/internal/csr"
 	"github.com/gabihodoroaga/jynko-git-server/internal/gitserver"
+	"github.com/gabihodoroaga/jynko-git-server/internal/governance"
 	"github.com/gabihodoroaga/jynko-git-server/internal/pr"
 	"github.com/gabihodoroaga/jynko-git-server/internal/store"
 )
@@ -390,13 +391,15 @@ func (s *Server) toolListBranches(ctx context.Context, userEmail string, args ma
 		}
 		return refNames[i] < refNames[j]
 	})
+	protections, _ := s.meta.ListBranchProtections(ctx, repoID)
 	var branches []map[string]any
 	for _, refName := range refNames {
 		branches = append(branches, map[string]any{
-			"name":      store.ShortBranchName(refName),
-			"refName":   refName,
-			"sha":       refs[refName],
-			"isDefault": refName == defNorm,
+			"name":        store.ShortBranchName(refName),
+			"refName":     refName,
+			"sha":         refs[refName],
+			"isDefault":   refName == defNorm,
+			"isProtected": governance.MatchBranchProtection(protections, refName) != nil,
 		})
 	}
 	return branches, nil

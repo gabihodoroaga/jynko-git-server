@@ -1,4 +1,4 @@
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
@@ -133,6 +133,39 @@ import {
         <!-- 3. Protected Branches & CODEOWNERS -->
         <div class="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 shadow-xs space-y-4">
           <h2 class="text-sm font-semibold text-slate-900">3. Protected Branches &amp; CODEOWNERS</h2>
+
+          <!-- Per-branch quick toggle (GITS-8): protected = no force-push, no deletion -->
+          <div class="space-y-2">
+            <p class="text-xs text-slate-600">
+              Protected branches cannot be force-pushed or deleted. Toggle any branch below, or use the rule form for patterns
+              (e.g. <code class="code-font">release/*</code>) and review requirements.
+            </p>
+            <div class="divide-y divide-slate-200 border border-slate-200 rounded-lg">
+              @for (b of branchList(); track b.refName) {
+                <div class="px-3 py-2 flex items-center justify-between text-xs gap-2">
+                  <div class="flex items-center gap-2 min-w-0">
+                    <code class="code-font font-semibold text-slate-900 truncate">{{ b.name }}</code>
+                    @if (b.isDefault) {
+                      <span class="px-1.5 text-[10px] rounded-full bg-sky-50 text-sky-700 border border-sky-200 font-semibold shrink-0">default</span>
+                    }
+                    @if (b.isProtected) {
+                      <span class="px-1.5 text-[10px] rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-semibold shrink-0">protected</span>
+                    }
+                  </div>
+                  <label class="flex items-center gap-2 shrink-0 cursor-pointer">
+                    <span class="text-slate-600">{{ b.isProtected ? 'Protected' : 'Unprotected' }}</span>
+                    <input type="checkbox" [attr.aria-label]="'Protect branch ' + b.name"
+                           [checked]="!!b.isProtected" [disabled]="togglingBranch() === b.name"
+                           (change)="toggleBranchProtected(b, $any($event.target).checked)" />
+                  </label>
+                </div>
+              } @empty {
+                <div class="p-3 text-xs text-slate-500 text-center">No branches yet. Push a branch to protect it.</div>
+              }
+            </div>
+          </div>
+
+          <h3 class="text-xs font-semibold text-slate-800 pt-2">Advanced protection rules</h3>
           <form (ngSubmit)="saveProtection()" class="space-y-3 text-xs">
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
@@ -154,6 +187,10 @@ import {
               <label class="flex items-center space-x-2">
                 <input type="checkbox" name="blockForce" [(ngModel)]="protForm.blockForcePush" />
                 <span>Block force pushes</span>
+              </label>
+              <label class="flex items-center space-x-2">
+                <input type="checkbox" name="blockDeletion" [(ngModel)]="protForm.blockDeletion" />
+                <span>Block deletion</span>
               </label>
               <label class="flex items-center space-x-2">
                 <input type="checkbox" name="codeowners" [(ngModel)]="protForm.requireCodeOwners" />
@@ -179,10 +216,16 @@ import {
                     {{ bp.requiredApprovals }} approval(s)
                     {{ bp.requireCodeOwners ? '• CODEOWNERS' : '' }}
                     {{ bp.blockDirectPush ? '• No direct push' : '' }}
+                    {{ bp.blockForcePush ? '• No force push' : '' }}
+                    {{ bp.blockDeletion ? '• No deletion' : '' }}
                   </span>
                 </div>
-                <button type="button" (click)="deleteProtection(bp.id)"
-                        class="text-rose-600 hover:underline cursor-pointer">Delete</button>
+                <div class="flex items-center gap-3 shrink-0">
+                  <button type="button" (click)="editProtection(bp)"
+                          class="text-sky-700 hover:underline cursor-pointer">Edit</button>
+                  <button type="button" (click)="deleteProtection(bp.id)"
+                          class="text-rose-600 hover:underline cursor-pointer">Delete</button>
+                </div>
               </div>
             }
           </div>
@@ -301,6 +344,9 @@ export class RepoSettingsComponent implements OnInit {
   readonly repo = signal<Repository | null>(null);
   readonly collaborators = signal<Collaborator[]>([]);
   readonly protections = signal<BranchProtection[]>([]);
+  readonly togglingBranch = signal<string>('');
+  /** Existing repository branches with their effective protection status (default branch first). */
+  readonly branchList = computed<BranchItem[]>(() => sortBranchesDefaultFirst(this.ctx.branches()));
   readonly hooks = signal<HooksConfig>({
     commitMsgRegex: '',
     maxFileSizeBytes: 0,
@@ -446,7 +492,7 @@ export class RepoSettingsComponent implements OnInit {
   saveProtection(): void {
     this.api.upsertProtection(this.owner(), this.repoName(), this.protForm).subscribe({
       next: () => {
-        this.loadSettings();
+        this.reloadProtectionState();
         this.flashStatus('Branch protection rule saved.');
       }
     });
@@ -455,10 +501,37 @@ export class RepoSettingsComponent implements OnInit {
   deleteProtection(id: string): void {
     this.api.deleteProtection(this.owner(), this.repoName(), id).subscribe({
       next: () => {
-        this.loadSettings();
+        this.reloadProtectionState();
         this.flashStatus('Branch protection rule deleted.');
       }
     });
+  }
+
+  editProtection(bp: BranchProtection): void {
+    this.protForm = { ...bp };
+  }
+
+  toggleBranchProtected(branch: BranchItem, isProtected: boolean): void {
+    this.togglingBranch.set(branch.name);
+    this.api.setBranchProtected(this.owner(), this.repoName(), branch.name, isProtected).subscribe({
+      next: () => {
+        this.togglingBranch.set('');
+        this.reloadProtectionState();
+        this.flashStatus(isProtected ? `Branch "${branch.name}" is now protected.` : `Branch "${branch.name}" is no longer protected.`);
+      },
+      error: (err) => {
+        this.togglingBranch.set('');
+        this.reloadProtectionState();
+        this.statusBanner.set('');
+        this.errorBanner.set(err?.error?.error || 'Failed to update branch protection');
+      }
+    });
+  }
+
+  /** Refreshes both the rule list and the branch list (which carries the effective `isProtected` flag). */
+  private reloadProtectionState(): void {
+    this.loadSettings();
+    this.ctx.refreshBranches(this.owner(), this.repoName());
   }
 
   saveHooks(): void {

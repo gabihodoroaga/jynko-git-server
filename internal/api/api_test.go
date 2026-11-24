@@ -919,3 +919,126 @@ func TestDefaultBranchAlwaysListedFirst(t *testing.T) {
 	}
 }
 
+// TestSetBranchProtectedToggle verifies GITS-8: an admin can mark multiple branches protected/unprotected,
+// branch listings expose `isProtected`, and protected branches reject force-push and deletion.
+func TestSetBranchProtectedToggle(t *testing.T) {
+	ctx := context.Background()
+	meta := store.NewMemoryStore()
+	repoID := store.RepoID("acme", "guarded")
+	if err := meta.CreateRepository(ctx, &store.Repository{
+		ID: repoID, Owner: "acme", Name: "guarded", OwnerEmail: "alice@company.com",
+		Visibility: store.VisibilityPrivate, DefaultBranch: "refs/heads/main",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	leaseGen, err := meta.AcquireWriteLease(ctx, repoID, "test-holder", 30*time.Second)
+	if err != nil {
+		t.Fatalf("AcquireWriteLease: %v", err)
+	}
+	if _, err := meta.CommitRepoFlush(ctx, repoID, "test-holder", leaseGen, nil, map[string]string{
+		"refs/heads/main":        "1111111111111111111111111111111111111111",
+		"refs/heads/stg":         "2222222222222222222222222222222222222222",
+		"refs/heads/release/1.0": "3333333333333333333333333333333333333333",
+		"refs/heads/feature/a":   "4444444444444444444444444444444444444444",
+	}, "refs/heads/main", "alice@company.com"); err != nil {
+		t.Fatalf("CommitRepoFlush: %v", err)
+	}
+
+	srv := NewServer(RouterConfig{
+		Meta:  meta,
+		Authn: auth.NewAuthenticator("", true, "alice@company.com", nil),
+	})
+
+	do := func(method, path, body string) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		return rec
+	}
+	protectedSet := func() map[string]bool {
+		t.Helper()
+		rec := do(http.MethodGet, "/api/v1/repos/acme/guarded/branches", "")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET branches: %d %s", rec.Code, rec.Body.String())
+		}
+		var payload struct {
+			Branches []BranchItem `json:"branches"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]bool{}
+		for _, b := range payload.Branches {
+			out[b.Name] = b.IsProtected
+		}
+		return out
+	}
+	const endpoint = "/api/v1/repos/acme/guarded/branches/protection"
+
+	// Protect multiple branches.
+	for _, b := range []string{"main", "stg", "release/1.0"} {
+		if rec := do(http.MethodPut, endpoint, `{"branch":"`+b+`","protected":true}`); rec.Code != http.StatusOK {
+			t.Fatalf("protect %s: %d %s", b, rec.Code, rec.Body.String())
+		}
+	}
+	got := protectedSet()
+	if !got["main"] || !got["stg"] || !got["release/1.0"] || got["feature/a"] {
+		t.Fatalf("unexpected protected set after protect: %v", got)
+	}
+
+	rules, _ := meta.ListBranchProtections(ctx, repoID)
+	for _, b := range []string{"main", "stg", "release/1.0"} {
+		ref := "refs/heads/" + b
+		del := store.RefUpdate{RefName: ref, OldSHA: strings.Repeat("1", 40), NewSHA: strings.Repeat("0", 40)}
+		if err := governance.EvaluatePushProtection(ctx, t.TempDir(), rules, del); err == nil || !strings.Contains(err.Error(), "cannot be deleted") {
+			t.Fatalf("expected deletion of %s to be rejected, got %v", b, err)
+		}
+	}
+	unprotectedDel := store.RefUpdate{RefName: "refs/heads/feature/a", OldSHA: strings.Repeat("4", 40), NewSHA: strings.Repeat("0", 40)}
+	if err := governance.EvaluatePushProtection(ctx, t.TempDir(), rules, unprotectedDel); err != nil {
+		t.Fatalf("deleting unprotected branch should be allowed: %v", err)
+	}
+
+	// Protecting again preserves existing extra settings on the exact rule.
+	if err := meta.UpsertBranchProtection(ctx, repoID, &store.BranchProtection{
+		ID: store.EncodeRefKey("main"), Pattern: "main", RequiredApprovals: 2,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if rec := do(http.MethodPut, endpoint, `{"branch":"main","protected":true}`); rec.Code != http.StatusOK {
+		t.Fatalf("re-protect main: %d %s", rec.Code, rec.Body.String())
+	}
+	rules, _ = meta.ListBranchProtections(ctx, repoID)
+	if bp := governance.MatchBranchProtection(rules, "refs/heads/main"); bp == nil || bp.RequiredApprovals != 2 || !bp.BlockForcePush || !bp.BlockDeletion {
+		t.Fatalf("expected main rule to keep approvals and block force/deletion, got %+v", bp)
+	}
+
+	// Unprotect one branch.
+	if rec := do(http.MethodPut, endpoint, `{"branch":"stg","protected":false}`); rec.Code != http.StatusOK {
+		t.Fatalf("unprotect stg: %d %s", rec.Code, rec.Body.String())
+	}
+	got = protectedSet()
+	if !got["main"] || got["stg"] || !got["release/1.0"] {
+		t.Fatalf("unexpected protected set after unprotect: %v", got)
+	}
+
+	// Unprotecting a branch still covered by a wildcard rule is rejected with 409.
+	if err := meta.UpsertBranchProtection(ctx, repoID, &store.BranchProtection{
+		ID: store.EncodeRefKey("release/*"), Pattern: "release/*", BlockDeletion: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rec := do(http.MethodPut, endpoint, `{"branch":"release/1.0","protected":false}`)
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "release/*") {
+		t.Fatalf("expected 409 mentioning release/*, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Validation errors.
+	for _, body := range []string{`{"branch":"","protected":true}`, `{"branch":"release/*","protected":true}`, `{"branch":"main"}`} {
+		if rec := do(http.MethodPut, endpoint, body); rec.Code != http.StatusBadRequest {
+			t.Fatalf("expected 400 for %s, got %d %s", body, rec.Code, rec.Body.String())
+		}
+	}
+}
