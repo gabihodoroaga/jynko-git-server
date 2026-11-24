@@ -48,24 +48,30 @@ dialog::backdrop {
   }
 }
 
-/* Diff line inline comment button */
+/* Diff line inline comment button (GITS-7)
+ * Hidden by default; shown only when the line is selected (tap/click),
+ * when it holds keyboard focus, or on hover for devices with a real pointer.
+ * Touch devices (hover: none) never show it just because the line is rendered. */
 .diff-line-row .inline-comment-btn {
   opacity: 0;
+  pointer-events: none;
   transition: opacity 120ms ease-in-out;
 }
 
-.diff-line-row:hover .inline-comment-btn,
+.diff-line-row.is-selected .inline-comment-btn,
 .diff-line-row:focus-within .inline-comment-btn {
   opacity: 1;
+  pointer-events: auto;
 }
 
-/* On touch/mobile devices without pointer hover, show subtle button */
-@media (hover: none) {
-  .diff-line-row .inline-comment-btn {
-    opacity: 0.6;
-  }
-  .diff-line-row:active .inline-comment-btn {
+.diff-line-row.is-selected {
+  box-shadow: inset 3px 0 0 #0284c7;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .diff-line-row:hover .inline-comment-btn {
     opacity: 1;
+    pointer-events: auto;
   }
 }
 
