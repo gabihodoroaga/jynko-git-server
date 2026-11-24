@@ -43,6 +43,8 @@ type BranchItem struct {
 	RefName   string `json:"refName"`
 	SHA       string `json:"sha"`
 	IsDefault bool   `json:"isDefault"`
+	// IsProtected is true when a matching BranchProtection rule (exact or pattern) blocks force-push or deletion.
+	IsProtected bool `json:"isProtected"`
 }
 
 // RedactedSecretPlaceholder masks non-empty webhook and pre-receive secrets in API responses.
@@ -292,6 +294,7 @@ func (s *Server) registerRoutes() {
 
 		// Code Browser & Git Refs (Query-Param Based so `/` in branch names works cleanly)
 		v1.GET("/repos/:owner/:repo/branches", s.handleListBranches)
+		v1.PUT("/repos/:owner/:repo/branches/protection", s.handleSetBranchProtected)
 		v1.GET("/repos/:owner/:repo/tree", s.handleGetTree)
 		v1.GET("/repos/:owner/:repo/blob", s.handleGetBlob)
 		v1.GET("/repos/:owner/:repo/commits", s.handleGetCommits)
@@ -1261,6 +1264,115 @@ func (s *Server) handleDeleteProtection(c *gin.Context) {
 	c.Status(http.StatusNoContent)
 }
 
+// handleSetBranchProtected marks a single branch as protected or unprotected (GITS-8).
+//
+// Protecting a branch sets `blockForcePush` and `blockDeletion` on its exact-name BranchProtection rule
+// (creating the rule if needed); any other settings already on that rule (approvals, CODEOWNERS, ...) are kept.
+// Unprotecting clears those two flags on every exact-name rule (e.g. both `main` and `refs/heads/main`) and
+// deletes a rule only when no other settings remain on it, so advanced review requirements are never lost.
+// When the branch is still protected by a wildcard pattern rule (e.g. `release/*`), unprotecting returns 409
+// so the admin edits that pattern rule instead.
+func (s *Server) handleSetBranchProtected(c *gin.Context) {
+	ctx := c.Request.Context()
+	_, repoID, _, ok := s.checkAccess(c, store.RoleAdmin)
+	if !ok {
+		return
+	}
+	var body struct {
+		Branch    string `json:"branch"`
+		Protected *bool  `json:"protected"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		s.respondClientError(c, http.StatusBadRequest, "invalid branch protection body", err)
+		return
+	}
+	if body.Protected == nil {
+		s.respondClientError(c, http.StatusBadRequest, "protected is required", nil)
+		return
+	}
+	branch := store.ShortBranchName(strings.TrimSpace(body.Branch))
+	if branch == "" || strings.ContainsAny(branch, "*?[") {
+		s.respondClientError(c, http.StatusBadRequest, "a concrete branch name is required", nil)
+		return
+	}
+	fullRef := store.NormalizeBranchRef(branch)
+	if err := gitserver.ValidateGitRef(fullRef); err != nil {
+		s.respondClientError(c, http.StatusBadRequest, err.Error(), err)
+		return
+	}
+
+	protections, err := s.cfg.Meta.ListBranchProtections(ctx, repoID)
+	if err != nil {
+		s.respondInternalError(c, "failed to load branch protections", err)
+		return
+	}
+	// All rules whose pattern names exactly this branch (`main` and `refs/heads/main` are equivalent).
+	var exact []*store.BranchProtection
+	for _, bp := range protections {
+		if bp != nil && store.ShortBranchName(strings.TrimSpace(bp.Pattern)) == branch {
+			exact = append(exact, bp)
+		}
+	}
+
+	if *body.Protected {
+		bp := &store.BranchProtection{ID: store.EncodeRefKey(branch), Pattern: branch}
+		if len(exact) > 0 {
+			cp := *exact[0]
+			bp = &cp
+		}
+		bp.BlockForcePush = true
+		bp.BlockDeletion = true
+		if err := s.cfg.Meta.UpsertBranchProtection(ctx, repoID, bp); err != nil {
+			s.respondInternalError(c, "failed to save branch protection", err)
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"branch": branch, "isProtected": true, "protection": bp})
+		return
+	}
+
+	for _, r := range exact {
+		if !r.BlockForcePush && !r.BlockDeletion {
+			continue
+		}
+		if governance.HasNonProtectionSettings(r) {
+			cp := *r
+			cp.BlockForcePush = false
+			cp.BlockDeletion = false
+			if err := s.cfg.Meta.UpsertBranchProtection(ctx, repoID, &cp); err != nil {
+				s.respondInternalError(c, "failed to save branch protection", err)
+				return
+			}
+			continue
+		}
+		if err := s.cfg.Meta.DeleteBranchProtection(ctx, repoID, r.ID); err != nil {
+			s.respondInternalError(c, "failed to delete branch protection", err)
+			return
+		}
+	}
+
+	remaining, err := s.cfg.Meta.ListBranchProtections(ctx, repoID)
+	if err != nil {
+		s.respondInternalError(c, "failed to load branch protections", err)
+		return
+	}
+	if governance.IsBranchProtected(remaining, fullRef) {
+		var patterns []string
+		for _, r := range remaining {
+			if r != nil && governance.IsBranchProtected([]*store.BranchProtection{r}, fullRef) {
+				patterns = append(patterns, r.Pattern)
+			}
+		}
+		c.JSON(http.StatusConflict, gin.H{
+			"error":           fmt.Sprintf("branch %q is still protected by pattern rule(s) %s; edit or delete them in repository settings", branch, strings.Join(patterns, ", ")),
+			"branch":          branch,
+			"isProtected":     true,
+			"matchedPatterns": patterns,
+		})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"branch": branch, "isProtected": false})
+}
+
 func (s *Server) handleGetHooks(c *gin.Context) {
 	_, repoID, _, ok := s.checkAccess(c, store.RoleAdmin)
 	if !ok {
@@ -1512,6 +1624,7 @@ func (s *Server) listBranchItems(ctx context.Context, repoID, defaultBranch stri
 
 func (s *Server) listBranchItemsAndDefault(ctx context.Context, repoID, defaultBranch string) ([]BranchItem, string) {
 	refs, _ := s.cfg.Meta.GetRefs(ctx, repoID)
+	protections, _ := s.cfg.Meta.ListBranchProtections(ctx, repoID)
 	defNorm := store.SelectDefaultBranch(defaultBranch, refs)
 	var refNames []string
 	for refName := range refs {
@@ -1536,18 +1649,20 @@ func (s *Server) listBranchItemsAndDefault(ctx context.Context, repoID, defaultB
 			seenDefault = true
 		}
 		out = append(out, BranchItem{
-			Name:      store.ShortBranchName(refName),
-			RefName:   refName,
-			SHA:       refs[refName],
-			IsDefault: isDef,
+			Name:        store.ShortBranchName(refName),
+			RefName:     refName,
+			SHA:         refs[refName],
+			IsDefault:   isDef,
+			IsProtected: governance.IsBranchProtected(protections, refName),
 		})
 	}
 	if len(out) == 0 && defNorm != "" && !seenDefault {
 		out = append(out, BranchItem{
-			Name:      store.ShortBranchName(defNorm),
-			RefName:   defNorm,
-			SHA:       "",
-			IsDefault: true,
+			Name:        store.ShortBranchName(defNorm),
+			RefName:     defNorm,
+			SHA:         "",
+			IsDefault:   true,
+			IsProtected: governance.IsBranchProtected(protections, defNorm),
 		})
 	}
 	return out, store.ShortBranchName(defNorm)

@@ -17,6 +17,7 @@ import {
   SettingsBundleResponse,
   Collaborator,
   BranchProtection,
+  SetBranchProtectedResponse,
   HooksConfig,
   Webhook,
   CSRRepoInfo
@@ -225,6 +226,14 @@ export class ApiService {
     return this.http.put<BranchProtection>(
       `${this.baseUrl}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/protections`,
       payload
+    );
+  }
+
+  /** Marks a single branch as protected (blocks force-push & deletion) or unprotected (GITS-8). */
+  setBranchProtected(owner: string, repo: string, branch: string, isProtected: boolean): Observable<SetBranchProtectedResponse> {
+    return this.http.put<SetBranchProtectedResponse>(
+      `${this.baseUrl}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/branches/protection`,
+      { branch, protected: isProtected }
     );
   }
 
