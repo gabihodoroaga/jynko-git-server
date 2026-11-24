@@ -399,7 +399,7 @@ func (s *Server) toolListBranches(ctx context.Context, userEmail string, args ma
 			"refName":     refName,
 			"sha":         refs[refName],
 			"isDefault":   refName == defNorm,
-			"isProtected": governance.MatchBranchProtection(protections, refName) != nil,
+			"isProtected": governance.IsBranchProtected(protections, refName),
 		})
 	}
 	return branches, nil

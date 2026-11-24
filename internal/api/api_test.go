@@ -1015,13 +1015,44 @@ func TestSetBranchProtectedToggle(t *testing.T) {
 		t.Fatalf("expected main rule to keep approvals and block force/deletion, got %+v", bp)
 	}
 
-	// Unprotect one branch.
+	// Unprotect one branch: its plain protection rule is removed entirely.
 	if rec := do(http.MethodPut, endpoint, `{"branch":"stg","protected":false}`); rec.Code != http.StatusOK {
 		t.Fatalf("unprotect stg: %d %s", rec.Code, rec.Body.String())
 	}
 	got = protectedSet()
 	if !got["main"] || got["stg"] || !got["release/1.0"] {
 		t.Fatalf("unexpected protected set after unprotect: %v", got)
+	}
+	rules, _ = meta.ListBranchProtections(ctx, repoID)
+	if bp := governance.MatchBranchProtection(rules, "refs/heads/stg"); bp != nil {
+		t.Fatalf("expected stg rule to be deleted, got %+v", bp)
+	}
+
+	// Unprotecting a branch whose rule carries review settings keeps the rule, only clearing force/deletion flags.
+	if rec := do(http.MethodPut, endpoint, `{"branch":"main","protected":false}`); rec.Code != http.StatusOK {
+		t.Fatalf("unprotect main: %d %s", rec.Code, rec.Body.String())
+	}
+	rules, _ = meta.ListBranchProtections(ctx, repoID)
+	if bp := governance.MatchBranchProtection(rules, "refs/heads/main"); bp == nil || bp.RequiredApprovals != 2 || bp.BlockForcePush || bp.BlockDeletion {
+		t.Fatalf("expected main rule kept with approvals=2 and no force/deletion block, got %+v", bp)
+	}
+	if got = protectedSet(); got["main"] {
+		t.Fatalf("main should be reported unprotected when only review settings remain: %v", got)
+	}
+
+	// Duplicate exact-name rules (`stg` and `refs/heads/stg`) are all cleared on unprotect.
+	for _, pat := range []string{"stg", "refs/heads/stg"} {
+		if err := meta.UpsertBranchProtection(ctx, repoID, &store.BranchProtection{
+			ID: store.EncodeRefKey(pat), Pattern: pat, BlockForcePush: true, BlockDeletion: true,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if rec := do(http.MethodPut, endpoint, `{"branch":"stg","protected":false}`); rec.Code != http.StatusOK {
+		t.Fatalf("unprotect stg with duplicate rules: %d %s", rec.Code, rec.Body.String())
+	}
+	if got = protectedSet(); got["stg"] {
+		t.Fatalf("stg should be unprotected after clearing duplicate rules: %v", got)
 	}
 
 	// Unprotecting a branch still covered by a wildcard rule is rejected with 409.
@@ -1033,6 +1064,22 @@ func TestSetBranchProtectedToggle(t *testing.T) {
 	rec := do(http.MethodPut, endpoint, `{"branch":"release/1.0","protected":false}`)
 	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "release/*") {
 		t.Fatalf("expected 409 mentioning release/*, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Non-admin collaborators cannot change branch protection.
+	if err := meta.SetCollaborator(ctx, repoID, &store.Collaborator{Email: "bob@company.com", Role: store.RoleWrite}); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPut, endpoint, strings.NewReader(`{"branch":"feature/a","protected":true}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Dev-User-Email", "bob@company.com")
+	rbacRec := httptest.NewRecorder()
+	srv.ServeHTTP(rbacRec, req)
+	if rbacRec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for write collaborator, got %d %s", rbacRec.Code, rbacRec.Body.String())
+	}
+	if got = protectedSet(); got["feature/a"] {
+		t.Fatalf("feature/a must not be protected by a non-admin request: %v", got)
 	}
 
 	// Validation errors.

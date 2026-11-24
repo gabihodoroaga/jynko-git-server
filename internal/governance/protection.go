@@ -119,3 +119,17 @@ func EvaluatePushProtection(ctx context.Context, repoDir string, rules []*store.
 
 	return nil
 }
+
+// IsBranchProtected reports whether `refName` is "protected" in the GITS-8 sense: at least one matching
+// rule blocks force-pushes or deletion. Rules that only carry review requirements (approvals, CODEOWNERS)
+// or only block direct pushes do not, on their own, mark a branch as protected.
+func IsBranchProtected(rules []*store.BranchProtection, refName string) bool {
+	bp := MatchBranchProtection(rules, refName)
+	return bp != nil && (bp.BlockForcePush || bp.BlockDeletion)
+}
+
+// HasNonProtectionSettings reports whether a rule carries settings beyond the force-push/deletion
+// protection flags (direct push block, approvals, CODEOWNERS, stale-review dismissal).
+func HasNonProtectionSettings(bp *store.BranchProtection) bool {
+	return bp != nil && (bp.BlockDirectPush || bp.RequiredApprovals > 0 || bp.RequireCodeOwners || bp.DismissStaleReviews)
+}
