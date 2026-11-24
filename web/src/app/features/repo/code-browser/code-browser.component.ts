@@ -11,6 +11,7 @@ import {
   BranchSelectComponent,
   sortBranchesDefaultFirst
 } from '../../../shared/components/branch-select.component';
+import { isMarkdownPath, renderMarkdown } from '../../../shared/utils/markdown';
 
 @Component({
   selector: 'app-code-browser',
@@ -297,12 +298,20 @@ import {
           </div>
 
           @if (readmeContent()) {
-            <div class="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
-              <div class="px-4 py-2.5 bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-700">
-                README.md
+            <section class="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs" aria-labelledby="readme-heading">
+              <div id="readme-heading" class="px-4 py-2.5 bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-700 code-font">
+                {{ readmeName() }}
               </div>
-              <pre class="p-5 text-sm text-slate-800 whitespace-pre-wrap font-sans leading-relaxed">{{ readmeContent() }}</pre>
-            </div>
+              @if (readmeIsMarkdown()) {
+                <!-- Rendered Markdown (bound via [innerHTML] so Angular's DomSanitizer cleans it) -->
+                <div class="markdown-body p-5 sm:p-6"
+                     data-testid="readme-markdown"
+                     [innerHTML]="readmeHtml()"
+                     (click)="onReadmeClick($event)"></div>
+              } @else {
+                <pre class="p-5 text-sm text-slate-800 whitespace-pre-wrap font-sans leading-relaxed">{{ readmeContent() }}</pre>
+              }
+            </section>
           }
         }
         }
@@ -345,6 +354,22 @@ export class CodeBrowserComponent implements OnInit {
   readonly entries = signal<TreeEntry[]>([]);
   readonly latestCommit = signal<CommitInfo | null>(null);
   readonly readmeContent = signal<string>('');
+  readonly readmePath = signal<string>('');
+  readonly readmeName = computed<string>(() => this.readmePath() || 'README.md');
+  // Older servers only return `readmeContent` (always README.md-first), so default to Markdown.
+  readonly readmeIsMarkdown = computed<boolean>(() => !this.readmePath() || isMarkdownPath(this.readmePath()));
+  readonly readmeHtml = computed<string>(() => {
+    const content = this.readmeContent();
+    if (!content || !this.readmeIsMarkdown()) {
+      return '';
+    }
+    const ref = this.currentRef();
+    return renderMarkdown(content, {
+      repoRoute: this.router.serializeUrl(this.router.createUrlTree(['/r', this.owner(), this.repoName()])),
+      ref: ref && ref !== this.defaultBranchName() ? ref : undefined,
+      baseDir: this.currentPath()
+    });
+  });
   readonly blobData = signal<BlobResponse | null>(null);
   readonly loading = signal<boolean>(true);
 
@@ -486,6 +511,7 @@ git push -u origin --tags`;
         this.entries.set(res.entries || []);
         this.latestCommit.set(res.latestCommit || null);
         this.readmeContent.set(res.readmeContent || '');
+        this.readmePath.set(res.readmePath || '');
         this.blobData.set(null);
         this.loading.set(false);
         if (this.showCommits()) {
@@ -543,6 +569,20 @@ git push -u origin --tags`;
     const parts = this.currentPath().split('/').filter(Boolean);
     parts.pop();
     this.navigateToTree(parts.join('/'));
+  }
+
+  /** Route in-app README links through the Angular router instead of a full page reload. */
+  onReadmeClick(event: MouseEvent): void {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+      return;
+    }
+    const anchor = (event.target as HTMLElement | null)?.closest?.('a');
+    const href = anchor?.getAttribute('href') || '';
+    if (!anchor || anchor.target === '_blank' || !href.startsWith('/r/')) {
+      return;
+    }
+    event.preventDefault();
+    this.router.navigateByUrl(href);
   }
 
   toggleCommitsPanel(): void {

@@ -737,11 +737,12 @@ func (s *Server) handleGetTree(c *gin.Context) {
 		latestCommit = &commits[0]
 	}
 
-	var readmeContent string
+	var readmeContent, readmePath string
 	if treePath == "" {
-		for _, candidate := range []string{"README.md", "readme.md", "README.txt", "README"} {
+		for _, candidate := range readmeCandidates(entries) {
 			if raw, err := gitserver.ReadBlob(ctx, repoDir, fullRef, candidate); err == nil && len(raw) > 0 {
 				readmeContent = string(raw)
+				readmePath = candidate
 				break
 			}
 		}
@@ -754,7 +755,35 @@ func (s *Server) handleGetTree(c *gin.Context) {
 		"entries":       entries,
 		"latestCommit":  latestCommit,
 		"readmeContent": readmeContent,
+		"readmePath":    readmePath,
 	})
+}
+
+// readmeNamePriority lists recognised README file names (lower-cased) in order
+// of preference. Markdown variants win so the web UI can render them.
+var readmeNamePriority = []string{"readme.md", "readme.markdown", "readme.txt", "readme"}
+
+// readmeCandidates returns the README blob paths present in a root tree listing,
+// matched case-insensitively and ordered by readmeNamePriority (exact-case
+// "README.*" first among equal names).
+func readmeCandidates(entries []gitserver.TreeEntry) []string {
+	var out []string
+	for _, want := range readmeNamePriority {
+		var upper, other []string
+		for _, e := range entries {
+			if e.Type != "blob" || strings.ToLower(e.Name) != want {
+				continue
+			}
+			if strings.HasPrefix(e.Name, "README") {
+				upper = append(upper, e.Path)
+			} else {
+				other = append(other, e.Path)
+			}
+		}
+		out = append(out, upper...)
+		out = append(out, other...)
+	}
+	return out
 }
 
 func (s *Server) handleGetBlob(c *gin.Context) {
