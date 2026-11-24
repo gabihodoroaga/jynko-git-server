@@ -48,6 +48,7 @@ export interface BranchItem {
   refName: string;
   sha: string;
   isDefault: boolean;
+  isProtected?: boolean;
 }
 
 export interface TreeEntry {
@@ -232,6 +233,13 @@ export interface BranchProtection {
   requiredApprovals: number;
   requireCodeOwners: boolean;
   dismissStaleReviews: boolean;
+}
+
+export interface SetBranchProtectedResponse {
+  branch: string;
+  isProtected: boolean;
+  protection?: BranchProtection;
+  matchedPatterns?: string[];
 }
 
 export interface HooksConfig {
