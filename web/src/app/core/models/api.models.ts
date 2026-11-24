@@ -77,6 +77,8 @@ export interface TreeResponse {
   entries: TreeEntry[];
   latestCommit?: CommitInfo;
   readmeContent?: string;
+  /** Repository path of the README that `readmeContent` was read from (e.g. `README.md`). */
+  readmePath?: string;
 }
 
 export interface BlobLine {
