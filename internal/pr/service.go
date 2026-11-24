@@ -477,7 +477,14 @@ func (s *Service) MergePullRequest(ctx context.Context, in MergePRInput) (*store
 			shouldDeleteSource = *in.DeleteSourceBranch
 		}
 		if shouldDeleteSource && pr.SourceBranch != repo.DefaultBranch && pr.SourceBranch != pr.TargetBranch {
-			_ = gitserver.DeleteRef(ctx, repoDir, pr.SourceBranch)
+			// Never auto-delete a protected source branch (GITS-8), e.g. when promoting `dev` -> `stg`.
+			protections, err := s.meta.ListBranchProtections(ctx, in.RepoID)
+			if err != nil {
+				return fmt.Errorf("load branch protections: %w", err)
+			}
+			if sp := governance.MatchBranchProtection(protections, pr.SourceBranch); sp == nil || !sp.BlockDeletion {
+				_ = gitserver.DeleteRef(ctx, repoDir, pr.SourceBranch)
+			}
 		}
 
 		pr.Status = store.PRStatusMerged

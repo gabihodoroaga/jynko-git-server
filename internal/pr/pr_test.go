@@ -544,3 +544,78 @@ func TestPRReviewSecurityGuardsSelfApprovalRoleReadAndHeadTOCTOU(t *testing.T) {
 		t.Fatalf("expected CanMerge=true after org sec-lead@company.com approved thirdHeadSHA, got %+v", details.Readiness)
 	}
 }
+
+// TestMergeDoesNotDeleteProtectedSourceBranch verifies GITS-8: auto-delete of the source branch on merge
+// must never remove a protected branch (e.g. promoting `dev` -> `stg`), while unprotected branches are still cleaned up.
+func TestMergeDoesNotDeleteProtectedSourceBranch(t *testing.T) {
+	ctx := context.Background()
+	meta := store.NewMemoryStore()
+	obj, err := store.NewLocalObjectStorage(t.TempDir())
+	if err != nil {
+		t.Fatalf("NewLocalObjectStorage: %v", err)
+	}
+	syncMgr, err := store.NewSyncManager(meta, obj, t.TempDir(), 512, 50, 30*time.Second)
+	if err != nil {
+		t.Fatalf("NewSyncManager: %v", err)
+	}
+	prSvc := NewService(meta, syncMgr, governance.NewEngine(meta, nil))
+
+	repoID := store.RepoID("acme", "promo")
+	if err := meta.CreateRepository(ctx, &store.Repository{
+		Owner:                  "acme",
+		Name:                   "promo",
+		OwnerEmail:             "owner@company.com",
+		Visibility:             store.VisibilityPrivate,
+		DefaultBranch:          "refs/heads/main",
+		AllowMergeCommit:       true,
+		DefaultMergeStrategy:   store.MergeStrategyMerge,
+		AutoDeleteSourceBranch: true,
+	}); err != nil {
+		t.Fatalf("CreateRepository: %v", err)
+	}
+	if err := meta.UpsertBranchProtection(ctx, repoID, &store.BranchProtection{
+		ID: "dev", Pattern: "dev", BlockForcePush: true, BlockDeletion: true,
+	}); err != nil {
+		t.Fatalf("UpsertBranchProtection: %v", err)
+	}
+
+	_, err = syncMgr.WithWriteLockAndFlush(ctx, repoID, "owner@company.com", func(repoDir string, _ *store.Repository) error {
+		commitFilesToBareRepo(t, repoDir, "main", map[string]string{"README.md": "v1\n"}, "init")
+		commitFilesToBareRepo(t, repoDir, "dev", map[string]string{"README.md": "v2\n"}, "dev change")
+		commitFilesToBareRepo(t, repoDir, "feature/x", map[string]string{"x.txt": "x\n"}, "feature change")
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("seed branches: %v", err)
+	}
+
+	merge := func(source, target string) {
+		t.Helper()
+		created, err := prSvc.CreatePullRequest(ctx, CreatePRInput{
+			RepoID: repoID, AuthorEmail: "owner@company.com", Title: "promote " + source,
+			SourceBranch: source, TargetBranch: target,
+		})
+		if err != nil {
+			t.Fatalf("CreatePullRequest %s->%s: %v", source, target, err)
+		}
+		if _, err := prSvc.MergePullRequest(ctx, MergePRInput{
+			RepoID: repoID, Number: created.Number, MergerEmail: "owner@company.com", Strategy: store.MergeStrategyMerge,
+		}); err != nil {
+			t.Fatalf("MergePullRequest %s->%s: %v", source, target, err)
+		}
+	}
+
+	merge("dev", "main")
+	merge("feature/x", "dev")
+
+	refs, err := meta.GetRefs(ctx, repoID)
+	if err != nil {
+		t.Fatalf("GetRefs: %v", err)
+	}
+	if _, ok := refs["refs/heads/dev"]; !ok {
+		t.Fatalf("protected source branch dev was deleted on merge; refs=%v", refs)
+	}
+	if _, ok := refs["refs/heads/feature/x"]; ok {
+		t.Fatalf("unprotected source branch feature/x should have been auto-deleted; refs=%v", refs)
+	}
+}

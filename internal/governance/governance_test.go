@@ -652,3 +652,26 @@ func TestSSRFProtectionAndBoundedHookResponses(t *testing.T) {
 		t.Fatalf("expected webhook response drain to cap at %d bytes, drained %d bytes", MaxHookResponseBytes, gotRead)
 	}
 }
+
+func TestIsBranchProtectedRequiresForcePushOrDeletionBlock(t *testing.T) {
+	rules := []*store.BranchProtection{
+		{ID: "main", Pattern: "main", RequiredApprovals: 2, RequireCodeOwners: true},
+		{ID: "dev", Pattern: "dev", BlockDeletion: true},
+		{ID: "release", Pattern: "release/*", BlockForcePush: true},
+	}
+	cases := map[string]bool{
+		"refs/heads/main":        false,
+		"refs/heads/dev":         true,
+		"refs/heads/release/1.0": true,
+		"refs/heads/feature/a":   false,
+		"refs/tags/v1":           false,
+	}
+	for ref, want := range cases {
+		if got := IsBranchProtected(rules, ref); got != want {
+			t.Errorf("IsBranchProtected(%q) = %v, want %v", ref, got, want)
+		}
+	}
+	if HasNonProtectionSettings(rules[1]) || !HasNonProtectionSettings(rules[0]) {
+		t.Errorf("HasNonProtectionSettings returned unexpected results")
+	}
+}
