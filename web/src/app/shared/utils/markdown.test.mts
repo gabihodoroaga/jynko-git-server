@@ -64,3 +64,30 @@ test('resolveRepoLink resolves relative paths, directories, branches and ..', ()
   );
   assert.equal(resolveRepoLink('/', ctx), '/r/acme/service');
 });
+
+// GITS-5: PR descriptions and comments are user-typed, so single newlines become <br>.
+test('renderMarkdown keeps single line breaks only when breaks is enabled', () => {
+  const src = 'first line\nsecond line';
+  assert.doesNotMatch(renderMarkdown(src), /<br>/);
+  assert.match(renderMarkdown(src, undefined, { breaks: true }), /first line<br>second line/);
+});
+
+test('renderMarkdown renders comment-style markdown safely with breaks enabled', () => {
+  const html = renderMarkdown(
+    'LGTM :+1:\n- [x] tests\n- [ ] docs\n\n```diff\n- old\n+ new\n```\n<b onclick="x()">hi</b>',
+    { repoRoute: '/r/acme/service', ref: 'feat/x' },
+    { breaks: true }
+  );
+  // Rendered as glyphs (not <input>) because Angular's sanitizer strips form controls.
+  assert.match(html, /<span class="task-box task-box-checked"[^>]*>☑<\/span> tests/);
+  assert.match(html, /<span class="task-box"[^>]*>☐<\/span> docs/);
+  assert.doesNotMatch(html, /<input/);
+  assert.match(html, /<pre><code class="language-diff">- old\n\+ new/);
+  assert.doesNotMatch(html, /<b onclick/);
+  assert.match(html, /&lt;b onclick=/);
+});
+
+test('renderMarkdown resolves relative links in comments against the PR branch', () => {
+  const html = renderMarkdown('see [main.go](main.go)', { repoRoute: '/r/acme/service', ref: 'feat/x' }, { breaks: true });
+  assert.match(html, /href="\/r\/acme\/service\?ref=feat%2Fx&amp;path=main\.go&amp;view=blob"/);
+});

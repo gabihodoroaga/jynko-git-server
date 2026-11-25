@@ -78,14 +78,32 @@ export function resolveRepoLink(href: string, ctx: MarkdownLinkContext): string 
  * The output MUST be bound through Angular's `[innerHTML]`, which runs it
  * through the built-in DomSanitizer (scripts, event handlers and
  * `javascript:` URLs are stripped). Raw HTML blocks in the source are escaped
- * here as well, so README files cannot inject markup.
+ * here as well, so READMEs, PR descriptions and comments cannot inject markup.
  */
-export function renderMarkdown(source: string, linkCtx?: MarkdownLinkContext): string {
-  const md = new Marked({ gfm: true, breaks: false, async: false });
+export interface RenderMarkdownOptions {
+  /**
+   * Treat single newlines as `<br>` (GitHub comment style). Use for
+   * user-typed text such as PR descriptions and comments; leave off for files.
+   */
+  breaks?: boolean;
+}
+
+export function renderMarkdown(
+  source: string,
+  linkCtx?: MarkdownLinkContext,
+  options: RenderMarkdownOptions = {}
+): string {
+  const md = new Marked({ gfm: true, breaks: Boolean(options.breaks), async: false });
   md.use({
     renderer: {
       html(token: Tokens.HTML | Tokens.Tag): string {
         return escapeHtml(token.text);
+      },
+      // Angular's DomSanitizer strips <input>, so task-list boxes are rendered as glyphs.
+      checkbox({ checked }: Tokens.Checkbox): string {
+        return checked
+          ? '<span class="task-box task-box-checked" title="Done">☑</span> '
+          : '<span class="task-box" title="Not done">☐</span> ';
       }
     },
     walkTokens(token) {
