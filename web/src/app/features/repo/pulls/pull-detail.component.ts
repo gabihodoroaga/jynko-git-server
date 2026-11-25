@@ -4,7 +4,18 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { ApiService } from '../../../core/services/api.service';
 import { RepoContextService } from '../../../core/services/repo-context.service';
-import { DiffLine, PRDetailsResponse } from '../../../core/models/api.models';
+import { DiffLine, FileDiff, PRDetailsResponse } from '../../../core/models/api.models';
+import { AuthStateService } from '../../../core/services/auth-state.service';
+import {
+  KeyValueStorage,
+  ViewedFiles,
+  isFileViewed,
+  loadViewedFiles,
+  pruneViewedFiles,
+  saveViewedFiles,
+  setFileViewed,
+  viewedStorageKey
+} from '../../../shared/utils/diff-review-state';
 import { MarkdownComponent } from '../../../shared/components/markdown.component';
 import { MarkdownLinkContext } from '../../../shared/utils/markdown';
 
@@ -215,25 +226,71 @@ import { MarkdownLinkContext } from '../../../shared/utils/markdown';
 
         <!-- Unified Diff with Interactive Inline Commenting -->
         <div class="space-y-4">
-          <div class="flex items-center justify-between text-xs px-1">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs px-1">
             <span class="font-semibold text-slate-800">
               Files Changed ({{ d.diff.totalFiles }} files:
               <span class="text-emerald-600">+{{ d.diff.totalAdditions }}</span> /
               <span class="text-rose-600">-{{ d.diff.totalDeletions }}</span>)
               — Select a line, then click <code class="px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200">+</code> to comment inline
             </span>
+            @if (d.diff.files.length) {
+              <div class="flex items-center gap-2 shrink-0" data-testid="diff-review-toolbar">
+                <span class="flex items-center gap-1.5 text-slate-600" aria-live="polite">
+                  <span class="w-16 h-1.5 rounded-full bg-slate-200 overflow-hidden" aria-hidden="true">
+                    <span class="block h-full bg-emerald-500 transition-all"
+                          [style.width.%]="(viewedCount() / d.diff.files.length) * 100"></span>
+                  </span>
+                  <span data-testid="viewed-count">{{ viewedCount() }} / {{ d.diff.files.length }} viewed</span>
+                </span>
+                <button type="button" (click)="expandAllFiles()"
+                        class="px-2 py-1 rounded-md bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 font-medium cursor-pointer">
+                  Expand all
+                </button>
+                <button type="button" (click)="collapseAllFiles()"
+                        class="px-2 py-1 rounded-md bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 font-medium cursor-pointer">
+                  Collapse all
+                </button>
+              </div>
+            }
           </div>
 
-          @for (file of d.diff.files; track file.displayPath) {
-            <div class="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
-              <div class="px-3.5 sm:px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-xs">
-                <span class="code-font font-semibold text-slate-900 break-all">{{ file.displayPath }}</span>
-                <div class="space-x-2 code-font shrink-0">
-                  <span class="text-emerald-600 font-medium">+{{ file.additions }}</span>
-                  <span class="text-rose-600 font-medium">-{{ file.deletions }}</span>
+          @for (file of d.diff.files; track file.displayPath; let fileIdx = $index) {
+            <div class="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs"
+                 data-testid="diff-file"
+                 [attr.data-viewed]="viewedPaths().has(file.displayPath)"
+                 [attr.data-collapsed]="collapsedFiles().has(file.displayPath)">
+              <div class="px-3.5 sm:px-4 py-2 flex items-center justify-between gap-2 text-xs"
+                   [class]="collapsedFiles().has(file.displayPath) ? 'bg-slate-50' : 'bg-slate-50 border-b border-slate-200'">
+                <button type="button" (click)="toggleFileCollapsed(file.displayPath)"
+                        [attr.aria-expanded]="!collapsedFiles().has(file.displayPath)"
+                        [attr.aria-controls]="'diff-file-body-' + fileIdx"
+                        [title]="collapsedFiles().has(file.displayPath) ? 'Expand file diff' : 'Collapse file diff'"
+                        data-testid="diff-file-toggle"
+                        class="flex items-center gap-2 min-w-0 text-left rounded px-1 -mx-1 py-0.5 hover:bg-slate-200/60 cursor-pointer">
+                  <span class="text-slate-500 shrink-0 transition-transform inline-block w-3 text-center"
+                        [class.-rotate-90]="collapsedFiles().has(file.displayPath)"
+                        aria-hidden="true">▾</span>
+                  <span class="code-font font-semibold break-all"
+                        [class]="viewedPaths().has(file.displayPath) ? 'text-slate-500' : 'text-slate-900'">{{ file.displayPath }}</span>
+                </button>
+                <div class="flex items-center gap-2 sm:gap-3 shrink-0">
+                  <span class="code-font space-x-2">
+                    <span class="text-emerald-600 font-medium">+{{ file.additions }}</span>
+                    <span class="text-rose-600 font-medium">-{{ file.deletions }}</span>
+                  </span>
+                  <label class="flex items-center gap-1.5 px-2 py-1 rounded-md border cursor-pointer select-none font-medium transition"
+                         [class]="viewedPaths().has(file.displayPath) ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'">
+                    <input type="checkbox"
+                           data-testid="diff-file-viewed"
+                           class="w-3.5 h-3.5 cursor-pointer"
+                           [checked]="viewedPaths().has(file.displayPath)"
+                           (change)="toggleFileViewed(file)" />
+                    Viewed
+                  </label>
                 </div>
               </div>
-              <div class="overflow-x-auto">
+              @if (!collapsedFiles().has(file.displayPath)) {
+              <div class="overflow-x-auto" [id]="'diff-file-body-' + fileIdx">
                 <table class="w-full text-left border-collapse code-font text-xs">
                   <tbody>
                     @for (hunk of file.hunks; track hunk.header) {
@@ -308,6 +365,7 @@ import { MarkdownLinkContext } from '../../../shared/utils/markdown';
                   </tbody>
                 </table>
               </div>
+              }
             </div>
           }
         </div>
@@ -364,11 +422,25 @@ export class PullDetailComponent implements OnInit {
   private readonly router = inject(Router);
   private readonly api = inject(ApiService);
   private readonly ctx = inject(RepoContextService);
+  private readonly authState = inject(AuthStateService);
 
   readonly owner = signal<string>('');
   readonly repoName = signal<string>('');
   readonly prNumber = signal<number>(0);
   readonly details = signal<PRDetailsResponse | null>(null);
+
+  /** GITS-4: files marked "Viewed" (path -> diff fingerprint), persisted in localStorage. */
+  readonly viewedFiles = signal<ViewedFiles>({});
+  /** GITS-4: display paths of collapsed file diffs (UI-only; viewed files start collapsed). */
+  readonly collapsedFiles = signal<ReadonlySet<string>>(new Set<string>());
+  /** Paths of files whose current diff is marked viewed (fingerprints computed once per change). */
+  readonly viewedPaths = computed<ReadonlySet<string>>(() => {
+    const viewed = this.viewedFiles();
+    const files = this.details()?.diff?.files ?? [];
+    return new Set(files.filter((f) => isFileViewed(viewed, f)).map((f) => f.displayPath));
+  });
+  readonly viewedCount = computed<number>(() => this.viewedPaths().size);
+  private reviewStateKey = '';
 
   /** Relative links in the description/comments resolve against the PR's source branch. */
   readonly prLinkContext = computed<MarkdownLinkContext>(() => {
@@ -428,6 +500,7 @@ export class PullDetailComponent implements OnInit {
         if (res.readiness?.codeOwnersEval) {
           res.readiness.codeOwnersEval.groups = res.readiness.codeOwnersEval.groups || [];
         }
+        this.syncFileReviewState(res.diff.files);
         this.details.set(res);
         this.mergeStrategy = res.repository.defaultMergeStrategy || 'merge';
         this.deleteSourceBranch = res.repository.autoDeleteSourceBranch;
@@ -571,6 +644,73 @@ export class PullDetailComponent implements OnInit {
           this.loadDetails();
         }
       });
+  }
+
+  /** Marks a file diff as viewed (and collapses it) or unviewed (and expands it). */
+  toggleFileViewed(file: FileDiff): void {
+    const nowViewed = !this.viewedPaths().has(file.displayPath);
+    const next = setFileViewed(this.viewedFiles(), file, nowViewed);
+    this.viewedFiles.set(next);
+    saveViewedFiles(this.browserStorage(), this.reviewStateKey, next);
+    this.setCollapsed(file.displayPath, nowViewed);
+  }
+
+  toggleFileCollapsed(path: string): void {
+    this.setCollapsed(path, !this.collapsedFiles().has(path));
+  }
+
+  collapseAllFiles(): void {
+    this.collapsedFiles.set(new Set((this.details()?.diff?.files ?? []).map((f) => f.displayPath)));
+  }
+
+  expandAllFiles(): void {
+    this.collapsedFiles.set(new Set<string>());
+  }
+
+  private setCollapsed(path: string, collapsed: boolean): void {
+    const next = new Set(this.collapsedFiles());
+    if (collapsed) {
+      next.add(path);
+    } else {
+      next.delete(path);
+    }
+    this.collapsedFiles.set(next);
+  }
+
+  /**
+   * Loads persisted viewed state for this PR and reconciles it with the current
+   * diff. On first load of a PR, viewed files start collapsed; on reloads (e.g.
+   * after posting a comment) the user's expand/collapse choices are kept, except
+   * that files whose diff changed since being viewed are expanded again.
+   */
+  private syncFileReviewState(files: FileDiff[]): void {
+    const storage = this.browserStorage();
+    const key = viewedStorageKey(this.owner(), this.repoName(), this.prNumber(), this.authState.user()?.email);
+    const viewed = pruneViewedFiles(loadViewedFiles(storage, key), files);
+    saveViewedFiles(storage, key, viewed);
+
+    if (key !== this.reviewStateKey) {
+      this.reviewStateKey = key;
+      this.collapsedFiles.set(new Set(files.filter((f) => isFileViewed(viewed, f)).map((f) => f.displayPath)));
+    } else {
+      const previous = this.viewedFiles();
+      const next = new Set(this.collapsedFiles());
+      for (const f of files) {
+        if (previous[f.displayPath] !== undefined && viewed[f.displayPath] === undefined) {
+          next.delete(f.displayPath);
+        }
+      }
+      this.collapsedFiles.set(next);
+    }
+    this.viewedFiles.set(viewed);
+  }
+
+  private browserStorage(): KeyValueStorage | null {
+    try {
+      return typeof window !== 'undefined' ? window.localStorage : null;
+    } catch {
+      return null;
+    }
   }
 
   shortRef(ref: string): string {
