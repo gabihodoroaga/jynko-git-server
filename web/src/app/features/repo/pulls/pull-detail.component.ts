@@ -1,15 +1,17 @@
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { ApiService } from '../../../core/services/api.service';
 import { RepoContextService } from '../../../core/services/repo-context.service';
 import { DiffLine, PRDetailsResponse } from '../../../core/models/api.models';
+import { MarkdownComponent } from '../../../shared/components/markdown.component';
+import { MarkdownLinkContext } from '../../../shared/utils/markdown';
 
 @Component({
   selector: 'app-pull-detail',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, MarkdownComponent],
   template: `
     @if (loading()) {
       <div class="bg-white border border-slate-200 rounded-xl p-8 text-center text-sm text-slate-500">
@@ -48,7 +50,12 @@ import { DiffLine, PRDetailsResponse } from '../../../core/models/api.models';
           </div>
 
           @if (d.pullRequest.description) {
-            <div class="pt-3 border-t border-slate-100 text-sm text-slate-700 whitespace-pre-wrap">{{ d.pullRequest.description }}</div>
+            <div class="pt-3 border-t border-slate-100">
+              <app-markdown data-testid="pr-description"
+                            [source]="d.pullRequest.description"
+                            [linkContext]="prLinkContext()"
+                            [breaks]="true"></app-markdown>
+            </div>
           }
         </div>
 
@@ -260,7 +267,11 @@ import { DiffLine, PRDetailsResponse } from '../../../core/models/api.models';
                                     <strong class="text-slate-800">{{ c.authorEmail }}</strong>
                                     <span>Line {{ c.line }} ({{ c.side }}) • {{ c.createdAt | date:'short' }}</span>
                                   </div>
-                                  <div class="text-xs text-slate-800 whitespace-pre-wrap">{{ c.body }}</div>
+                                  <app-markdown data-testid="inline-comment-body"
+                                                [source]="c.body"
+                                                [linkContext]="prLinkContext()"
+                                                [breaks]="true"
+                                                [compact]="true"></app-markdown>
                                 </div>
                               }
                             </td>
@@ -321,7 +332,11 @@ import { DiffLine, PRDetailsResponse } from '../../../core/models/api.models';
                     </div>
                     <span>{{ cm.createdAt | date:'medium' }}</span>
                   </div>
-                  <div class="text-slate-800 whitespace-pre-wrap">{{ stripReviewPrefix(cm.body) }}</div>
+                  <app-markdown data-testid="general-comment-body"
+                                [source]="stripReviewPrefix(cm.body)"
+                                [linkContext]="prLinkContext()"
+                                [breaks]="true"
+                                [compact]="true"></app-markdown>
                 </div>
               }
             </div>
@@ -346,6 +361,7 @@ import { DiffLine, PRDetailsResponse } from '../../../core/models/api.models';
 })
 export class PullDetailComponent implements OnInit {
   private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
   private readonly api = inject(ApiService);
   private readonly ctx = inject(RepoContextService);
 
@@ -353,6 +369,15 @@ export class PullDetailComponent implements OnInit {
   readonly repoName = signal<string>('');
   readonly prNumber = signal<number>(0);
   readonly details = signal<PRDetailsResponse | null>(null);
+
+  /** Relative links in the description/comments resolve against the PR's source branch. */
+  readonly prLinkContext = computed<MarkdownLinkContext>(() => {
+    const source = this.shortRef(this.details()?.pullRequest.sourceBranch || '');
+    return {
+      repoRoute: this.router.serializeUrl(this.router.createUrlTree(['/r', this.owner(), this.repoName()])),
+      ref: source || undefined
+    };
+  });
   readonly loading = signal<boolean>(true);
   readonly actionError = signal<string>('');
 
