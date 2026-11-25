@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -18,6 +19,60 @@ import (
 	"github.com/gabihodoroaga/jynko-git-server/internal/pr"
 	"github.com/gabihodoroaga/jynko-git-server/internal/store"
 )
+
+type mcpContextKey string
+
+const requestBaseURLContextKey mcpContextKey = "mcpRequestBaseURL"
+
+func withRequestBaseURL(ctx context.Context, r *http.Request) context.Context {
+	if r == nil {
+		return ctx
+	}
+	host := strings.TrimSpace(r.Host)
+	if host == "" {
+		return ctx
+	}
+	scheme := "http"
+	if xfp := strings.TrimSpace(strings.Split(r.Header.Get("X-Forwarded-Proto"), ",")[0]); xfp != "" {
+		scheme = strings.ToLower(xfp)
+	} else if r.TLS != nil {
+		scheme = "https"
+	}
+	return context.WithValue(ctx, requestBaseURLContextKey, scheme+"://"+host)
+}
+
+func requestBaseURLFromContext(ctx context.Context) string {
+	val, _ := ctx.Value(requestBaseURLContextKey).(string)
+	return val
+}
+
+func pullRequestWebURL(ctx context.Context, owner, repo string, number int) string {
+	path := fmt.Sprintf("/r/%s/%s/pulls/%d", url.PathEscape(owner), url.PathEscape(repo), number)
+	if base := requestBaseURLFromContext(ctx); base != "" {
+		return base + path
+	}
+	return path
+}
+
+// PullRequestWithURL wraps *store.PullRequest for MCP responses so callers always receive
+// the canonical web UI URL (`/r/{owner}/{repo}/pulls/{number}`) instead of guessing `/git/...`.
+type PullRequestWithURL struct {
+	*store.PullRequest
+	WebURL string `json:"webUrl"`
+	URL    string `json:"url"`
+}
+
+func wrapPullRequestWithURL(ctx context.Context, owner, repo string, prObj *store.PullRequest) *PullRequestWithURL {
+	if prObj == nil {
+		return nil
+	}
+	webURL := pullRequestWebURL(ctx, owner, repo, prObj.Number)
+	return &PullRequestWithURL{
+		PullRequest: prObj,
+		WebURL:      webURL,
+		URL:         webURL,
+	}
+}
 
 // ToolDefinition describes an MCP tool exposed by `tools/list`.
 type ToolDefinition struct {
@@ -99,7 +154,7 @@ func (s *Server) Tools() []ToolDefinition {
 
 // ServeHTTP handles MCP Streamable HTTP requests (`POST /mcp`, `GET /mcp`, `DELETE /mcp`).
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
+	ctx := withRequestBaseURL(r.Context(), r)
 	userEmail := auth.UserFromContext(ctx)
 	if userEmail == "" && s.auth != nil {
 		var err error
@@ -558,7 +613,7 @@ func (s *Server) toolImportCSRRepository(ctx context.Context, userEmail string, 
 }
 
 func (s *Server) toolListPullRequests(ctx context.Context, userEmail string, args map[string]any) (any, error) {
-	repoID, err := repoIDFromArgs(args)
+	owner, repo, repoID, err := ownerRepoAndIDFromArgs(args)
 	if err != nil {
 		return nil, err
 	}
@@ -566,11 +621,19 @@ func (s *Server) toolListPullRequests(ctx context.Context, userEmail string, arg
 		return nil, err
 	}
 	status := strArg(args, "status")
-	return s.meta.ListPullRequests(ctx, repoID, status)
+	prs, err := s.meta.ListPullRequests(ctx, repoID, status)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*PullRequestWithURL, 0, len(prs))
+	for _, p := range prs {
+		out = append(out, wrapPullRequestWithURL(ctx, owner, repo, p))
+	}
+	return out, nil
 }
 
 func (s *Server) toolGetPullRequest(ctx context.Context, userEmail string, args map[string]any) (any, error) {
-	repoID, err := repoIDFromArgs(args)
+	owner, repo, repoID, err := ownerRepoAndIDFromArgs(args)
 	if err != nil {
 		return nil, err
 	}
@@ -585,8 +648,10 @@ func (s *Server) toolGetPullRequest(ctx context.Context, userEmail string, args 
 	if err != nil {
 		return nil, err
 	}
+	wrappedPR := wrapPullRequestWithURL(ctx, owner, repo, details.PullRequest)
 	return map[string]any{
-		"pullRequest": details.PullRequest,
+		"webUrl":      wrappedPR.WebURL,
+		"pullRequest": wrappedPR,
 		"commits":     details.Commits,
 		"reviews":     details.Reviews,
 		"comments":    details.AllComments,
@@ -614,14 +679,14 @@ func (s *Server) toolGetPullRequestDiff(ctx context.Context, userEmail string, a
 }
 
 func (s *Server) toolCreatePullRequest(ctx context.Context, userEmail string, args map[string]any) (any, error) {
-	repoID, err := repoIDFromArgs(args)
+	owner, repo, repoID, err := ownerRepoAndIDFromArgs(args)
 	if err != nil {
 		return nil, err
 	}
 	if _, _, err := auth.CheckRepoAccess(ctx, s.meta, repoID, userEmail, store.RoleWrite); err != nil {
 		return nil, err
 	}
-	return s.prSvc.CreatePullRequest(ctx, pr.CreatePRInput{
+	created, err := s.prSvc.CreatePullRequest(ctx, pr.CreatePRInput{
 		RepoID:       repoID,
 		AuthorEmail:  userEmail,
 		Title:        strArg(args, "title"),
@@ -629,6 +694,10 @@ func (s *Server) toolCreatePullRequest(ctx context.Context, userEmail string, ar
 		SourceBranch: strArg(args, "source_branch"),
 		TargetBranch: strArg(args, "target_branch"),
 	})
+	if err != nil {
+		return nil, err
+	}
+	return wrapPullRequestWithURL(ctx, owner, repo, created), nil
 }
 
 func (s *Server) toolCommentOnPullRequest(ctx context.Context, userEmail string, args map[string]any) (any, error) {
@@ -685,7 +754,7 @@ func (s *Server) toolReviewPullRequest(ctx context.Context, userEmail string, ar
 }
 
 func (s *Server) toolMergePullRequest(ctx context.Context, userEmail string, args map[string]any) (any, error) {
-	repoID, err := repoIDFromArgs(args)
+	owner, repo, repoID, err := ownerRepoAndIDFromArgs(args)
 	if err != nil {
 		return nil, err
 	}
@@ -700,25 +769,34 @@ func (s *Server) toolMergePullRequest(ctx context.Context, userEmail string, arg
 	if v, ok := boolArg(args, "delete_source_branch"); ok {
 		delBranchPtr = &v
 	}
-	return s.prSvc.MergePullRequest(ctx, pr.MergePRInput{
+	merged, err := s.prSvc.MergePullRequest(ctx, pr.MergePRInput{
 		RepoID:             repoID,
 		Number:             number,
 		MergerEmail:        userEmail,
 		Strategy:           strArg(args, "strategy"),
 		DeleteSourceBranch: delBranchPtr,
 	})
+	if err != nil {
+		return nil, err
+	}
+	return wrapPullRequestWithURL(ctx, owner, repo, merged), nil
 }
 
-func repoIDFromArgs(args map[string]any) (string, error) {
+func ownerRepoAndIDFromArgs(args map[string]any) (string, string, string, error) {
 	owner := strArg(args, "owner")
 	repo := strings.TrimSuffix(strArg(args, "repo"), ".git")
 	if owner == "" || repo == "" {
-		return "", fmt.Errorf("owner and repo are required")
+		return "", "", "", fmt.Errorf("owner and repo are required")
 	}
 	if err := store.ValidateOwnerAndRepo(owner, repo); err != nil {
-		return "", err
+		return "", "", "", err
 	}
-	return store.RepoID(owner, repo), nil
+	return owner, repo, store.RepoID(owner, repo), nil
+}
+
+func repoIDFromArgs(args map[string]any) (string, error) {
+	_, _, repoID, err := ownerRepoAndIDFromArgs(args)
+	return repoID, err
 }
 
 func strArg(args map[string]any, key string) string {
@@ -907,7 +985,7 @@ func buildToolDefinitions() []ToolDefinition {
 		},
 		{
 			Name:        "create_pull_request",
-			Description: "Create a new PR between two branches.",
+			Description: "Create a new PR between two branches and return the PR details including its webUrl (/r/{owner}/{repo}/pulls/{number}).",
 			InputSchema: map[string]any{
 				"type":     "object",
 				"required": []string{"owner", "repo", "title", "source_branch", "target_branch"},

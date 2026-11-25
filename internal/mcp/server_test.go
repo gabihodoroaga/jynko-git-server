@@ -173,6 +173,8 @@ func TestStreamableHTTPMCPServerAllTools(t *testing.T) {
 		}
 		raw, _ := json.Marshal(reqPayload)
 		req := httptest.NewRequest(http.MethodPost, "/mcp", bytes.NewReader(raw))
+		req.Host = "jynko.example.com"
+		req.Header.Set("X-Forwarded-Proto", "https")
 		req.Header.Set("Content-Type", "application/json")
 		if iapUser != "" {
 			req.Header.Set("X-Goog-IAP-JWT-Assertion", "iap-jwt:"+iapUser)
@@ -312,8 +314,9 @@ func TestStreamableHTTPMCPServerAllTools(t *testing.T) {
 		"source_branch": "feat/healthz",
 		"target_branch": "main",
 	})
-	if isErr || !strings.Contains(createPRText, "Add /healthz endpoint") {
-		t.Fatalf("create_pull_request failed: isErr=%v text=%s", isErr, createPRText)
+	wantPRWebURL := "https://jynko.example.com/r/acme/api/pulls/1"
+	if isErr || !strings.Contains(createPRText, "Add /healthz endpoint") || !strings.Contains(createPRText, wantPRWebURL) {
+		t.Fatalf("create_pull_request failed or missing webUrl %q: isErr=%v text=%s", wantPRWebURL, isErr, createPRText)
 	}
 
 	listPRsText, isErr := callTool("alice@company.com", "list_pull_requests", map[string]any{
@@ -321,8 +324,8 @@ func TestStreamableHTTPMCPServerAllTools(t *testing.T) {
 		"repo":   "api",
 		"status": "open",
 	})
-	if isErr || !strings.Contains(listPRsText, "Add /healthz endpoint") {
-		t.Fatalf("list_pull_requests failed: isErr=%v text=%s", isErr, listPRsText)
+	if isErr || !strings.Contains(listPRsText, "Add /healthz endpoint") || !strings.Contains(listPRsText, wantPRWebURL) {
+		t.Fatalf("list_pull_requests failed or missing webUrl %q: isErr=%v text=%s", wantPRWebURL, isErr, listPRsText)
 	}
 
 	commentText, isErr := callTool("alice@company.com", "comment_on_pull_request", map[string]any{
@@ -363,8 +366,8 @@ func TestStreamableHTTPMCPServerAllTools(t *testing.T) {
 		"repo":   "api",
 		"number": 1,
 	})
-	if isErr || !strings.Contains(getPRText, `"canMerge": true`) {
-		t.Fatalf("get_pull_request failed: isErr=%v text=%s", isErr, getPRText)
+	if isErr || !strings.Contains(getPRText, `"canMerge": true`) || !strings.Contains(getPRText, wantPRWebURL) {
+		t.Fatalf("get_pull_request failed or missing webUrl %q: isErr=%v text=%s", wantPRWebURL, isErr, getPRText)
 	}
 
 	mergeText, isErr := callTool("alice@company.com", "merge_pull_request", map[string]any{
@@ -374,8 +377,8 @@ func TestStreamableHTTPMCPServerAllTools(t *testing.T) {
 		"strategy":             "squash",
 		"delete_source_branch": true,
 	})
-	if isErr || !strings.Contains(mergeText, `"status": "merged"`) {
-		t.Fatalf("merge_pull_request failed: isErr=%v text=%s", isErr, mergeText)
+	if isErr || !strings.Contains(mergeText, `"status": "merged"`) || !strings.Contains(mergeText, wantPRWebURL) {
+		t.Fatalf("merge_pull_request failed or missing webUrl %q: isErr=%v text=%s", wantPRWebURL, isErr, mergeText)
 	}
 
 	// 8. Security regression (H-1): reject Git flag injection & path traversal in MCP tools
