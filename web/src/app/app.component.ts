@@ -30,7 +30,7 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
     @if (auth.sessionExpired()) {
       <div role="alert"
            class="bg-rose-50 border-b border-rose-200 px-3 sm:px-4 py-2.5 text-xs text-rose-950">
-        <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2.5">
+        <div class="w-full flex flex-wrap items-center justify-between gap-2.5">
           <div class="flex items-center space-x-2 min-w-0">
             <svg aria-hidden="true" class="w-4 h-4 text-rose-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
@@ -74,7 +74,7 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
     @if (pwa.updateAvailable()) {
       <div role="region" aria-label="Application update notification"
            class="bg-sky-50 border-b border-sky-200 px-3 sm:px-4 py-2 text-xs text-sky-950">
-        <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2.5">
+        <div class="w-full flex flex-wrap items-center justify-between gap-2.5">
           <div class="flex items-center space-x-2 min-w-0">
             <span class="inline-flex h-2 w-2 rounded-full bg-sky-600 shrink-0" aria-hidden="true"></span>
             @if (pwa.serverUpdateAvailable() && pwa.latestVersion(); as latest) {
@@ -123,7 +123,7 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
 
     <!-- Sticky Mobile & Desktop Responsive Header -->
     <header class="border-b border-slate-200 bg-white sticky top-0 z-30 shadow-xs pt-[env(safe-area-inset-top)]">
-      <div class="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 h-14 flex items-center justify-between gap-3">
+      <div class="w-full px-3 sm:px-6 lg:px-8 h-14 flex items-center justify-between gap-3">
         <!-- Logo, Title & Version Badge -->
         <div class="flex items-center space-x-2.5 sm:space-x-4 min-w-0">
           <a routerLink="/" (click)="mobileMenuOpen.set(false)" class="flex items-center space-x-2 text-slate-900 font-semibold text-base tracking-tight hover:text-sky-600 transition shrink-0">
@@ -497,7 +497,7 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
       }
     </header>
 
-    <main class="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
+    <main class="flex-1 w-full min-w-0 px-3 sm:px-6 lg:px-8 py-4 sm:py-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
       @if (auth.devSignedOut()) {
         <div class="max-w-md mx-auto my-10 bg-white rounded-2xl border border-slate-200 shadow-xs p-6 sm:p-8 text-center space-y-5">
           <div class="w-12 h-12 mx-auto rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-700">
