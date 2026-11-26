@@ -1,6 +1,6 @@
 import { Component, ElementRef, OnInit, ViewChild, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { ActivatedRoute, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { ActivatedRoute, IsActiveMatchOptions, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { PwaService } from '../../core/services/pwa.service';
 import { RepoContextService } from '../../core/services/repo-context.service';
 
@@ -189,7 +189,7 @@ import { RepoContextService } from '../../core/services/repo-context.service';
           <!-- Instant Sub-Navigation Tabs (Horizontal swipeable on mobile) -->
           <div class="mt-4 sm:mt-5 pt-3 border-t border-slate-200 flex items-center space-x-1 overflow-x-auto scrollbar-none text-xs sm:text-sm -mx-4 px-4 sm:mx-0 sm:px-0">
             <a [routerLink]="['/r', repo.owner, repo.name]"
-               [routerLinkActiveOptions]="{ exact: true }"
+               [routerLinkActiveOptions]="codeTabActiveOptions"
                routerLinkActive="bg-sky-50 text-sky-700 border-sky-200 font-semibold"
                class="whitespace-nowrap px-3 sm:px-3.5 py-1.5 rounded-lg border border-transparent text-slate-600 hover:text-slate-900 hover:bg-slate-50 transition">
               Code
@@ -226,6 +226,14 @@ export class RepoShellComponent implements OnInit {
   private readonly route = inject(ActivatedRoute);
   readonly ctx = inject(RepoContextService);
   readonly pwa = inject(PwaService);
+
+  /** Code tab stays active while browsing files/folders (`?path=&view=&ref=`), but not on sub-pages. */
+  readonly codeTabActiveOptions: IsActiveMatchOptions = {
+    paths: 'exact',
+    queryParams: 'ignored',
+    matrixParams: 'ignored',
+    fragment: 'ignored'
+  };
   @ViewChild('iapDialog') private iapDialogRef?: ElementRef<HTMLDialogElement>;
 
   readonly copied = signal<boolean>(false);

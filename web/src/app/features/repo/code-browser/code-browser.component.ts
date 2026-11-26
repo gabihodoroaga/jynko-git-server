@@ -12,12 +12,14 @@ import {
   sortBranchesDefaultFirst
 } from '../../../shared/components/branch-select.component';
 import { MarkdownComponent } from '../../../shared/components/markdown.component';
+import { FileTreeComponent } from '../../../shared/components/file-tree.component';
+import { FileTreeEntry } from '../../../shared/utils/file-tree';
 import { MarkdownLinkContext, isMarkdownPath } from '../../../shared/utils/markdown';
 
 @Component({
   selector: 'app-code-browser',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink, BranchSelectComponent, MarkdownComponent],
+  imports: [CommonModule, FormsModule, RouterLink, BranchSelectComponent, MarkdownComponent, FileTreeComponent],
   template: `
     <div class="space-y-4">
       <!-- Branch Selector, Breadcrumbs & Compare Shortcut -->
@@ -70,6 +72,38 @@ import { MarkdownLinkContext, isMarkdownPath } from '../../../shared/utils/markd
         </div>
       </div>
 
+      <!-- GITS-11: file tree sidebar (left) + viewer (right) -->
+      <div [class]="showSidebar() ? 'grid gap-4 lg:grid-cols-[minmax(220px,300px)_minmax(0,1fr)] items-start' : ''">
+        @if (showSidebar()) {
+          <aside class="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden lg:sticky lg:top-[4.5rem]"
+                 data-testid="file-tree-panel">
+            <button type="button" (click)="treeOpenOnMobile.set(!treeOpenOnMobile())"
+                    [attr.aria-expanded]="treeOpenOnMobile()"
+                    aria-controls="file-tree-body"
+                    class="lg:hidden w-full px-3 py-2.5 flex items-center justify-between text-xs font-semibold text-slate-700 bg-slate-50 cursor-pointer">
+              <span>📁 Browse files</span>
+              <span aria-hidden="true">{{ treeOpenOnMobile() ? '▲' : '▼' }}</span>
+            </button>
+            <div class="hidden lg:block px-3 py-2.5 bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-700">
+              Files
+            </div>
+            <div id="file-tree-body"
+                 class="lg:block overflow-y-auto max-h-[60vh] lg:max-h-[calc(100vh-8.5rem)] px-1.5"
+                 [class.hidden]="!treeOpenOnMobile()">
+              <app-file-tree
+                [owner]="owner()"
+                [repo]="repoName()"
+                [ref]="activeBranchValue()"
+                [selectedPath]="currentPath()"
+                [selectedIsDir]="viewMode() !== 'blob'"
+                [knownListing]="knownListing()"
+                (openEntry)="onTreeOpen($event)">
+              </app-file-tree>
+            </div>
+          </aside>
+        }
+
+        <div class="min-w-0 space-y-4">
       <!--Latest Commit Banner -->
       @if (latestCommit(); as c) {
         <div class="bg-white border border-slate-200 rounded-xl px-3.5 sm:px-4 py-2.5 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 text-xs">
@@ -317,6 +351,8 @@ import { MarkdownLinkContext, isMarkdownPath } from '../../../shared/utils/markd
         }
         }
       }
+        </div>
+      </div>
     </div>
   `
 })
@@ -369,6 +405,18 @@ export class CodeBrowserComponent implements OnInit {
   });
   readonly blobData = signal<BlobResponse | null>(null);
   readonly loading = signal<boolean>(true);
+
+  /** GITS-11: show the file tree once the repository has content. */
+  readonly showSidebar = computed<boolean>(() => Boolean(this.owner() && this.repoName()) && this.hasRealBranches());
+  /** On small screens the tree is a collapsible panel above the viewer. */
+  readonly treeOpenOnMobile = signal<boolean>(false);
+  /** Directory listing already loaded for the viewer, shared with the tree to avoid a duplicate request. */
+  readonly knownListing = computed<{ path: string; entries: TreeEntry[] } | null>(() =>
+    !this.loading() && this.viewMode() === 'tree' && this.listingLoaded()
+      ? { path: this.currentPath(), entries: this.entries() }
+      : null
+  );
+  private readonly listingLoaded = signal<boolean>(false);
 
   readonly showCommits = signal<boolean>(false);
   readonly commits = signal<CommitInfo[]>([]);
@@ -506,6 +554,7 @@ git push -u origin --tags`;
         this.currentRef.set(res.ref);
         this.treeBranches.set(res.branches || []);
         this.entries.set(res.entries || []);
+        this.listingLoaded.set(Boolean(res.latestCommit));
         this.latestCommit.set(res.latestCommit || null);
         this.readmeContent.set(res.readmeContent || '');
         this.readmePath.set(res.readmePath || '');
@@ -534,7 +583,15 @@ git push -u origin --tags`;
     });
   }
 
-  onOpenEntry(entry: TreeEntry): void {
+  /** File tree selection: same navigation as the directory listing; closes the tree on small screens. */
+  onTreeOpen(entry: FileTreeEntry): void {
+    if (entry.type === 'blob') {
+      this.treeOpenOnMobile.set(false);
+    }
+    this.onOpenEntry(entry);
+  }
+
+  onOpenEntry(entry: Pick<TreeEntry, 'type' | 'path'>): void {
     if (entry.type === 'tree') {
       this.navigateToTree(entry.path);
     } else {
