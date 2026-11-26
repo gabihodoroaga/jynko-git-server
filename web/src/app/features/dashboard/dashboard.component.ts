@@ -10,7 +10,7 @@ import { Repository } from '../../core/models/api.models';
   standalone: true,
   imports: [CommonModule, FormsModule, RouterLink],
   template: `
-    <div class="max-w-6xl mx-auto space-y-4">
+    <div class="w-full space-y-4">
       <!-- Top Bar: Title, Search, Filter & New Repository Button -->
       <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
