@@ -8,7 +8,14 @@ import {
   inject,
   signal
 } from '@angular/core';
-import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { filter, map } from 'rxjs';
+import { RepoContextService } from './core/services/repo-context.service';
+import { Repository } from './core/models/api.models';
+import { RepoBadgesComponent } from './features/repo/repo-badges.component';
+import { parseRepoRoute } from './shared/utils/app-breadcrumbs';
+import { visibleRepoDescription } from './shared/utils/repo-header';
 import { AuthService } from './core/services/auth.service';
 import { PwaService } from './core/services/pwa.service';
 import { PullToRefreshComponent } from './shared/components/pull-to-refresh.component';
@@ -16,7 +23,7 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
 @Component({
   selector: 'app-root',
   standalone: true,
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, PullToRefreshComponent],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, PullToRefreshComponent, RepoBadgesComponent],
   template: `
     <!-- Pull-to-refresh gesture & indicator (installed PWA only) -->
     <app-pull-to-refresh></app-pull-to-refresh>
@@ -126,52 +133,47 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
       <div class="w-full px-3 sm:px-6 lg:px-8 h-14 flex items-center justify-between gap-3">
         <!-- Logo, Title & Version Badge -->
         <div class="flex items-center space-x-2.5 sm:space-x-4 min-w-0">
-          <a routerLink="/" (click)="mobileMenuOpen.set(false)" class="flex items-center space-x-2 text-slate-900 font-semibold text-base tracking-tight hover:text-sky-600 transition shrink-0">
+          <a routerLink="/" (click)="mobileMenuOpen.set(false)"
+             aria-label="jynko Git Server home" title="jynko Git Server"
+             data-testid="app-home-icon"
+             class="flex items-center text-slate-900 hover:text-sky-600 transition shrink-0">
             <span class="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-sky-50 border border-sky-200 text-sky-600 shrink-0">
               <svg aria-hidden="true" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                   d="M8 9l3 3-3 3m5 0h3M5 20h14a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"></path>
               </svg>
             </span>
-            <span class="hidden sm:inline">jynko Git Server</span>
-            <span class="sm:hidden font-bold">jynko</span>
           </a>
 
-          @if (pwa.currentVersion(); as ver) {
-            <button type="button"
-                    (click)="openPwaModal()"
-                    [attr.aria-label]="pwa.hasPendingUpdate() ? 'v' + ver.version + ' — Update available, view version details' : 'v' + ver.version + ' — View version and app details'"
-                    class="inline-flex items-center space-x-1.5 min-h-6 px-2 py-0.5 rounded-full text-[11px] font-mono border transition cursor-pointer shrink-0"
-                    [class.bg-sky-50]="pwa.hasPendingUpdate()"
-                    [class.text-sky-800]="pwa.hasPendingUpdate()"
-                    [class.border-sky-300]="pwa.hasPendingUpdate()"
-                    [class.hover:bg-sky-100]="pwa.hasPendingUpdate()"
-                    [class.bg-slate-50]="!pwa.hasPendingUpdate()"
-                    [class.text-slate-600]="!pwa.hasPendingUpdate()"
-                    [class.border-slate-200]="!pwa.hasPendingUpdate()"
-                    [class.hover:bg-slate-100]="!pwa.hasPendingUpdate()">
-              @if (pwa.hasPendingUpdate()) {
-                <span class="w-1.5 h-1.5 rounded-full bg-sky-600" aria-hidden="true"></span>
-              }
-              <span>v{{ ver.version }}</span>
-              @if (pwa.hasPendingUpdate()) {
-                <span class="hidden lg:inline font-sans font-semibold text-sky-700">Update</span>
-              }
-            </button>
-          }
-
-          <!-- Desktop Navigation -->
+          <!-- GITS-14: breadcrumb navigation (Repositories / owner/repo + repo badges) -->
           @if (!auth.devSignedOut()) {
-            <nav aria-label="Primary" class="hidden md:flex items-center space-x-1 text-sm">
-              <a routerLink="/" [routerLinkActiveOptions]="{ exact: true }" routerLinkActive="bg-slate-100 text-slate-900 font-medium"
-                 class="px-3 py-1.5 rounded-md text-slate-600 hover:text-slate-900 hover:bg-slate-50 transition">
-                Repositories
-              </a>
-              <a routerLink="/csr/import" routerLinkActive="bg-slate-100 text-slate-900 font-medium"
-                 class="px-3 py-1.5 rounded-md text-slate-600 hover:text-slate-900 hover:bg-slate-50 transition flex items-center space-x-1.5">
-                <span>CSR Migration Hub</span>
-                <span class="px-1.5 py-0.5 text-[10px] rounded-full bg-amber-50 text-amber-700 border border-amber-200 font-medium">Mirror</span>
-              </a>
+            <nav aria-label="Breadcrumb" class="min-w-0" data-testid="app-breadcrumb">
+              <ol class="flex items-center gap-1.5 sm:gap-2 text-sm min-w-0">
+                <li class="shrink-0">
+                  <a routerLink="/"
+                     [attr.aria-current]="activeRepo() ? null : 'page'"
+                     data-testid="breadcrumb-home"
+                     class="px-1.5 py-1 rounded-md transition"
+                     [class]="activeRepo() ? 'text-slate-600 hover:text-slate-900 hover:bg-slate-50' : 'text-slate-900 font-semibold'">
+                    Repositories
+                  </a>
+                </li>
+                @if (activeRepo(); as r) {
+                  <li class="text-slate-300 shrink-0" aria-hidden="true">/</li>
+                  <li class="flex items-center gap-2 min-w-0">
+                    <a [routerLink]="['/r', r.owner, r.repo]"
+                       [attr.title]="activeRepoDescription() || null"
+                       aria-current="page"
+                       data-testid="breadcrumb-repo"
+                       class="font-semibold text-slate-900 hover:text-sky-600 transition truncate min-w-0">
+                      {{ r.owner }}<span class="text-slate-400 font-normal px-0.5">/</span>{{ r.repo }}
+                    </a>
+                    @if (activeRepoDetails(); as repo) {
+                      <app-repo-badges [repository]="repo" [role]="repoCtx.role()"></app-repo-badges>
+                    }
+                  </li>
+                }
+              </ol>
             </nav>
           }
         </div>
@@ -204,6 +206,15 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
               </svg>
               <span>Install App</span>
             </button>
+          }
+
+          <!-- CSR Migration Hub (moved here from the left nav, GITS-14) -->
+          @if (!auth.devSignedOut()) {
+            <a routerLink="/csr/import" routerLinkActive="bg-slate-100 text-slate-900"
+               class="hidden lg:inline-flex items-center gap-1.5 min-h-8 px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-50 font-medium transition">
+              <span>CSR Migration Hub</span>
+              <span class="px-1.5 py-0.5 text-[10px] rounded-full bg-amber-50 text-amber-700 border border-amber-200 font-medium">Mirror</span>
+            </a>
           }
 
           <!-- New Repository Button -->
@@ -497,7 +508,10 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
       }
     </header>
 
-    <main class="flex-1 w-full min-w-0 px-3 sm:px-6 lg:px-8 py-4 sm:py-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
+    <!-- GITS-14: repository pages render edge-to-edge so top bar, tabs, toolbar and panes stack without gaps -->
+    <main class="flex-1 w-full min-w-0"
+          data-testid="app-main"
+          [class]="activeRepo() ? 'pb-[env(safe-area-inset-bottom)]' : 'px-3 sm:px-6 lg:px-8 py-4 sm:py-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))]'">
       @if (auth.devSignedOut()) {
         <div class="max-w-md mx-auto my-10 bg-white rounded-2xl border border-slate-200 shadow-xs p-6 sm:p-8 text-center space-y-5">
           <div class="w-12 h-12 mx-auto rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-700">
@@ -793,8 +807,28 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
 export class AppComponent implements OnInit {
   readonly auth = inject(AuthService);
   readonly pwa = inject(PwaService);
+  readonly repoCtx = inject(RepoContextService);
+  private readonly router = inject(Router);
 
   protected readonly Boolean = Boolean;
+
+  /** Current router URL (after redirects). */
+  private readonly currentUrl = toSignal(
+    this.router.events.pipe(
+      filter((e): e is NavigationEnd => e instanceof NavigationEnd),
+      map((e) => e.urlAfterRedirects)
+    ),
+    { initialValue: this.router.url }
+  );
+  /** GITS-14: repository shown in the top bar breadcrumb (null outside `/r/:owner/:repo`). */
+  readonly activeRepo = computed(() => parseRepoRoute(this.currentUrl()));
+  /** Loaded details of the active repository (badges), only once they match the URL. */
+  readonly activeRepoDetails = computed<Repository | null>(() => {
+    const r = this.activeRepo();
+    const repo = this.repoCtx.repository();
+    return r && repo && repo.owner === r.owner && repo.name === r.repo ? repo : null;
+  });
+  readonly activeRepoDescription = computed<string>(() => visibleRepoDescription(this.activeRepoDetails()));
 
   @ViewChild('pwaDialog') private pwaDialogRef?: ElementRef<HTMLDialogElement>;
   @ViewChild('switchUserDialog') private switchUserDialogRef?: ElementRef<HTMLDialogElement>;
