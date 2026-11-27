@@ -123,6 +123,7 @@ import { Repository } from '../../core/models/api.models';
                   <span class="hidden xs:inline">Strategy: <strong class="text-slate-700">{{ repo.defaultMergeStrategy }}</strong></span>
                 </div>
                 <div class="flex items-center space-x-1 sm:space-x-3">
+                  <a [routerLink]="['/r', repo.owner, repo.name, 'code']" class="px-2 py-1 rounded hover:bg-slate-100 text-slate-600 hover:text-sky-600 font-medium transition">Code</a>
                   <a [routerLink]="['/r', repo.owner, repo.name, 'pulls']" class="px-2 py-1 rounded hover:bg-slate-100 text-slate-600 hover:text-sky-600 font-medium transition">Pull Requests</a>
                   <a [routerLink]="['/r', repo.owner, repo.name, 'compare']" class="px-2 py-1 rounded hover:bg-slate-100 text-slate-600 hover:text-sky-600 font-medium transition">Compare</a>
                   <a [routerLink]="['/r', repo.owner, repo.name, 'settings']" class="px-2 py-1 rounded hover:bg-slate-100 text-slate-600 hover:text-sky-600 font-medium transition">Settings</a>
