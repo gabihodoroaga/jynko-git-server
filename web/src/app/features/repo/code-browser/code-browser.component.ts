@@ -2,7 +2,7 @@ import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angula
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { combineLatest, of } from 'rxjs';
 import { ApiService } from '../../../core/services/api.service';
 import { RepoContextService } from '../../../core/services/repo-context.service';
@@ -14,63 +14,91 @@ import {
 import { RepoQuickstartComponent } from '../repo-quickstart.component';
 import { FileTreeComponent } from '../../../shared/components/file-tree.component';
 import { FileTreeEntry } from '../../../shared/utils/file-tree';
+import { CodeTab, parseCodeTab } from '../../../shared/utils/repo-header';
+
+/** Commits shown in the Commits view (the API caps `limit` at 200). */
+const COMMIT_LIST_LIMIT = 100;
 
 @Component({
   selector: 'app-code-browser',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink, BranchSelectComponent, RepoQuickstartComponent, FileTreeComponent],
+  host: { class: 'block' },
+  imports: [CommonModule, FormsModule, BranchSelectComponent, RepoQuickstartComponent, FileTreeComponent],
   template: `
     <div class="space-y-4">
-      <!-- Branch Selector, Breadcrumbs & Compare Shortcut -->
-      <div class="bg-white border border-slate-200 rounded-xl p-3 sm:p-3.5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div class="flex flex-wrap items-center gap-2 sm:gap-2.5">
-          <!-- Styled Branch Selector (default branch always first, supports '/' in branch names) -->
-          <div class="flex items-center space-x-1.5 sm:space-x-2">
-            <label id="code-branch-label" for="code-branch-select" class="text-xs font-medium text-slate-600">Branch:</label>
-            <app-branch-select
-              buttonId="code-branch-select"
-              ariaLabelledBy="code-branch-label"
-              headerLabel="Switch branch"
-              [branches]="branches()"
-              [value]="activeBranchValue()"
-              (valueChange)="onSwitchBranch($event)">
-            </app-branch-select>
-          </div>
-
-          <!-- Path Breadcrumbs -->
-          <div class="flex items-center flex-wrap gap-1 text-xs code-font pl-2 border-l border-slate-200">
-            <button type="button" (click)="navigateToTree('')"
-                    class="px-2 py-1 rounded hover:bg-slate-100 text-sky-600 font-semibold cursor-pointer">
-              {{ repoName() }}
-            </button>
-            @for (crumb of breadcrumbs(); track crumb.fullPath; let last = $last) {
-              <span class="text-slate-400" aria-hidden="true">/</span>
-              @if (last && viewMode() === 'blob') {
-                <span class="px-2 py-1 text-slate-900 font-semibold truncate max-w-[150px]">{{ crumb.name }}</span>
-              } @else {
-                <button type="button" (click)="navigateToTree(crumb.fullPath)"
-                        class="px-2 py-1 rounded hover:bg-slate-100 text-sky-600 font-medium cursor-pointer truncate max-w-[150px]">
-                  {{ crumb.name }}
-                </button>
-              }
-            }
-          </div>
+      <!-- GITS-13: branch selector + Files | Commits switch -->
+      <div class="bg-white border border-slate-200 rounded-xl p-3 sm:p-3.5 shadow-xs flex flex-wrap items-center gap-2 sm:gap-3"
+           data-testid="code-toolbar">
+        <div class="flex items-center space-x-1.5 sm:space-x-2 min-w-0">
+          <label id="code-branch-label" for="code-branch-select" class="text-xs font-medium text-slate-600">Branch:</label>
+          <app-branch-select
+            buttonId="code-branch-select"
+            ariaLabelledBy="code-branch-label"
+            headerLabel="Switch branch"
+            [branches]="branches()"
+            [value]="activeBranchValue()"
+            (valueChange)="onSwitchBranch($event)">
+          </app-branch-select>
         </div>
 
-        <div class="flex items-center space-x-2 text-xs">
-          <button type="button" (click)="toggleCommitsPanel()"
-                  [attr.aria-expanded]="showCommits()"
-                  class="flex-1 sm:flex-none text-center px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium transition cursor-pointer">
-            {{ showCommits() ? 'Hide Commits' : 'Commits' }}
-          </button>
-          <a [routerLink]="['/r', owner(), repoName(), 'compare']"
-             [queryParams]="currentRef() ? { head: currentRef() } : {}"
-             class="flex-1 sm:flex-none text-center px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-medium transition">
-            Compare / Open PR
-          </a>
+        <div role="group" aria-label="Code view" data-testid="code-tab-switch"
+             class="inline-flex items-center rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs font-medium">
+          @for (t of codeTabs; track t.id) {
+            <button type="button"
+                    (click)="selectCodeTab(t.id)"
+                    [attr.aria-pressed]="codeTab() === t.id"
+                    [attr.data-testid]="'code-tab-' + t.id"
+                    [class]="codeTab() === t.id ? 'bg-white text-sky-700 shadow-xs border-slate-200' : 'text-slate-600 hover:text-slate-900 border-transparent'"
+                    class="px-3 py-1 rounded-md border transition cursor-pointer flex items-center gap-1.5">
+              <span aria-hidden="true">{{ t.icon }}</span>{{ t.label }}
+            </button>
+          }
         </div>
       </div>
 
+      @if (codeTab() === 'commits') {
+        <!-- Commit list of the selected branch -->
+        <section class="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs flex flex-col lg:h-[calc(100dvh-6rem)] lg:min-h-[24rem]"
+                 aria-labelledby="commit-list-heading"
+                 data-testid="commit-list">
+          <div class="shrink-0 px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-3 text-xs">
+            <h2 id="commit-list-heading" class="font-semibold text-slate-700">
+              Commits on <code class="code-font text-sky-700">{{ activeBranchValue() }}</code>
+            </h2>
+            @if (!commitsLoading() && !commitsError()) {
+              <span class="text-slate-500">{{ commitCountLabel() }}</span>
+            }
+          </div>
+          <div class="overflow-y-auto lg:flex-1 lg:min-h-0" data-testid="commit-list-scroll">
+            @if (commitsLoading()) {
+              <div class="p-8 text-center text-sm text-slate-500">Loading commits...</div>
+            } @else if (commitsError()) {
+              <div role="alert" class="p-6 text-center text-sm text-rose-700">
+                Failed to load commits.
+                <button type="button" (click)="loadCommits()" class="underline cursor-pointer">Retry</button>
+              </div>
+            } @else if (commits().length === 0) {
+              <div class="p-8 text-center text-sm text-slate-500">No commits on this branch yet.</div>
+            } @else {
+              <ol class="divide-y divide-slate-200">
+                @for (cm of commits(); track cm.sha) {
+                  <li class="px-4 py-3 flex items-start justify-between gap-3 hover:bg-slate-50" data-testid="commit-item">
+                    <div class="min-w-0">
+                      <div class="text-sm font-medium text-slate-900 break-words">{{ cm.subject }}</div>
+                      <div class="text-xs text-slate-500 mt-0.5">
+                        <span class="font-medium text-slate-700">{{ cm.authorName }}</span>
+                        committed {{ cm.committedAt | date:'medium' }}
+                      </div>
+                    </div>
+                    <code class="shrink-0 code-font text-[11px] px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200"
+                          [title]="cm.sha">{{ cm.shortSha }}</code>
+                  </li>
+                }
+              </ol>
+            }
+          </div>
+        </section>
+      } @else {
       <!--
         GITS-11/GITS-12: file tree (left) + file viewer (right).
         On large screens both panes are exactly one viewport tall (minus the sticky app header)
@@ -111,41 +139,6 @@ import { FileTreeEntry } from '../../../shared/utils/file-tree';
         <section [class]="showSidebar() ? 'min-w-0 flex flex-col gap-4 lg:h-full lg:min-h-0' : 'min-w-0 space-y-4'"
                  aria-label="File viewer"
                  data-testid="file-viewer-panel">
-          <!-- Latest Commit Banner -->
-          @if (latestCommit(); as c) {
-            <div class="shrink-0 bg-white border border-slate-200 rounded-xl px-3.5 sm:px-4 py-2.5 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 text-xs">
-              <div class="flex items-center space-x-2 truncate">
-                <span class="font-semibold text-slate-800 shrink-0">{{ c.authorName }}</span>
-                <span class="text-slate-600 truncate">{{ c.subject }}</span>
-              </div>
-              <div class="flex items-center space-x-2 sm:space-x-3 text-slate-500 shrink-0">
-                <span class="code-font px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200 text-[11px]">{{ c.shortSha }}</span>
-                <span class="text-[11px]">{{ c.committedAt | date:'mediumDate' }}</span>
-              </div>
-            </div>
-          }
-
-          <!-- Collapsible Commit History Panel -->
-          @if (showCommits()) {
-            <div class="shrink-0 bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
-              <div class="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between text-xs font-semibold text-slate-700">
-                <span>Recent Commits on <code class="code-font text-sky-700">{{ currentRef() }}</code></span>
-                <span class="text-slate-500">{{ commits().length }} commits</span>
-              </div>
-              <div class="divide-y divide-slate-200 max-h-60 overflow-y-auto">
-                @for (cm of commits(); track cm.sha) {
-                  <div class="px-4 py-2.5 flex items-center justify-between text-xs hover:bg-slate-50">
-                    <div>
-                      <div class="font-medium text-slate-900">{{ cm.subject }}</div>
-                      <div class="text-slate-500">{{ cm.authorName }} &lt;{{ cm.authorEmail }}&gt; • {{ cm.committedAt | date:'medium' }}</div>
-                    </div>
-                    <code class="code-font px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200">{{ cm.shortSha }}</code>
-                  </div>
-                }
-              </div>
-            </div>
-          }
-
           @if (loading()) {
             <div class="lg:flex-1 bg-white border border-slate-200 rounded-xl p-8 text-center text-sm text-slate-500">
               Loading repository contents...
@@ -156,7 +149,17 @@ import { FileTreeEntry } from '../../../shared/utils/file-tree';
             <div class="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs flex flex-col lg:flex-1 lg:min-h-0"
                  data-testid="file-viewer">
               <div class="shrink-0 px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-3 text-xs">
-                <span class="code-font font-semibold text-slate-900 truncate min-w-0" [title]="blob.path">{{ blob.path }}</span>
+                <nav aria-label="File path" class="min-w-0 flex items-center flex-wrap gap-0.5 code-font" data-testid="viewer-path">
+                  @for (crumb of breadcrumbs(); track crumb.fullPath; let last = $last) {
+                    @if (last) {
+                      <span class="font-semibold text-slate-900 break-all" aria-current="page">{{ crumb.name }}</span>
+                    } @else {
+                      <button type="button" (click)="navigateToTree(crumb.fullPath)"
+                              class="text-sky-600 hover:underline cursor-pointer">{{ crumb.name }}</button>
+                      <span class="text-slate-400 px-0.5" aria-hidden="true">/</span>
+                    }
+                  }
+                </nav>
                 <span class="text-slate-500 code-font shrink-0">{{ blob.lines?.length ?? 0 }} lines • {{ blob.size }} bytes</span>
               </div>
               <div class="overflow-auto lg:flex-1 lg:min-h-0" data-testid="file-viewer-scroll">
@@ -198,6 +201,21 @@ import { FileTreeEntry } from '../../../shared/utils/file-tree';
             <!-- Directory listing -->
             <div class="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs flex flex-col lg:flex-1 lg:min-h-0"
                  data-testid="file-viewer">
+              @if (currentPath()) {
+                <div class="shrink-0 px-4 py-2.5 bg-slate-50 border-b border-slate-200 text-xs">
+                  <nav aria-label="Folder path" class="flex items-center flex-wrap gap-0.5 code-font" data-testid="viewer-path">
+                    @for (crumb of breadcrumbs(); track crumb.fullPath; let last = $last) {
+                      @if (last) {
+                        <span class="font-semibold text-slate-900 break-all" aria-current="page">{{ crumb.name }}</span>
+                      } @else {
+                        <button type="button" (click)="navigateToTree(crumb.fullPath)"
+                                class="text-sky-600 hover:underline cursor-pointer">{{ crumb.name }}</button>
+                        <span class="text-slate-400 px-0.5" aria-hidden="true">/</span>
+                      }
+                    }
+                  </nav>
+                </div>
+              }
               <div class="table-scroll-container overflow-y-auto lg:flex-1 lg:min-h-0" data-testid="file-viewer-scroll">
                 <table class="w-full text-left border-collapse text-sm responsive-data-table">
                   <thead class="sticky top-0 z-10">
@@ -237,6 +255,7 @@ import { FileTreeEntry } from '../../../shared/utils/file-tree';
           }
         </section>
       </div>
+      }
     </div>
   `
 })
@@ -289,8 +308,22 @@ export class CodeBrowserComponent implements OnInit {
   );
   private readonly listingLoaded = signal<boolean>(false);
 
-  readonly showCommits = signal<boolean>(false);
+  /** GITS-13: Files | Commits switch (`?tab=commits`). */
+  readonly codeTabs: { id: CodeTab; label: string; icon: string }[] = [
+    { id: 'files', label: 'Files', icon: '📄' },
+    { id: 'commits', label: 'Commits', icon: '🕘' }
+  ];
+  readonly codeTab = signal<CodeTab>('files');
   readonly commits = signal<CommitInfo[]>([]);
+  readonly commitsLoading = signal<boolean>(false);
+  readonly commitsError = signal<boolean>(false);
+  readonly commitCountLabel = computed<string>(() => {
+    const n = this.commits().length;
+    const base = `${n} commit${n === 1 ? '' : 's'}`;
+    return n >= COMMIT_LIST_LIMIT ? `Latest ${base}` : base;
+  });
+  private commitsKey = '';
+  private commitsRequest = 0;
   readonly breadcrumbs = computed(() => {
     const p = this.currentPath();
     if (!p) {
@@ -312,8 +345,8 @@ export class CodeBrowserComponent implements OnInit {
         const nextRepo = parentParams.get('repo') || '';
         if (nextOwner !== this.owner() || nextRepo !== this.repoName()) {
           this.treeBranches.set([]);
-          this.showCommits.set(false);
           this.commits.set([]);
+          this.commitsKey = '';
         }
         this.owner.set(nextOwner);
         this.repoName.set(nextRepo);
@@ -322,6 +355,7 @@ export class CodeBrowserComponent implements OnInit {
         this.currentRef.set(qParams.get('ref') || '');
         this.currentPath.set(qParams.get('path') || '');
         this.viewMode.set((qParams.get('view') as 'tree' | 'blob') || 'tree');
+        this.codeTab.set(parseCodeTab(qParams.get('tab')));
         this.reloadView();
       });
   }
@@ -342,6 +376,9 @@ export class CodeBrowserComponent implements OnInit {
           this.blobData.set(blob);
           this.currentRef.set(blob.ref);
           this.loading.set(false);
+          if (this.codeTab() === 'commits') {
+            this.loadCommits();
+          }
         },
         error: () => {
           this.viewMode.set('tree');
@@ -363,10 +400,8 @@ export class CodeBrowserComponent implements OnInit {
         this.latestCommit.set(res.latestCommit || null);
         this.blobData.set(null);
         this.loading.set(false);
-        if (this.showCommits()) {
-          this.api.getCommits(owner, repo, res.ref).subscribe({
-            next: (cRes) => this.commits.set(cRes.commits || [])
-          });
+        if (this.codeTab() === 'commits') {
+          this.loadCommits();
         }
       },
       error: () => this.loading.set(false)
@@ -381,7 +416,8 @@ export class CodeBrowserComponent implements OnInit {
       queryParams: {
         ref: nextRef,
         path: this.currentPath() || null,
-        view: this.viewMode() === 'blob' ? 'blob' : null
+        view: this.viewMode() === 'blob' ? 'blob' : null,
+        tab: this.codeTab() === 'commits' ? 'commits' : null
       }
     });
   }
@@ -428,13 +464,46 @@ export class CodeBrowserComponent implements OnInit {
     this.navigateToTree(parts.join('/'));
   }
 
-  toggleCommitsPanel(): void {
-    const next = !this.showCommits();
-    this.showCommits.set(next);
-    if (next) {
-      this.api.getCommits(this.owner(), this.repoName(), this.currentRef()).subscribe({
-        next: (res) => this.commits.set(res.commits || [])
-      });
+  selectCodeTab(tab: CodeTab): void {
+    if (tab === this.codeTab()) {
+      return;
     }
+    // Keep ref/path/view so switching back to Files restores the same file.
+    this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { tab: tab === 'commits' ? 'commits' : null },
+      queryParamsHandling: 'merge'
+    });
+  }
+
+  /** Loads the commit list for the current branch (once per owner/repo/ref). */
+  loadCommits(force = false): void {
+    const owner = this.owner();
+    const repo = this.repoName();
+    const ref = this.currentRef();
+    const key = `${owner}/${repo}@${ref}`;
+    if (!owner || !repo || (!force && key === this.commitsKey && !this.commitsError())) {
+      return;
+    }
+    this.commitsKey = key;
+    const req = ++this.commitsRequest;
+    this.commitsLoading.set(true);
+    this.commitsError.set(false);
+    this.api.getCommits(owner, repo, ref, COMMIT_LIST_LIMIT).subscribe({
+      next: (res) => {
+        if (req !== this.commitsRequest) {
+          return;
+        }
+        this.commits.set(res.commits || []);
+        this.commitsLoading.set(false);
+      },
+      error: () => {
+        if (req !== this.commitsRequest) {
+          return;
+        }
+        this.commitsError.set(true);
+        this.commitsLoading.set(false);
+      }
+    });
   }
 }
