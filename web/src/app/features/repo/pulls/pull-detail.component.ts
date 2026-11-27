@@ -17,6 +17,7 @@ import {
   viewedStorageKey
 } from '../../../shared/utils/diff-review-state';
 import { MarkdownComponent } from '../../../shared/components/markdown.component';
+import { repoCodeCommands } from '../../../shared/utils/repo-routes';
 import { MarkdownLinkContext } from '../../../shared/utils/markdown';
 
 @Component({
@@ -446,7 +447,7 @@ export class PullDetailComponent implements OnInit {
   readonly prLinkContext = computed<MarkdownLinkContext>(() => {
     const source = this.shortRef(this.details()?.pullRequest.sourceBranch || '');
     return {
-      repoRoute: this.router.serializeUrl(this.router.createUrlTree(['/r', this.owner(), this.repoName()])),
+      repoRoute: this.router.serializeUrl(this.router.createUrlTree(repoCodeCommands(this.owner(), this.repoName()))),
       ref: source || undefined
     };
   });
