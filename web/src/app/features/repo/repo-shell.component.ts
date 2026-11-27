@@ -189,8 +189,16 @@ import { RepoContextService } from '../../core/services/repo-context.service';
           <!-- Instant Sub-Navigation Tabs (Horizontal swipeable on mobile) -->
           <div class="mt-4 sm:mt-5 pt-3 border-t border-slate-200 flex items-center space-x-1 overflow-x-auto scrollbar-none text-xs sm:text-sm -mx-4 px-4 sm:mx-0 sm:px-0">
             <a [routerLink]="['/r', repo.owner, repo.name]"
+               [routerLinkActiveOptions]="overviewTabActiveOptions"
+               routerLinkActive="bg-sky-50 text-sky-700 border-sky-200 font-semibold"
+               data-testid="repo-tab-overview"
+               class="whitespace-nowrap px-3 sm:px-3.5 py-1.5 rounded-lg border border-transparent text-slate-600 hover:text-slate-900 hover:bg-slate-50 transition">
+              Overview
+            </a>
+            <a [routerLink]="['/r', repo.owner, repo.name, 'code']"
                [routerLinkActiveOptions]="codeTabActiveOptions"
                routerLinkActive="bg-sky-50 text-sky-700 border-sky-200 font-semibold"
+               data-testid="repo-tab-code"
                class="whitespace-nowrap px-3 sm:px-3.5 py-1.5 rounded-lg border border-transparent text-slate-600 hover:text-slate-900 hover:bg-slate-50 transition">
               Code
             </a>
@@ -227,7 +235,15 @@ export class RepoShellComponent implements OnInit {
   readonly ctx = inject(RepoContextService);
   readonly pwa = inject(PwaService);
 
-  /** Code tab stays active while browsing files/folders (`?path=&view=&ref=`), but not on sub-pages. */
+  /** Overview tab: only the repository root (`?ref=` allowed), not its sub-pages. */
+  readonly overviewTabActiveOptions: IsActiveMatchOptions = {
+    paths: 'exact',
+    queryParams: 'ignored',
+    matrixParams: 'ignored',
+    fragment: 'ignored'
+  };
+
+  /** Code tab stays active while browsing files/folders (`?path=&view=&ref=`). */
   readonly codeTabActiveOptions: IsActiveMatchOptions = {
     paths: 'exact',
     queryParams: 'ignored',
