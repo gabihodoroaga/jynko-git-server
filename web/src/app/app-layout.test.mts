@@ -79,3 +79,14 @@ test('no gaps between top bar, tabs, branch toolbar and file panes', () => {
   const toolbar = code.match(/<div class="([^"]*)"\s*data-testid="code-toolbar"/)![1];
   assert.doesNotMatch(toolbar, /(^|\s)(rounded|m[ty]?-|shadow)/, `toolbar is not a floating card: "${toolbar}"`);
 });
+
+test('CSR Migration Hub is embedded in the New Repository menu, not a separate top bar link', () => {
+  const header = headerOf(read('./app.component.ts'));
+  const bar = header.slice(0, header.indexOf('<!-- Mobile Dropdown Navigation Menu -->'));
+  const menu = bar.slice(bar.indexOf('data-testid="new-repo-menu"'), bar.indexOf('<!-- User Account Menu'));
+  assert.match(menu, /routerLink="\/new"/);
+  assert.match(menu, /routerLink="\/csr\/import"/);
+  assert.match(menu, /role="menu"/);
+  const outside = bar.replace(menu, '');
+  assert.doesNotMatch(outside, /routerLink="\/csr\/import"|CSR Migration Hub/, 'no standalone CSR Migration Hub link in the top bar');
+});
