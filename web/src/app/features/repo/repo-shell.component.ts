@@ -1,8 +1,9 @@
-import { Component, ElementRef, OnInit, ViewChild, inject, signal } from '@angular/core';
+import { Component, ElementRef, OnInit, ViewChild, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute, IsActiveMatchOptions, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { PwaService } from '../../core/services/pwa.service';
 import { RepoContextService } from '../../core/services/repo-context.service';
+import { csrMirrorDetails, visibleRepoDescription } from '../../shared/utils/repo-header';
 
 @Component({
   selector: 'app-repo-shell',
@@ -18,7 +19,7 @@ import { RepoContextService } from '../../core/services/repo-context.service';
       <div class="space-y-5">
         <!-- Repository Header & Clone URL Bar -->
         <div class="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 shadow-xs">
-          <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3 lg:gap-4">
             <div class="space-y-1 min-w-0">
               <div class="flex items-center flex-wrap gap-2">
                 <a [routerLink]="['/r', repo.owner, repo.name]" class="text-lg sm:text-xl font-bold text-slate-900 hover:text-sky-600 transition break-all">
@@ -31,30 +32,44 @@ import { RepoContextService } from '../../core/services/repo-context.service';
                 <span class="px-2 py-0.5 text-[11px] rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-medium shrink-0">
                   Role: {{ ctx.role() }}
                 </span>
-                @if (repo.csrRepoName) {
-                  <span class="px-2.5 py-0.5 text-xs rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-medium truncate max-w-full">
-                    CSR Mirror: {{ repo.csrProject }}/{{ repo.csrRepoName }}
+                @if (csrDetails().length) {
+                  <!-- GITS-13: compact CSR badge; details in a hover/focus tooltip -->
+                  <span class="relative group shrink-0" data-testid="csr-mirror-badge">
+                    <span tabindex="0"
+                          aria-describedby="csr-mirror-tooltip"
+                          class="px-2 py-0.5 text-[11px] rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-medium cursor-help outline-none focus-visible:ring-2 focus-visible:ring-amber-400">
+                      CSR Mirror
+                    </span>
+                    <span id="csr-mirror-tooltip" role="tooltip"
+                          class="pointer-events-none invisible opacity-0 group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100 transition-opacity absolute left-0 top-full mt-1.5 z-40 w-max max-w-[min(22rem,80vw)] rounded-lg bg-slate-900 text-slate-100 text-[11px] leading-relaxed px-3 py-2 shadow-lg">
+                      @for (line of csrDetails(); track line) {
+                        <span class="block break-all">{{ line }}</span>
+                      }
+                    </span>
                   </span>
                 }
               </div>
-              @if (repo.description) {
-                <p class="text-sm text-slate-600 break-words">{{ repo.description }}</p>
+              @if (description()) {
+                <p class="text-sm text-slate-600 break-words">{{ description() }}</p>
               }
             </div>
 
-            <!-- Copyable Smart HTTP Clone URL & IAP Auth Helper -->
-            <div class="flex items-center flex-wrap gap-2">
-              <div class="flex items-center justify-between space-x-2 bg-slate-50 border border-slate-200 rounded-lg px-2.5 sm:px-3 py-1.5 text-xs max-w-full overflow-hidden">
+            <!-- Clone URL (compact) + Git Auth on one line -->
+            <div class="flex items-center gap-2 min-w-0 max-w-full" data-testid="repo-clone-bar">
+              <div class="flex items-center gap-1.5 min-w-0 bg-slate-50 border border-slate-200 rounded-lg pl-2 pr-1 py-1 text-[11px]">
                 <span class="text-slate-500 font-medium shrink-0">HTTP</span>
-                <code class="code-font text-slate-800 select-all truncate max-w-[140px] xs:max-w-[200px] sm:max-w-xs md:max-w-none">{{ cloneUrl(repo.owner, repo.name) }}</code>
+                <code class="code-font text-slate-700 select-all truncate min-w-0 max-w-[9rem] sm:max-w-[14rem] xl:max-w-[18rem]"
+                      [title]="cloneUrl(repo.owner, repo.name)"
+                      data-testid="repo-clone-url">{{ cloneUrl(repo.owner, repo.name) }}</code>
                 <button type="button" (click)="copyCloneUrl(repo.owner, repo.name)"
-                        class="px-2 py-0.5 rounded bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 font-medium transition cursor-pointer shrink-0">
+                        class="px-1.5 py-0.5 rounded bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 font-medium transition cursor-pointer shrink-0">
                   {{ copied() ? 'Copied!' : 'Copy' }}
                 </button>
               </div>
 
               <button type="button" (click)="openIapModal()"
-                      class="px-2.5 py-1.5 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 text-xs font-semibold transition cursor-pointer flex items-center gap-1.5 shadow-2xs shrink-0">
+                      data-testid="git-auth-button"
+                      class="px-2 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 text-[11px] font-semibold transition cursor-pointer flex items-center gap-1 shrink-0 whitespace-nowrap">
                 <span aria-hidden="true">🔑</span>
                 <span>Git Auth (IAP)</span>
               </button>
@@ -251,6 +266,15 @@ export class RepoShellComponent implements OnInit {
     fragment: 'ignored'
   };
   @ViewChild('iapDialog') private iapDialogRef?: ElementRef<HTMLDialogElement>;
+
+  /** GITS-13: the auto-generated CSR import description is folded into the CSR Mirror tooltip. */
+  readonly description = computed<string>(() => visibleRepoDescription(this.ctx.repository()));
+  readonly csrDetails = computed<string[]>(() =>
+    csrMirrorDetails(this.ctx.repository(), (iso) => {
+      const d = new Date(iso);
+      return Number.isNaN(d.getTime()) ? iso : d.toLocaleString();
+    })
+  );
 
   readonly copied = signal<boolean>(false);
   readonly copiedSetup = signal<boolean>(false);
