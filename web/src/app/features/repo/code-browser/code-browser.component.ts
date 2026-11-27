@@ -12,6 +12,7 @@ import {
   sortBranchesDefaultFirst
 } from '../../../shared/components/branch-select.component';
 import { RepoQuickstartComponent } from '../repo-quickstart.component';
+import { RepoCloneBarComponent } from '../repo-clone-bar.component';
 import { FileTreeComponent } from '../../../shared/components/file-tree.component';
 import { FileTreeEntry } from '../../../shared/utils/file-tree';
 import { CodeTab, parseCodeTab } from '../../../shared/utils/repo-header';
@@ -23,11 +24,12 @@ const COMMIT_LIST_LIMIT = 100;
   selector: 'app-code-browser',
   standalone: true,
   host: { class: 'block' },
-  imports: [CommonModule, FormsModule, BranchSelectComponent, RepoQuickstartComponent, FileTreeComponent],
+  imports: [CommonModule, FormsModule, BranchSelectComponent, RepoQuickstartComponent, RepoCloneBarComponent, FileTreeComponent],
   template: `
-    <div class="space-y-4">
+    <div>
       <!-- GITS-13: branch selector + Files | Commits switch -->
-      <div class="bg-white border border-slate-200 rounded-xl p-3 sm:p-3.5 shadow-xs flex flex-wrap items-center gap-2 sm:gap-3"
+      <!-- GITS-14: flush toolbar bar (no gap above/below); clone URL + Git Auth right-aligned -->
+      <div class="bg-white border-b border-slate-200 px-3 sm:px-6 lg:px-8 py-2 lg:py-0 lg:h-12 flex flex-wrap items-center gap-2 sm:gap-3"
            data-testid="code-toolbar">
         <div class="flex items-center space-x-1.5 sm:space-x-2 min-w-0">
           <label id="code-branch-label" for="code-branch-select" class="text-xs font-medium text-slate-600">Branch:</label>
@@ -54,11 +56,13 @@ const COMMIT_LIST_LIMIT = 100;
             </button>
           }
         </div>
+
+        <app-repo-clone-bar class="ml-auto min-w-0 max-w-full" [owner]="owner()" [repo]="repoName()"></app-repo-clone-bar>
       </div>
 
       @if (codeTab() === 'commits') {
         <!-- Commit list of the selected branch -->
-        <section class="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs flex flex-col lg:h-[calc(100dvh-6rem)] lg:min-h-[24rem]"
+        <section class="bg-white overflow-hidden flex flex-col lg:h-[calc(100dvh-9.25rem-1px)] lg:min-h-[24rem]"
                  aria-labelledby="commit-list-heading"
                  data-testid="commit-list">
           <div class="shrink-0 px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-3 text-xs">
@@ -101,13 +105,14 @@ const COMMIT_LIST_LIMIT = 100;
       } @else {
       <!--
         GITS-11/GITS-12: file tree (left) + file viewer (right).
-        On large screens both panes are exactly one viewport tall (minus the sticky app header)
-        and scroll independently, so the browser and the viewer always have the same height.
+        On large screens both panes fill the rest of the viewport (below the top bar, tabs and
+        branch toolbar) and scroll independently, so they always have the same height.
+        GITS-14: no gaps between the sections; panes are separated by a single border.
       -->
-      <div [class]="showSidebar() ? 'grid gap-4 lg:grid-cols-[minmax(220px,300px)_minmax(0,1fr)] lg:h-[calc(100dvh-6rem)] lg:min-h-[24rem]' : ''"
+      <div [class]="showSidebar() ? 'grid lg:grid-cols-[minmax(220px,300px)_minmax(0,1fr)] lg:h-[calc(100dvh-9.25rem-1px)] lg:min-h-[24rem]' : ''"
            data-testid="code-panes">
         @if (showSidebar()) {
-          <aside class="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden flex flex-col lg:h-full lg:min-h-0"
+          <aside class="bg-white border-b lg:border-b-0 lg:border-r border-slate-200 overflow-hidden flex flex-col lg:h-full lg:min-h-0"
                  data-testid="file-tree-panel">
             <button type="button" (click)="treeOpenOnMobile.set(!treeOpenOnMobile())"
                     [attr.aria-expanded]="treeOpenOnMobile()"
@@ -136,17 +141,17 @@ const COMMIT_LIST_LIMIT = 100;
           </aside>
         }
 
-        <section [class]="showSidebar() ? 'min-w-0 flex flex-col gap-4 lg:h-full lg:min-h-0' : 'min-w-0 space-y-4'"
+        <section [class]="showSidebar() ? 'min-w-0 bg-white flex flex-col lg:h-full lg:min-h-0' : 'min-w-0 px-3 sm:px-6 lg:px-8 py-4 sm:py-6 space-y-4'"
                  aria-label="File viewer"
                  data-testid="file-viewer-panel">
           @if (loading()) {
-            <div class="lg:flex-1 bg-white border border-slate-200 rounded-xl p-8 text-center text-sm text-slate-500">
+            <div class="lg:flex-1 bg-white p-8 text-center text-sm text-slate-500">
               Loading repository contents...
             </div>
           } @else if (viewMode() === 'blob' && blobData()) {
             @if (blobData(); as blob) {
             <!-- File Blob Viewer -->
-            <div class="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs flex flex-col lg:flex-1 lg:min-h-0"
+            <div class="bg-white overflow-hidden flex flex-col lg:flex-1 lg:min-h-0"
                  data-testid="file-viewer">
               <div class="shrink-0 px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-3 text-xs">
                 <nav aria-label="File path" class="min-w-0 flex items-center flex-wrap gap-0.5 code-font" data-testid="viewer-path">
@@ -181,7 +186,7 @@ const COMMIT_LIST_LIMIT = 100;
             <app-repo-quickstart [owner]="owner()" [repo]="repoName()" [defaultBranch]="defaultBranchName()"></app-repo-quickstart>
           } @else if (entries().length === 0) {
             @if (!latestCommit()) {
-              <div role="alert" class="bg-amber-50 border border-amber-200 rounded-xl p-6 text-center space-y-3">
+              <div role="alert" class="m-4 bg-amber-50 border border-amber-200 rounded-xl p-6 text-center space-y-3">
                 <p class="text-sm font-medium text-amber-900">
                   Branch <code class="code-font px-1.5 py-0.5 rounded bg-white border border-amber-200">{{ currentRef() }}</code> was not found in this repository.
                 </p>
@@ -193,13 +198,13 @@ const COMMIT_LIST_LIMIT = 100;
                 </div>
               </div>
             } @else {
-              <div class="lg:flex-1 bg-white border border-slate-200 rounded-xl p-8 text-center text-sm text-slate-500">
+              <div class="lg:flex-1 bg-white p-8 text-center text-sm text-slate-500">
                 This directory has no files.
               </div>
             }
           } @else {
             <!-- Directory listing -->
-            <div class="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs flex flex-col lg:flex-1 lg:min-h-0"
+            <div class="bg-white overflow-hidden flex flex-col lg:flex-1 lg:min-h-0"
                  data-testid="file-viewer">
               @if (currentPath()) {
                 <div class="shrink-0 px-4 py-2.5 bg-slate-50 border-b border-slate-200 text-xs">
