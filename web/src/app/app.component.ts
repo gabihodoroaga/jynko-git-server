@@ -1,7 +1,5 @@
 import {
   Component,
-  Injector,
-  afterNextRender,
   ElementRef,
   HostListener,
   OnInit,
@@ -16,7 +14,7 @@ import { filter, map } from 'rxjs';
 import { RepoContextService } from './core/services/repo-context.service';
 import { Repository } from './core/models/api.models';
 import { RepoBadgesComponent } from './features/repo/repo-badges.component';
-import { parseRepoRoute } from './shared/utils/app-breadcrumbs';
+import { isHomeRoute, parseRepoRoute, repoBreadcrumbTitle } from './shared/utils/app-breadcrumbs';
 import { visibleRepoDescription } from './shared/utils/repo-header';
 import { AuthService } from './core/services/auth.service';
 import { PwaService } from './core/services/pwa.service';
@@ -147,32 +145,30 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
             </span>
           </a>
 
-          <!-- GITS-14: breadcrumb navigation (Repositories / owner/repo + repo badges) -->
+          <!-- Breadcrumb navigation: "Repositories" on top-level pages, only the repo name (+ badges) on repository pages (GITS-15) -->
           @if (!auth.devSignedOut()) {
             <nav aria-label="Breadcrumb" class="min-w-0" data-testid="app-breadcrumb">
               <ol class="flex items-center gap-1.5 sm:gap-2 text-sm min-w-0">
-                <li class="shrink-0">
-                  <a routerLink="/"
-                     [attr.aria-current]="activeRepo() ? null : 'page'"
-                     data-testid="breadcrumb-home"
-                     class="px-1.5 py-1 rounded-md transition"
-                     [class]="activeRepo() ? 'text-slate-600 hover:text-slate-900 hover:bg-slate-50' : 'text-slate-900 font-semibold'">
-                    Repositories
-                  </a>
-                </li>
                 @if (activeRepo(); as r) {
-                  <li class="text-slate-300 shrink-0" aria-hidden="true">/</li>
+                  <!-- GITS-15: repository pages show only the repository name -->
                   <li class="flex items-center gap-2 min-w-0">
                     <a [routerLink]="['/r', r.owner, r.repo]"
-                       [attr.title]="activeRepoDescription() || null"
+                       [attr.title]="activeRepoTitle()"
                        aria-current="page"
                        data-testid="breadcrumb-repo"
-                       class="font-semibold text-slate-900 hover:text-sky-600 transition truncate min-w-0">
-                      {{ r.owner }}<span class="text-slate-400 font-normal px-0.5">/</span>{{ r.repo }}
-                    </a>
+                       class="px-1.5 py-1 font-semibold text-slate-900 hover:text-sky-600 transition truncate min-w-0">{{ r.repo }}</a>
                     @if (activeRepoDetails(); as repo) {
                       <app-repo-badges [repository]="repo" [role]="repoCtx.role()"></app-repo-badges>
                     }
+                  </li>
+                } @else {
+                  <li class="shrink-0">
+                    <a routerLink="/"
+                       aria-current="page"
+                       data-testid="breadcrumb-home"
+                       class="px-1.5 py-1 rounded-md transition text-slate-900 font-semibold">
+                      Repositories
+                    </a>
                   </li>
                 }
               </ol>
@@ -208,58 +204,6 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
               </svg>
               <span>Install App</span>
             </button>
-          }
-
-          <!-- New Repository menu: create a repository or import a CSR mirror (GITS-14) -->
-          @if (!auth.devSignedOut()) {
-            <div class="relative" data-testid="new-repo-menu" (keydown)="onNewMenuKeydown($event)">
-              <button #newMenuTrigger
-                      type="button"
-                      id="new-repo-menu-trigger"
-                      aria-haspopup="menu"
-                      aria-controls="new-repo-menu-list"
-                      [attr.aria-expanded]="newMenuOpen()"
-                      (click)="toggleNewMenu()"
-                      data-testid="new-repo-button"
-                      class="inline-flex items-center space-x-1 sm:space-x-1.5 min-h-8 px-2.5 sm:px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold shadow-xs transition cursor-pointer">
-                <svg aria-hidden="true" class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v16m8-8H4"></path>
-                </svg>
-                <span class="hidden sm:inline">New Repository</span>
-                <span class="sm:hidden font-medium">New</span>
-                <svg aria-hidden="true" class="w-3 h-3 opacity-80 transition-transform" [class.rotate-180]="newMenuOpen()" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7"></path>
-                </svg>
-              </button>
-              @if (newMenuOpen()) {
-                <div id="new-repo-menu-list"
-                     role="menu"
-                     aria-labelledby="new-repo-menu-trigger"
-                     class="absolute right-0 top-full mt-1.5 z-40 w-72 max-w-[calc(100vw-1.5rem)] rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg text-left">
-                  <a routerLink="/new" role="menuitem" (click)="closeNewMenu()"
-                     data-testid="new-repo-menu-create"
-                     class="flex items-start gap-2.5 rounded-lg px-3 py-2.5 hover:bg-slate-50 focus:bg-slate-50 outline-none transition">
-                    <span aria-hidden="true" class="mt-0.5 text-emerald-600">＋</span>
-                    <span class="min-w-0">
-                      <span class="block text-sm font-semibold text-slate-900">New repository</span>
-                      <span class="block text-xs text-slate-500">Create an empty repository</span>
-                    </span>
-                  </a>
-                  <a routerLink="/csr/import" role="menuitem" (click)="closeNewMenu()"
-                     data-testid="new-repo-menu-csr"
-                     class="flex items-start gap-2.5 rounded-lg px-3 py-2.5 hover:bg-slate-50 focus:bg-slate-50 outline-none transition">
-                    <span aria-hidden="true" class="mt-0.5 text-amber-600">⇄</span>
-                    <span class="min-w-0">
-                      <span class="flex items-center gap-1.5 text-sm font-semibold text-slate-900">
-                        CSR Migration Hub
-                        <span class="px-1.5 py-0.5 text-[10px] rounded-full bg-amber-50 text-amber-700 border border-amber-200 font-medium">Mirror</span>
-                      </span>
-                      <span class="block text-xs text-slate-500">Import or mirror from Cloud Source Repositories</span>
-                    </span>
-                  </a>
-                </div>
-              }
-            </div>
           }
 
           <!-- User Account Menu (Desktop & Tablet) -->
@@ -461,14 +405,6 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
                 </div>
                 <span class="px-2 py-0.5 text-[10px] rounded-full bg-amber-50 text-amber-700 border border-amber-200 font-medium">Mirror</span>
               </a>
-              <a routerLink="/new" routerLinkActive="bg-sky-50 text-sky-700 font-semibold"
-                 (click)="mobileMenuOpen.set(false)"
-                 class="flex items-center space-x-2.5 px-3 py-2.5 rounded-lg text-slate-700 hover:bg-slate-50 transition text-sm">
-                <svg aria-hidden="true" class="w-4 h-4 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v16m8-8H4"></path>
-                </svg>
-                <span>New Repository</span>
-              </a>
             </nav>
           }
 
@@ -544,7 +480,7 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
     <!-- GITS-14: repository pages render edge-to-edge so top bar, tabs, toolbar and panes stack without gaps -->
     <main class="flex-1 w-full min-w-0"
           data-testid="app-main"
-          [class]="activeRepo() ? 'pb-[env(safe-area-inset-bottom)]' : 'px-3 sm:px-6 lg:px-8 py-4 sm:py-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))]'">
+          [class]="activeRepo() || isHome() ? 'pb-[env(safe-area-inset-bottom)]' : 'px-3 sm:px-6 lg:px-8 py-4 sm:py-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))]'">
       @if (auth.devSignedOut()) {
         <div class="max-w-md mx-auto my-10 bg-white rounded-2xl border border-slate-200 shadow-xs p-6 sm:p-8 text-center space-y-5">
           <div class="w-12 h-12 mx-auto rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-700">
@@ -841,7 +777,6 @@ export class AppComponent implements OnInit {
   readonly auth = inject(AuthService);
   readonly pwa = inject(PwaService);
   readonly repoCtx = inject(RepoContextService);
-  private readonly injector = inject(Injector);
   private readonly router = inject(Router);
 
   protected readonly Boolean = Boolean;
@@ -863,6 +798,10 @@ export class AppComponent implements OnInit {
     return r && repo && repo.owner === r.owner && repo.name === r.repo ? repo : null;
   });
   readonly activeRepoDescription = computed<string>(() => visibleRepoDescription(this.activeRepoDetails()));
+  /** GITS-15: tooltip for the repo-name-only breadcrumb (full `owner/repo` + description). */
+  readonly activeRepoTitle = computed<string>(() => repoBreadcrumbTitle(this.activeRepo(), this.activeRepoDescription()));
+  /** GITS-15: the home page (repository table) renders edge-to-edge, without page padding. */
+  readonly isHome = computed<boolean>(() => isHomeRoute(this.currentUrl()));
 
   @ViewChild('pwaDialog') private pwaDialogRef?: ElementRef<HTMLDialogElement>;
   @ViewChild('switchUserDialog') private switchUserDialogRef?: ElementRef<HTMLDialogElement>;
@@ -874,10 +813,6 @@ export class AppComponent implements OnInit {
   readonly user = this.auth.user;
   readonly mobileMenuOpen = signal<boolean>(false);
   readonly accountMenuOpen = signal<boolean>(false);
-  /** GITS-14: "New Repository" dropdown (create / CSR Migration Hub). */
-  readonly newMenuOpen = signal<boolean>(false);
-  @ViewChild('newMenuTrigger') private newMenuTriggerRef?: ElementRef<HTMLButtonElement>;
-
   readonly devEmailDraft = signal<string>('');
   readonly devEmailEdited = signal<boolean>(false);
   readonly devEmailError = signal<string>('');
@@ -1042,71 +977,8 @@ export class AppComponent implements OnInit {
     }
   }
 
-  toggleNewMenu(): void {
-    const open = !this.newMenuOpen();
-    this.newMenuOpen.set(open);
-    if (open) {
-      this.mobileMenuOpen.set(false);
-      // Focus the first item once the menu has rendered.
-      afterNextRender(() => this.newMenuItems()[0]?.focus(), { injector: this.injector });
-    }
-  }
-
-  closeNewMenu(restoreFocus = false): void {
-    if (!this.newMenuOpen()) {
-      return;
-    }
-    this.newMenuOpen.set(false);
-    if (restoreFocus) {
-      this.newMenuTriggerRef?.nativeElement.focus();
-    }
-  }
-
-  private newMenuItems(): HTMLElement[] {
-    const list = typeof document !== 'undefined' ? document.getElementById('new-repo-menu-list') : null;
-    return Array.from(list?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []);
-  }
-
-  /** Arrow keys / Home / End move between the menu items (Escape: see onDocumentEscape). */
-  onNewMenuKeydown(event: KeyboardEvent): void {
-    if (!this.newMenuOpen()) {
-      return;
-    }
-    const items = this.newMenuItems();
-    if (!items.length || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
-      return;
-    }
-    event.preventDefault();
-    const idx = items.indexOf(document.activeElement as HTMLElement);
-    const next =
-      event.key === 'Home' ? 0
-        : event.key === 'End' ? items.length - 1
-          : event.key === 'ArrowDown' ? (idx + 1) % items.length
-            : (idx - 1 + items.length) % items.length;
-    items[next].focus();
-  }
-
-  @HostListener('document:keydown.escape')
-  onDocumentEscape(): void {
-    if (this.newMenuOpen()) {
-      this.closeNewMenu(true);
-    }
-  }
-
-  /** Closes the New Repository menu on outside pointer/focus. */
-  private closeNewMenuIfOutside(target: Node | null): void {
-    if (!this.newMenuOpen() || !target) {
-      return;
-    }
-    const root = this.newMenuTriggerRef?.nativeElement.parentElement;
-    if (!root?.contains(target)) {
-      this.closeNewMenu();
-    }
-  }
-
   @HostListener('document:pointerdown', ['$event'])
   onDocumentPointerDown(event: PointerEvent): void {
-    this.closeNewMenuIfOutside(event.target as Node | null);
     if (!this.accountMenuOpen() || this.supportsNativePopover()) {
       return;
     }
@@ -1124,7 +996,6 @@ export class AppComponent implements OnInit {
 
   @HostListener('document:focusin', ['$event'])
   onDocumentFocusIn(event: FocusEvent): void {
-    this.closeNewMenuIfOutside(event.target as Node | null);
     if (!this.accountMenuOpen()) {
       return;
     }

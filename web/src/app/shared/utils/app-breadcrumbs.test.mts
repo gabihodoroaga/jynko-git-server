@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isFlushRepoSection, parseRepoRoute } from './app-breadcrumbs.ts';
+import { isFlushRepoSection, isHomeRoute, parseRepoRoute, repoBreadcrumbTitle } from './app-breadcrumbs.ts';
 
 test('repository URLs are parsed into owner, repo and section', () => {
   assert.deepEqual(parseRepoRoute('/r/acme/demo'), { owner: 'acme', repo: 'demo', section: 'overview' });
@@ -24,4 +24,19 @@ test('only the code page is rendered edge-to-edge', () => {
   assert.equal(isFlushRepoSection(parseRepoRoute('/r/a/b')), false);
   assert.equal(isFlushRepoSection(parseRepoRoute('/r/a/b/pulls')), false);
   assert.equal(isFlushRepoSection(null), false);
+});
+
+test('home route detection ignores query and fragment', () => {
+  for (const url of ['/', '', '/?q=x', '/#top', null, undefined]) {
+    assert.equal(isHomeRoute(url), true, String(url));
+  }
+  for (const url of ['/new', '/csr/import', '/r/a/b']) {
+    assert.equal(isHomeRoute(url), false, url);
+  }
+});
+
+test('repo breadcrumb tooltip carries the full owner/repo and description', () => {
+  assert.equal(repoBreadcrumbTitle(parseRepoRoute('/r/acme/demo')), 'acme/demo');
+  assert.equal(repoBreadcrumbTitle(parseRepoRoute('/r/acme/demo'), '  Demo repo '), 'acme/demo — Demo repo');
+  assert.equal(repoBreadcrumbTitle(null, 'x'), '');
 });

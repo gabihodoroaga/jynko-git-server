@@ -71,7 +71,7 @@ test('repository header card is gone; clone URL and Git Auth live in the code to
 test('no gaps between top bar, tabs, branch toolbar and file panes', () => {
   const app = read('./app.component.ts');
   const main = app.match(/<main\b[^>]*>/)![0];
-  assert.match(main, /activeRepo\(\) \? 'pb-\[env\(safe-area-inset-bottom\)\]'/, 'repo pages: main has no padding');
+  assert.match(main, /activeRepo\(\)( \|\| isHome\(\))? \? 'pb-\[env\(safe-area-inset-bottom\)\]'/, 'repo pages: main has no padding');
   const code = read('./features/repo/code-browser/code-browser.component.ts');
   assert.match(code, /template: `\s*<div>/, 'code page root has no vertical spacing');
   const panes = code.match(/\[class\]="showSidebar\(\) \? '(grid[^']*)'/)![1];
@@ -80,13 +80,44 @@ test('no gaps between top bar, tabs, branch toolbar and file panes', () => {
   assert.doesNotMatch(toolbar, /(^|\s)(rounded|m[ty]?-|shadow)/, `toolbar is not a floating card: "${toolbar}"`);
 });
 
-test('CSR Migration Hub is embedded in the New Repository menu, not a separate top bar link', () => {
+// GITS-15: New menu lives on the home page toolbar; compact repository table; repo-name-only breadcrumb.
+test('top bar has no New button; the New menu (create + CSR Migration Hub) lives on the home page', () => {
   const header = headerOf(read('./app.component.ts'));
-  const bar = header.slice(0, header.indexOf('<!-- Mobile Dropdown Navigation Menu -->'));
-  const menu = bar.slice(bar.indexOf('data-testid="new-repo-menu"'), bar.indexOf('<!-- User Account Menu'));
+  assert.doesNotMatch(header, /new-repo-menu|new-repo-button|routerLink="\/new"|New Repository/, 'no New button/link in the top bar');
+  const dash = read('./features/dashboard/dashboard.component.ts');
+  const menu = dash.slice(dash.indexOf('data-testid="new-repo-menu"'), dash.indexOf('<!-- GITS-15: repository list'));
+  assert.match(menu, /data-testid="new-repo-button"/);
   assert.match(menu, /routerLink="\/new"/);
   assert.match(menu, /routerLink="\/csr\/import"/);
   assert.match(menu, /role="menu"/);
-  const outside = bar.replace(menu, '');
-  assert.doesNotMatch(outside, /routerLink="\/csr\/import"|CSR Migration Hub/, 'no standalone CSR Migration Hub link in the top bar');
+});
+
+test('home page toolbar holds only the search box, the visibility filter and the New menu', () => {
+  const dash = read('./features/dashboard/dashboard.component.ts');
+  const toolbar = dash.slice(dash.indexOf('data-testid="dashboard-toolbar"'), dash.indexOf('<!-- GITS-15: repository list'));
+  assert.match(toolbar, /type="search"/);
+  assert.match(toolbar, /aria-label="Filter by visibility"/);
+  assert.match(toolbar, /data-testid="new-repo-menu"/);
+  assert.doesNotMatch(dash, /<h1\b/, 'no page title on the home page');
+  assert.doesNotMatch(dash, /Instant client-side filtering/, 'no subtitle on the home page');
+});
+
+test('repository list is a compact, edge-to-edge table', () => {
+  const dash = read('./features/dashboard/dashboard.component.ts');
+  const root = classOf(dash, /template:\s*`\s*<div\b[^>]*>/);
+  assert.doesNotMatch(root, /(^|\s)(p[xytblr]?-|m[xytblr]?-|space-y-|gap-|rounded|shadow)/, `dashboard root has spacing: "${root}"`);
+  assert.match(dash, /<table\b[^>]*data-testid="repo-table"/);
+  assert.match(dash, /<tr\b[^>]*data-testid="repo-row"/);
+  assert.doesNotMatch(dash, /p-4|p-6|p-8|p-10|space-y-3|rounded-xl p-/, 'no padded cards');
+  const main = read('./app.component.ts').match(/<main\b[^>]*>/)![0];
+  assert.match(main, /activeRepo\(\) \|\| isHome\(\) \? 'pb-\[env\(safe-area-inset-bottom\)\]'/, 'home page: main has no padding');
+});
+
+test('repository pages show only the repo name in the top bar (no "Repositories" crumb)', () => {
+  const header = headerOf(read('./app.component.ts'));
+  const nav = header.slice(header.indexOf('aria-label="Breadcrumb"'), header.indexOf('</nav>'));
+  const repoBranch = nav.slice(nav.indexOf('@if (activeRepo(); as r)'), nav.indexOf('} @else {'));
+  assert.match(repoBranch, /data-testid="breadcrumb-repo"/);
+  assert.match(repoBranch, />\{\{ r\.repo \}\}<\/a>/, 'repo link text is just the repo name');
+  assert.doesNotMatch(repoBranch, /Repositories|breadcrumb-home|r\.owner \}\}/, 'no Repositories crumb or owner on repo pages');
 });
