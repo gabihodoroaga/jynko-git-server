@@ -38,9 +38,9 @@ export function pullDistance(rawDeltaY: number): number {
            [style.transform]="'translateY(' + indicatorOffset() + 'px)'"
            [style.transition]="dragging() ? 'none' : 'transform 200ms ease-out'"
            aria-hidden="true">
-        <div class="w-10 h-10 rounded-full bg-card border border-border shadow-md flex items-center justify-center"
-             [class.text-foreground]="armed() || pwa.reloading()"
-             [class.text-muted-foreground]="!armed() && !pwa.reloading()"
+        <div class="w-10 h-10 rounded-full bg-white border border-slate-200 shadow-md flex items-center justify-center"
+             [class.text-sky-600]="armed() || pwa.reloading()"
+             [class.text-slate-400]="!armed() && !pwa.reloading()"
              [style.opacity]="pwa.reloading() ? 1 : 0.4 + progress() * 0.6">
           @if (pwa.reloading()) {
             <svg class="w-5 h-5 animate-spin" fill="none" viewBox="0 0 24 24">

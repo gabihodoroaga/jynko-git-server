@@ -23,30 +23,30 @@ import {
   imports: [CommonModule, FormsModule, BranchSelectComponent],
   template: `
     @if (statusBanner()) {
-      <div class="ot-banner px-3 sm:px-6 lg:px-8 py-2 text-xs font-medium" data-variant="success">
+      <div class="px-3 sm:px-6 lg:px-8 py-2 bg-emerald-50 border-b border-emerald-200 text-xs text-emerald-800 font-medium">
         {{ statusBanner() }}
       </div>
     }
     @if (errorBanner()) {
-      <div class="ot-banner px-3 sm:px-6 lg:px-8 py-2 text-xs font-medium" data-variant="danger">
+      <div class="px-3 sm:px-6 lg:px-8 py-2 bg-rose-50 border-b border-rose-200 text-xs text-rose-700 font-medium">
         {{ errorBanner() }}
       </div>
     }
 
     @if (repo(); as r) {
-      <div class="grid grid-cols-1 lg:grid-cols-2 gap-px bg-border border-b border-border">
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-px bg-slate-200 border-b border-slate-200">
         <!-- 1. General & Merge Strategy Settings -->
-        <div class="bg-card px-3 sm:px-6 lg:px-8 py-2 space-y-2">
-          <h2 class="text-sm font-semibold text-foreground">1. General &amp; Merge Options</h2>
+        <div class="bg-white px-3 sm:px-6 lg:px-8 py-2 space-y-2">
+          <h2 class="text-sm font-semibold text-slate-900">1. General &amp; Merge Options</h2>
           <form (ngSubmit)="saveGeneral()" class="space-y-3 text-xs">
             <div>
-              <label for="settings-desc" class="block font-medium text-foreground mb-1">Description</label>
+              <label for="settings-desc" class="block font-medium text-slate-700 mb-1">Description</label>
               <input id="settings-desc" type="text" name="desc" [(ngModel)]="r.description"
-                     class="ot-input w-full text-xs" />
+                     class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600" />
             </div>
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
-                <label id="settings-default-branch-label" for="settings-default-branch" class="block font-medium text-foreground mb-1">Default Branch</label>
+                <label id="settings-default-branch-label" for="settings-default-branch" class="block font-medium text-slate-700 mb-1">Default Branch</label>
                 <app-branch-select
                   buttonId="settings-default-branch"
                   ariaLabelledBy="settings-default-branch-label"
@@ -59,23 +59,23 @@ import {
                 </app-branch-select>
               </div>
               <div>
-                <label for="settings-vis" class="block font-medium text-foreground mb-1">Visibility</label>
+                <label for="settings-vis" class="block font-medium text-slate-700 mb-1">Visibility</label>
                 <select id="settings-vis" name="vis" [(ngModel)]="r.visibility"
-                        class="ot-input w-full text-xs">
+                        class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600">
                   <option value="private">Private</option>
                   <option value="internal">Internal</option>
                 </select>
               </div>
               <div>
-                <label for="settings-strategy" class="block font-medium text-foreground mb-1">Default Merge Strategy</label>
+                <label for="settings-strategy" class="block font-medium text-slate-700 mb-1">Default Merge Strategy</label>
                 <select id="settings-strategy" name="strategy" [(ngModel)]="r.defaultMergeStrategy"
-                        class="ot-input w-full text-xs">
+                        class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600">
                   <option value="merge">Merge Commit (--no-ff)</option>
                   <option value="squash">Squash Merge</option>
                 </select>
               </div>
             </div>
-            <div class="space-y-1.5 pt-1 text-foreground">
+            <div class="space-y-1.5 pt-1">
               <label class="flex items-center space-x-2">
                 <input type="checkbox" name="allowMerge" [(ngModel)]="r.allowMergeCommit" />
                 <span>Allow Merge Commits (<code class="code-font">--no-ff</code>)</span>
@@ -90,96 +90,96 @@ import {
               </label>
             </div>
             <button type="submit"
-                    class="ot-btn small">
+                    class="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold transition cursor-pointer">
               Save General Settings
             </button>
           </form>
         </div>
 
         <!-- 2. Collaborators & Fine-Grained RBAC -->
-        <div class="bg-card px-3 sm:px-6 lg:px-8 py-2 space-y-2">
-          <h2 class="text-sm font-semibold text-foreground">2. Collaborators &amp; IAP RBAC</h2>
+        <div class="bg-white px-3 sm:px-6 lg:px-8 py-2 space-y-2">
+          <h2 class="text-sm font-semibold text-slate-900">2. Collaborators &amp; IAP RBAC</h2>
           <form (ngSubmit)="addCollaborator()" class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 text-xs">
             <input type="email" name="collabEmail" [(ngModel)]="newCollabEmail" required placeholder="engineer@company.com"
-                   class="ot-input w-full sm:flex-1 text-xs" />
+                   class="w-full sm:flex-1 px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900" />
             <select name="collabRole" [(ngModel)]="newCollabRole"
-                    class="ot-input w-full sm:w-auto text-xs">
+                    class="w-full sm:w-auto px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900">
               <option value="read">read</option>
               <option value="write">write</option>
               <option value="admin">admin</option>
             </select>
             <button type="submit"
-                    class="ot-btn small w-full sm:w-auto">
+                    class="w-full sm:w-auto px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold cursor-pointer">
               Grant
             </button>
           </form>
 
-          <div class="divide-y divide-border border border-border rounded">
+          <div class="divide-y divide-slate-200 border border-slate-200 rounded-lg">
             @for (c of collaborators(); track c.email) {
               <div class="px-3 py-2 flex items-center justify-between text-xs">
                 <div class="truncate max-w-[200px] xs:max-w-xs">
-                  <span class="font-medium text-foreground">{{ c.email }}</span>
-                  <span class="badge ml-2" data-variant="secondary">{{ c.role }}</span>
+                  <span class="font-medium text-slate-900">{{ c.email }}</span>
+                  <span class="ml-2 px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200 text-[11px]">{{ c.role }}</span>
                 </div>
                 <button type="button" (click)="removeCollaborator(c.email)"
-                        class="text-danger hover:underline cursor-pointer text-xs shrink-0 ml-2">Remove</button>
+                        class="text-rose-600 hover:underline cursor-pointer text-xs shrink-0 ml-2">Remove</button>
               </div>
             } @empty {
-              <div class="p-3 text-xs text-muted-foreground text-center">No additional collaborators configured.</div>
+              <div class="p-3 text-xs text-slate-500 text-center">No additional collaborators configured.</div>
             }
           </div>
         </div>
 
         <!-- 3. Protected Branches & CODEOWNERS -->
-        <div class="bg-card px-3 sm:px-6 lg:px-8 py-2 space-y-2">
-          <h2 class="text-sm font-semibold text-foreground">3. Protected Branches &amp; CODEOWNERS</h2>
+        <div class="bg-white px-3 sm:px-6 lg:px-8 py-2 space-y-2">
+          <h2 class="text-sm font-semibold text-slate-900">3. Protected Branches &amp; CODEOWNERS</h2>
 
           <!-- Per-branch quick toggle (GITS-8): protected = no force-push, no deletion -->
           <div class="space-y-2">
-            <p class="text-xs text-muted-foreground">
+            <p class="text-xs text-slate-600">
               Protected branches cannot be force-pushed or deleted. Toggle any branch below, or use the rule form for patterns
               (e.g. <code class="code-font">release/*</code>) and review requirements.
             </p>
-            <div class="divide-y divide-border border border-border rounded">
+            <div class="divide-y divide-slate-200 border border-slate-200 rounded-lg">
               @for (b of branchList(); track b.refName) {
                 <div class="px-3 py-2 flex items-center justify-between text-xs gap-2">
                   <div class="flex items-center gap-2 min-w-0">
-                    <code class="code-font font-semibold text-foreground truncate">{{ b.name }}</code>
+                    <code class="code-font font-semibold text-slate-900 truncate">{{ b.name }}</code>
                     @if (b.isDefault) {
-                      <span class="badge shrink-0" data-variant="secondary">default</span>
+                      <span class="px-1.5 text-[10px] rounded-full bg-sky-50 text-sky-700 border border-sky-200 font-semibold shrink-0">default</span>
                     }
                     @if (b.isProtected) {
-                      <span class="badge shrink-0" data-variant="warning">protected</span>
+                      <span class="px-1.5 text-[10px] rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-semibold shrink-0">protected</span>
                     }
                   </div>
                   <label class="flex items-center gap-2 shrink-0 cursor-pointer">
-                    <span class="text-muted-foreground">{{ b.isProtected ? 'Protected' : 'Unprotected' }}</span>
+                    <span class="text-slate-600">{{ b.isProtected ? 'Protected' : 'Unprotected' }}</span>
                     <input type="checkbox" [attr.aria-label]="'Protect branch ' + b.name"
                            [checked]="!!b.isProtected" [disabled]="togglingBranch() === b.name"
                            (change)="toggleBranchProtected(b, $any($event.target))" />
                   </label>
                 </div>
               } @empty {
-                <div class="p-3 text-xs text-muted-foreground text-center">No branches yet. Push a branch to protect it.</div>
+                <div class="p-3 text-xs text-slate-500 text-center">No branches yet. Push a branch to protect it.</div>
               }
             </div>
           </div>
 
-          <h3 class="text-xs font-semibold text-foreground pt-2">Advanced protection rules</h3>
+          <h3 class="text-xs font-semibold text-slate-800 pt-2">Advanced protection rules</h3>
           <form (ngSubmit)="saveProtection()" class="space-y-3 text-xs">
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label class="block font-medium text-foreground mb-1">Branch Pattern</label>
+                <label class="block font-medium text-slate-700 mb-1">Branch Pattern</label>
                 <input type="text" name="pattern" [(ngModel)]="protForm.pattern" required placeholder="main or release/*"
-                       class="ot-input w-full text-xs code-font" />
+                       class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900 code-font" />
               </div>
               <div>
-                <label class="block font-medium text-foreground mb-1">Required Approvals</label>
+                <label class="block font-medium text-slate-700 mb-1">Required Approvals</label>
                 <input type="number" name="approvals" [(ngModel)]="protForm.requiredApprovals" min="0" max="10"
-                       class="ot-input w-full text-xs" />
+                       class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900" />
               </div>
             </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-foreground">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <label class="flex items-center space-x-2">
                 <input type="checkbox" name="blockDirect" [(ngModel)]="protForm.blockDirectPush" />
                 <span>Block direct pushes</span>
@@ -203,23 +203,23 @@ import {
             </div>
             <div class="flex items-center gap-3">
               <button type="submit"
-                      class="ot-btn small">
+                      class="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold cursor-pointer">
                 {{ editingProtection() ? 'Save Rule Changes' : 'Upsert Branch Protection' }}
               </button>
               @if (editingProtection(); as editing) {
-                <span class="text-muted-foreground">Editing <code class="code-font">{{ editing.pattern }}</code></span>
+                <span class="text-slate-500">Editing <code class="code-font">{{ editing.pattern }}</code></span>
                 <button type="button" (click)="cancelEditProtection()"
-                        class="text-muted-foreground hover:underline cursor-pointer">Cancel</button>
+                        class="text-slate-600 hover:underline cursor-pointer">Cancel</button>
               }
             </div>
           </form>
 
-          <div class="divide-y divide-border border border-border rounded">
+          <div class="divide-y divide-slate-200 border border-slate-200 rounded-lg">
             @for (bp of protections(); track bp.id) {
               <div class="px-3 py-2 flex items-center justify-between text-xs">
                 <div>
-                  <code class="code-font font-semibold text-foreground">{{ bp.pattern }}</code>
-                  <span class="text-muted-foreground ml-2">
+                  <code class="code-font font-semibold text-slate-900">{{ bp.pattern }}</code>
+                  <span class="text-slate-500 ml-2">
                     {{ bp.requiredApprovals }} approval(s)
                     {{ bp.requireCodeOwners ? '• CODEOWNERS' : '' }}
                     {{ bp.blockDirectPush ? '• No direct push' : '' }}
@@ -229,9 +229,9 @@ import {
                 </div>
                 <div class="flex items-center gap-3 shrink-0">
                   <button type="button" (click)="editProtection(bp)"
-                          class="text-foreground underline underline-offset-2 cursor-pointer">Edit</button>
+                          class="text-sky-700 hover:underline cursor-pointer">Edit</button>
                   <button type="button" (click)="deleteProtection(bp.id)"
-                          class="text-danger hover:underline cursor-pointer">Delete</button>
+                          class="text-rose-600 hover:underline cursor-pointer">Delete</button>
                 </div>
               </div>
             }
@@ -239,69 +239,69 @@ import {
         </div>
 
         <!-- 4. Built-in Pre-Receive Policy Hooks -->
-        <div class="bg-card px-3 sm:px-6 lg:px-8 py-2 space-y-2">
-          <h2 class="text-sm font-semibold text-foreground">4. Pre-Receive Policy Hooks</h2>
+        <div class="bg-white px-3 sm:px-6 lg:px-8 py-2 space-y-2">
+          <h2 class="text-sm font-semibold text-slate-900">4. Pre-Receive Policy Hooks</h2>
           <form (ngSubmit)="saveHooks()" class="space-y-3 text-xs">
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label class="block font-medium text-foreground mb-1">Commit Message Regex</label>
+                <label class="block font-medium text-slate-700 mb-1">Commit Message Regex</label>
                 <input type="text" name="commitRegex" [(ngModel)]="hooks().commitMsgRegex" placeholder="^(feat|fix|chore):"
-                       class="ot-input w-full text-xs code-font" />
+                       class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900 code-font" />
               </div>
               <div>
-                <label class="block font-medium text-foreground mb-1">Branch Name Regex</label>
+                <label class="block font-medium text-slate-700 mb-1">Branch Name Regex</label>
                 <input type="text" name="branchRegex" [(ngModel)]="hooks().branchNameRegex" placeholder="^(main|feature/.*)$"
-                       class="ot-input w-full text-xs code-font" />
+                       class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900 code-font" />
               </div>
             </div>
             <div>
-              <label class="block font-medium text-foreground mb-1">Max Blob File Size (Bytes, 0 = unlimited)</label>
+              <label class="block font-medium text-slate-700 mb-1">Max Blob File Size (Bytes, 0 = unlimited)</label>
               <input type="number" name="maxBytes" [(ngModel)]="hooks().maxFileSizeBytes"
-                     class="ot-input w-full text-xs" />
+                     class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900" />
             </div>
-            <label class="flex items-center space-x-2 text-foreground">
+            <label class="flex items-center space-x-2">
               <input type="checkbox" name="secretScan" [(ngModel)]="hooks().enableSecretScan" />
               <span>Block pushes containing GCP service account keys, AWS keys, private keys, or tokens</span>
             </label>
             <button type="submit"
-                    class="ot-btn small">
+                    class="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold cursor-pointer">
               Save Pre-Receive Policy
             </button>
           </form>
         </div>
 
         <!-- 5. Outbound Async Webhooks -->
-        <div class="bg-card px-3 sm:px-6 lg:px-8 py-2 space-y-2">
-          <h2 class="text-sm font-semibold text-foreground">5. Outbound Webhooks (HMAC-SHA256)</h2>
+        <div class="bg-white px-3 sm:px-6 lg:px-8 py-2 space-y-2">
+          <h2 class="text-sm font-semibold text-slate-900">5. Outbound Webhooks (HMAC-SHA256)</h2>
           <form (ngSubmit)="createWebhook()" class="space-y-2.5 text-xs">
             <input type="url" name="whUrl" [(ngModel)]="newWebhookUrl" required placeholder="https://ci.example.com/webhook"
-                   class="ot-input w-full text-xs" />
+                   class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900" />
             <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
               <input type="text" name="whSecret" [(ngModel)]="newWebhookSecret" placeholder="HMAC Secret"
-                     class="ot-input flex-1 text-xs" />
+                     class="flex-1 px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900" />
               <button type="submit"
-                      class="ot-btn small">
+                      class="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold cursor-pointer">
                 Add Webhook
               </button>
             </div>
           </form>
-          <div class="divide-y divide-border border border-border rounded">
+          <div class="divide-y divide-slate-200 border border-slate-200 rounded-lg">
             @for (wh of webhooks(); track wh.id) {
               <div class="px-3 py-2 flex items-center justify-between text-xs">
-                <span class="code-font truncate max-w-xs text-foreground">{{ wh.targetUrl }}</span>
+                <span class="code-font truncate max-w-xs">{{ wh.targetUrl }}</span>
                 <button type="button" (click)="deleteWebhook(wh.id)"
-                        class="text-danger hover:underline cursor-pointer">Delete</button>
+                        class="text-rose-600 hover:underline cursor-pointer">Delete</button>
               </div>
             }
           </div>
         </div>
 
         <!-- 6. CSR Pattern A Write-Through Mirror -->
-        <div class="bg-card px-3 sm:px-6 lg:px-8 py-2 space-y-2">
+        <div class="bg-white px-3 sm:px-6 lg:px-8 py-2 space-y-2">
           <div class="flex items-center justify-between">
-            <h2 class="text-sm font-semibold text-foreground">6. CSR Write-Through Mirror</h2>
+            <h2 class="text-sm font-semibold text-slate-900">6. CSR Write-Through Mirror</h2>
             @if (r.csrLastSyncStatus) {
-              <span class="badge" data-variant="warning">
+              <span class="px-2 py-0.5 text-[11px] rounded-full bg-amber-50 text-amber-800 border border-amber-200">
                 Status: {{ r.csrLastSyncStatus }}
               </span>
             }
@@ -309,28 +309,28 @@ import {
           <form (ngSubmit)="saveCSRMirror()" class="space-y-3 text-xs">
             <div class="grid grid-cols-2 gap-3">
               <div>
-                <label class="block font-medium text-foreground mb-1">GCP Project ID</label>
+                <label class="block font-medium text-slate-700 mb-1">GCP Project ID</label>
                 <input type="text" name="csrProj" [(ngModel)]="r.csrProject" placeholder="my-gcp-project"
-                       class="ot-input w-full text-xs" />
+                       class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900" />
               </div>
               <div>
-                <label class="block font-medium text-foreground mb-1">CSR Repo Name</label>
+                <label class="block font-medium text-slate-700 mb-1">CSR Repo Name</label>
                 <input type="text" name="csrRepo" [(ngModel)]="r.csrRepoName" placeholder="my-csr-repo"
-                       class="ot-input w-full text-xs" />
+                       class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900" />
               </div>
             </div>
-            <label class="flex items-center space-x-2 text-foreground">
+            <label class="flex items-center space-x-2">
               <input type="checkbox" name="csrMirror" [(ngModel)]="r.csrWriteThroughMirror" />
               <span>Automatically <code class="code-font">git push --mirror</code> to CSR after every push or PR merge</span>
             </label>
             <div class="flex items-center space-x-2">
               <button type="submit"
-                      class="ot-btn small">
+                      class="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold cursor-pointer">
                 Save CSR Mirror Config
               </button>
               @if (r.csrProject && r.csrRepoName) {
                 <button type="button" (click)="syncCSRNow()"
-                        class="ot-btn outline small">
+                        class="px-3.5 py-2 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-semibold cursor-pointer">
                   Sync Now
                 </button>
               }

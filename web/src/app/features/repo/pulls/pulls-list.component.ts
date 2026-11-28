@@ -11,73 +11,68 @@ import { PullRequest } from '../../../core/models/api.models';
   template: `
     <div>
       <!-- Status Tabs & New PR Button -->
-      <div class="bg-card border-b border-border px-3 sm:px-6 lg:px-8 py-1.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-        <div class="ot-tablist text-xs overflow-x-auto">
+      <div class="bg-white border-b border-slate-200 px-3 sm:px-6 lg:px-8 py-1.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div class="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs overflow-x-auto">
           <button type="button" (click)="setStatus('open')"
-                  [class.is-active]="statusFilter() === 'open'"
-                  class="ot-tab">
+                  [class]="statusFilter() === 'open' ? 'bg-white text-slate-900 shadow-2xs font-semibold px-3 py-1.5 rounded-md' : 'text-slate-600 hover:text-slate-900 px-3 py-1.5 rounded-md cursor-pointer'">
             Open
           </button>
           <button type="button" (click)="setStatus('merged')"
-                  [class.is-active]="statusFilter() === 'merged'"
-                  class="ot-tab">
+                  [class]="statusFilter() === 'merged' ? 'bg-white text-slate-900 shadow-2xs font-semibold px-3 py-1.5 rounded-md' : 'text-slate-600 hover:text-slate-900 px-3 py-1.5 rounded-md cursor-pointer'">
             Merged
           </button>
           <button type="button" (click)="setStatus('closed')"
-                  [class.is-active]="statusFilter() === 'closed'"
-                  class="ot-tab">
+                  [class]="statusFilter() === 'closed' ? 'bg-white text-slate-900 shadow-2xs font-semibold px-3 py-1.5 rounded-md' : 'text-slate-600 hover:text-slate-900 px-3 py-1.5 rounded-md cursor-pointer'">
             Closed
           </button>
           <button type="button" (click)="setStatus('all')"
-                  [class.is-active]="statusFilter() === 'all'"
-                  class="ot-tab">
+                  [class]="statusFilter() === 'all' ? 'bg-white text-slate-900 shadow-2xs font-semibold px-3 py-1.5 rounded-md' : 'text-slate-600 hover:text-slate-900 px-3 py-1.5 rounded-md cursor-pointer'">
             All
           </button>
         </div>
 
         <a [routerLink]="['/r', owner(), repoName(), 'compare']"
-           class="ot-btn small">
+           class="inline-flex items-center justify-center px-3.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold transition">
           + New Pull Request
         </a>
       </div>
 
       @if (loading()) {
-        <div class="bg-card border-b border-border px-3 sm:px-6 lg:px-8 py-2 text-xs text-muted-foreground">
+        <div class="bg-white border-b border-slate-200 px-3 sm:px-6 lg:px-8 py-2 text-xs text-slate-500">
           Loading pull requests...
         </div>
       } @else if (pulls().length === 0) {
-        <div class="bg-card border-b border-border px-3 sm:px-6 lg:px-8 py-2 space-y-0.5">
-          <div class="text-foreground font-medium text-sm">No {{ statusFilter() }} pull requests</div>
-          <p class="text-xs text-muted-foreground">Compare two branches to open a new pull request.</p>
+        <div class="bg-white border-b border-slate-200 px-3 sm:px-6 lg:px-8 py-2 space-y-0.5">
+          <div class="text-slate-800 font-medium text-sm">No {{ statusFilter() }} pull requests</div>
+          <p class="text-xs text-slate-500">Compare two branches to open a new pull request.</p>
         </div>
       } @else {
-        <div class="bg-card border-b border-border divide-y divide-border">
+        <div class="bg-white border-b border-slate-200 divide-y divide-slate-100">
           @for (pr of pulls(); track pr.number) {
-            <div class="px-3 sm:px-6 lg:px-8 py-2 hover:bg-faint transition flex flex-col sm:flex-row sm:items-start justify-between gap-1 sm:gap-4">
+            <div class="px-3 sm:px-6 lg:px-8 py-1.5 hover:bg-slate-50 transition flex flex-col sm:flex-row sm:items-start justify-between gap-1 sm:gap-4">
               <div class="space-y-0.5 min-w-0">
                 <div class="flex items-center flex-wrap gap-2">
-                  <span class="badge shrink-0"
-                        [attr.data-variant]="pr.status === 'open' ? 'success' : (pr.status === 'merged' ? 'secondary' : null)"
-                        [class.outline]="pr.status !== 'open' && pr.status !== 'merged'">
+                  <span class="px-2 py-0.5 text-[11px] rounded-full font-semibold border shrink-0"
+                        [class]="pr.status === 'open' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : (pr.status === 'merged' ? 'bg-purple-50 text-purple-700 border-purple-200' : 'bg-slate-100 text-slate-600 border-slate-200')">
                     {{ pr.status | uppercase }}
                   </span>
                   <a [routerLink]="['/r', owner(), repoName(), 'pulls', pr.number]"
-                     class="text-sm font-semibold text-foreground hover:underline break-words">
+                     class="text-sm font-semibold text-slate-900 hover:text-sky-600 break-words">
                     #{{ pr.number }} {{ pr.title }}
                   </a>
                   @if (pr.hasConflicts && pr.status === 'open') {
-                    <span class="badge shrink-0" data-variant="danger">
+                    <span class="px-2 py-0.5 text-[10px] rounded-full bg-rose-50 text-rose-700 border border-rose-200 font-medium shrink-0">
                       Merge Conflict
                     </span>
                   }
                 </div>
-                <div class="text-xs text-muted-foreground flex items-center flex-wrap gap-1.5 sm:gap-2">
-                  <span class="truncate max-w-[200px]">Opened by <strong class="text-foreground">{{ pr.authorEmail }}</strong></span>
+                <div class="text-xs text-slate-500 flex items-center flex-wrap gap-1.5 sm:gap-2">
+                  <span class="truncate max-w-[200px]">Opened by <strong class="text-slate-700">{{ pr.authorEmail }}</strong></span>
                   <span>•</span>
-                  <span class="code-font text-foreground">{{ shortRef(pr.sourceBranch) }} → {{ shortRef(pr.targetBranch) }}</span>
+                  <span class="code-font text-slate-700">{{ shortRef(pr.sourceBranch) }} → {{ shortRef(pr.targetBranch) }}</span>
                 </div>
               </div>
-              <div class="text-left sm:text-right text-xs text-muted-foreground shrink-0 flex sm:flex-col items-center sm:items-end gap-2 sm:gap-0.5">
+              <div class="text-left sm:text-right text-xs text-slate-500 shrink-0 flex sm:flex-col items-center sm:items-end gap-2 sm:gap-0.5">
                 <span>{{ pr.approvalCount }} approval(s)</span>
                 <span>{{ pr.updatedAt | date:'short' }}</span>
               </div>

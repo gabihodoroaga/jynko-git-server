@@ -1,6 +1,5 @@
 import {
   Component,
-  DestroyRef,
   ElementRef,
   HostListener,
   OnInit,
@@ -36,11 +35,11 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
 
     <!-- Session Expired Alert Banner (IAP / OIDC 401 Detection) -->
     @if (auth.sessionExpired()) {
-      <div role="alert" data-variant="danger"
-           class="ot-banner px-3 sm:px-4 py-2.5 text-xs">
+      <div role="alert"
+           class="bg-rose-50 border-b border-rose-200 px-3 sm:px-4 py-2.5 text-xs text-rose-950">
         <div class="w-full flex flex-wrap items-center justify-between gap-2.5">
           <div class="flex items-center space-x-2 min-w-0">
-            <svg aria-hidden="true" class="w-4 h-4 text-danger shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg aria-hidden="true" class="w-4 h-4 text-rose-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                     d="M12 9v2m0 4h.01M5.07 19h13.86c1.54 0 2.5-1.67 1.73-3L13.73 4c-.77-1.33-2.69-1.33-3.46 0L3.34 16c-.77 1.33.19 3 1.73 3z"></path>
             </svg>
@@ -52,27 +51,25 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
             @if (auth.isDevAuthMode()) {
               <button type="button"
                       (click)="openSwitchUserModal($event)"
-                      data-variant="danger"
-                      class="ot-btn xs">
+                      class="min-h-7 px-3 py-1 bg-rose-600 hover:bg-rose-500 text-white font-semibold rounded-md shadow-xs transition cursor-pointer">
                 Choose Dev User
               </button>
             } @else {
               <button type="button"
                       (click)="auth.reauthenticateSession()"
-                      data-variant="danger"
-                      class="ot-btn xs">
+                      class="min-h-7 px-3 py-1 bg-rose-600 hover:bg-rose-500 text-white font-semibold rounded-md shadow-xs transition cursor-pointer">
                 Sign in again
               </button>
               <button type="button"
                       (click)="auth.switchGoogleAccount()"
-                      class="ot-btn outline xs">
+                      class="min-h-7 px-3 py-1 bg-white hover:bg-rose-100 text-rose-900 border border-rose-300 font-medium rounded-md transition cursor-pointer">
                 Switch account
               </button>
             }
             <button type="button"
                     (click)="auth.state.dismissSessionExpired()"
                     aria-label="Dismiss session expiration alert"
-                    class="ot-btn ghost xs">
+                    class="min-h-7 px-2 py-1 text-rose-800 hover:text-rose-950 hover:bg-rose-100 font-medium rounded-md transition cursor-pointer">
               Dismiss
             </button>
           </div>
@@ -83,19 +80,19 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
     <!-- Top Inline Update Notification Banner -->
     @if (pwa.updateAvailable()) {
       <div role="region" aria-label="Application update notification"
-           class="ot-banner px-3 sm:px-4 py-2 text-xs">
+           class="bg-sky-50 border-b border-sky-200 px-3 sm:px-4 py-2 text-xs text-sky-950">
         <div class="w-full flex flex-wrap items-center justify-between gap-2.5">
           <div class="flex items-center space-x-2 min-w-0">
-            <span class="inline-flex h-2 w-2 rounded-full bg-primary shrink-0" aria-hidden="true"></span>
+            <span class="inline-flex h-2 w-2 rounded-full bg-sky-600 shrink-0" aria-hidden="true"></span>
             @if (pwa.serverUpdateAvailable() && pwa.latestVersion(); as latest) {
               <span class="font-medium">
                 New version <strong class="font-semibold font-mono">v{{ latest.version }}</strong>
                 @if (latest.commit && latest.commit !== 'dev') {
-                  <span class="text-muted-foreground font-mono">({{ latest.commit }})</span>
+                  <span class="text-sky-800 font-mono">({{ latest.commit }})</span>
                 }
                 is available
                 @if (pwa.currentVersion(); as cur) {
-                  <span class="text-muted-foreground hidden sm:inline">(running v{{ cur.version }})</span>
+                  <span class="text-sky-700 hidden sm:inline">(running v{{ cur.version }})</span>
                 }.
               </span>
             } @else {
@@ -106,13 +103,13 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
             <button type="button"
                     (click)="pwa.applyUpdate()"
                     [disabled]="pwa.reloading()"
-                    class="ot-btn xs">
+                    class="min-h-6 px-3 py-1 bg-sky-600 hover:bg-sky-500 disabled:opacity-60 text-white font-semibold rounded-md shadow-xs transition cursor-pointer">
               {{ pwa.reloading() ? 'Reloading…' : 'Reload' }}
             </button>
             <button type="button"
                     (click)="pwa.dismissUpdate()"
                     aria-label="Dismiss update notification"
-                    class="ot-btn ghost xs">
+                    class="min-h-6 px-2.5 py-1 text-sky-800 hover:text-sky-950 hover:bg-sky-100 font-medium rounded-md transition cursor-pointer">
               Later
             </button>
           </div>
@@ -121,9 +118,9 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
     }
 
     @if (pwa.isOffline()) {
-      <div role="status" data-variant="warning"
-           class="ot-banner px-4 py-1.5 text-xs flex items-center justify-center space-x-2">
-        <svg aria-hidden="true" class="w-4 h-4 text-warning shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <div role="status"
+           class="bg-amber-50 border-b border-amber-200 px-4 py-1.5 text-xs text-amber-900 flex items-center justify-center space-x-2">
+        <svg aria-hidden="true" class="w-4 h-4 text-amber-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                 d="M18.364 5.636a9 9 0 010 12.728m0 0l-2.829-2.829m2.829 2.829L21 21M15.536 8.464a5 5 0 010 7.072m0 0l-2.829-2.829m-4.243 4.243a9 9 0 01-2.828-6.364m0 0L3 3m2.636-2.636a5 5 0 017.072 0"></path>
         </svg>
@@ -132,15 +129,15 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
     }
 
     <!-- Sticky Mobile & Desktop Responsive Header -->
-    <header data-topnav class="sticky top-0 z-30 pt-[env(safe-area-inset-top)]">
+    <header class="border-b border-slate-200 bg-white sticky top-0 z-30 shadow-xs pt-[env(safe-area-inset-top)]">
       <div class="w-full px-3 sm:px-6 lg:px-8 h-14 flex items-center justify-between gap-3">
-        <!-- Logo & Breadcrumb -->
+        <!-- Logo, Title & Version Badge -->
         <div class="flex items-center space-x-2.5 sm:space-x-4 min-w-0">
           <a routerLink="/" (click)="mobileMenuOpen.set(false)"
              aria-label="jynko Git Server home" title="jynko Git Server"
              data-testid="app-home-icon"
-             class="flex items-center text-foreground hover:opacity-80 transition shrink-0">
-            <span class="inline-flex items-center justify-center w-8 h-8 rounded bg-primary text-primary-foreground shrink-0">
+             class="flex items-center text-slate-900 hover:text-sky-600 transition shrink-0">
+            <span class="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-sky-50 border border-sky-200 text-sky-600 shrink-0">
               <svg aria-hidden="true" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                   d="M8 9l3 3-3 3m5 0h3M5 20h14a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"></path>
@@ -159,7 +156,7 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
                        [attr.title]="activeRepoTitle()"
                        aria-current="page"
                        data-testid="breadcrumb-repo"
-                       class="px-1.5 py-1 font-semibold text-foreground hover:underline transition truncate min-w-0"><span class="font-normal text-muted-foreground">{{ r.owner }}</span><span class="text-faint-foreground font-normal px-0.5">/</span>{{ r.repo }}</a>
+                       class="px-1.5 py-1 font-semibold text-slate-900 hover:text-sky-600 transition truncate min-w-0"><span class="font-normal text-slate-600">{{ r.owner }}</span><span class="text-slate-400 font-normal px-0.5">/</span>{{ r.repo }}</a>
                     @if (activeRepoDetails(); as repo) {
                       <app-repo-badges [repository]="repo" [role]="repoCtx.role()"></app-repo-badges>
                     }
@@ -169,7 +166,7 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
                     <a routerLink="/"
                        aria-current="page"
                        data-testid="breadcrumb-home"
-                       class="px-1.5 py-1 rounded transition text-foreground font-semibold">
+                       class="px-1.5 py-1 rounded-md transition text-slate-900 font-semibold">
                       Repositories
                     </a>
                   </li>
@@ -180,7 +177,7 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
         </div>
 
         <!-- Right Side Header Controls -->
-        <div class="flex items-center space-x-1.5 sm:space-x-2 text-xs shrink-0">
+        <div class="flex items-center space-x-1.5 sm:space-x-3 text-xs shrink-0">
           <!-- Refresh Button (installed PWA only: no browser reload control is available there) -->
           @if (pwa.isStandalone()) {
             <button type="button"
@@ -188,7 +185,7 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
                     [disabled]="pwa.reloading()"
                     [attr.aria-label]="pwa.reloading() ? 'Refreshing…' : 'Refresh page'"
                     title="Refresh (or pull down from the top of the page)"
-                    class="ot-btn outline icon">
+                    class="inline-flex items-center justify-center min-h-8 min-w-8 p-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 border border-slate-200 disabled:opacity-60 transition cursor-pointer">
               <svg aria-hidden="true" class="w-4 h-4" [class.animate-spin]="pwa.reloading()" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                       d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path>
@@ -200,7 +197,7 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
           @if (pwa.canInstall()) {
             <button type="button"
                     (click)="installApp()"
-                    class="ot-btn outline small hidden sm:inline-flex">
+                    class="hidden sm:inline-flex items-center space-x-1.5 min-h-8 px-3 py-1.5 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 font-medium shadow-xs transition cursor-pointer">
               <svg aria-hidden="true" class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                       d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
@@ -221,16 +218,16 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
                     (pointerdown)="onMenuTriggerPointerDown($event)"
                     (click)="onMenuTriggerClick($event)"
                     (keydown)="onMenuTriggerKeydown($event)"
-                    class="account-menu-trigger ot-btn outline small hidden md:inline-flex">
+                    class="account-menu-trigger hidden md:inline-flex items-center space-x-2 min-h-8 px-3 py-1.5 rounded-full bg-slate-100 hover:bg-slate-200/80 border border-slate-200 text-slate-700 transition cursor-pointer">
               <span class="w-2 h-2 rounded-full shrink-0"
-                    [class.bg-warning]="me.allowDevAuth"
-                    [class.bg-success]="!me.allowDevAuth"
+                    [class.bg-amber-500]="me.allowDevAuth"
+                    [class.bg-sky-500]="!me.allowDevAuth"
                     aria-hidden="true"></span>
               <span class="font-medium truncate max-w-[140px] lg:max-w-[180px]">{{ me.email }}</span>
               @if (me.allowDevAuth) {
-                <span class="badge" data-variant="warning">DEV</span>
+                <span class="px-1.5 py-0.2 text-[10px] rounded bg-amber-100 text-amber-800 font-semibold">DEV</span>
               }
-              <svg aria-hidden="true" class="w-3.5 h-3.5 text-muted-foreground shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <svg aria-hidden="true" class="w-3.5 h-3.5 text-slate-500 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path>
               </svg>
             </button>
@@ -239,16 +236,21 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
                  id="user-account-menu"
                  [attr.popover]="'auto'"
                  (toggle)="onAccountPopoverToggle($event)"
-                 class="account-menu-popover w-72 rounded border border-border bg-card shadow-md p-1 text-foreground z-50">
-              <div class="px-3 py-2 border-b border-border mb-1">
+                 class="account-menu-popover w-72 rounded-xl border border-slate-200 bg-white shadow-xl p-1.5 text-slate-900 z-50">
+              <div class="px-3 py-2 border-b border-slate-100 mb-1">
                 <div class="flex items-center justify-between gap-2">
-                  <span class="text-[11px] font-medium text-muted-foreground">Signed in as</span>
-                  <span class="badge"
-                        [attr.data-variant]="me.allowDevAuth ? 'warning' : 'secondary'">
+                  <span class="text-[11px] font-medium text-slate-500">Signed in as</span>
+                  <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold border"
+                        [class.bg-amber-50]="me.allowDevAuth"
+                        [class.text-amber-800]="me.allowDevAuth"
+                        [class.border-amber-200]="me.allowDevAuth"
+                        [class.bg-sky-50]="!me.allowDevAuth"
+                        [class.text-sky-800]="!me.allowDevAuth"
+                        [class.border-sky-200]="!me.allowDevAuth">
                     {{ authModeLabel(me.authMode, me.allowDevAuth) }}
                   </span>
                 </div>
-                <p class="text-xs font-semibold text-foreground truncate mt-0.5">{{ me.email }}</p>
+                <p class="text-xs font-semibold text-slate-900 truncate mt-0.5">{{ me.email }}</p>
               </div>
 
               <!-- Nested focusgroup inside popover so Chromium preserves focusgroup keyboard navigation -->
@@ -261,8 +263,8 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
                 @if (me.allowDevAuth) {
                   <button type="button"
                           (click)="openSwitchUserModal($event)"
-                          class="w-full min-h-9 px-3 py-2 rounded text-left text-xs font-medium text-foreground hover:bg-accent flex items-center space-x-2.5 transition cursor-pointer">
-                    <svg aria-hidden="true" class="w-4 h-4 text-muted-foreground shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          class="w-full min-h-9 px-3 py-2 rounded-lg text-left text-xs font-medium text-slate-700 hover:bg-slate-100 flex items-center space-x-2.5 transition cursor-pointer">
+                    <svg aria-hidden="true" class="w-4 h-4 text-slate-500 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                             d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"></path>
                     </svg>
@@ -272,8 +274,8 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
                   @if (auth.activeDevOverride() && me.email !== auth.defaultDevEmail()) {
                     <button type="button"
                             (click)="resetToDefaultDevUser($event)"
-                            class="w-full min-h-9 px-3 py-2 rounded text-left text-xs font-medium text-foreground hover:bg-accent flex items-center space-x-2.5 transition cursor-pointer">
-                      <svg aria-hidden="true" class="w-4 h-4 text-muted-foreground shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            class="w-full min-h-9 px-3 py-2 rounded-lg text-left text-xs font-medium text-slate-700 hover:bg-slate-100 flex items-center space-x-2.5 transition cursor-pointer">
+                      <svg aria-hidden="true" class="w-4 h-4 text-slate-500 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                               d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path>
                       </svg>
@@ -286,8 +288,8 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
                   <button type="button"
                           (click)="handleSignOut($event)"
                           [disabled]="auth.actionInProgress()"
-                          class="w-full min-h-9 px-3 py-2 rounded text-left text-xs font-medium text-danger hover:bg-accent disabled:opacity-60 flex items-center space-x-2.5 transition cursor-pointer">
-                    <svg aria-hidden="true" class="w-4 h-4 text-danger shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          class="w-full min-h-9 px-3 py-2 rounded-lg text-left text-xs font-medium text-rose-700 hover:bg-rose-50 disabled:opacity-60 flex items-center space-x-2.5 transition cursor-pointer">
+                    <svg aria-hidden="true" class="w-4 h-4 text-rose-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                             d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"></path>
                     </svg>
@@ -297,8 +299,8 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
                   <button type="button"
                           (click)="handleSwitchGoogleAccount($event)"
                           [disabled]="auth.actionInProgress()"
-                          class="w-full min-h-9 px-3 py-2 rounded text-left text-xs font-medium text-foreground hover:bg-accent disabled:opacity-60 flex items-center space-x-2.5 transition cursor-pointer">
-                    <svg aria-hidden="true" class="w-4 h-4 text-muted-foreground shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          class="w-full min-h-9 px-3 py-2 rounded-lg text-left text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-60 flex items-center space-x-2.5 transition cursor-pointer">
+                    <svg aria-hidden="true" class="w-4 h-4 text-slate-500 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                             d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"></path>
                     </svg>
@@ -310,8 +312,8 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
                   <button type="button"
                           (click)="handleSignOut($event)"
                           [disabled]="auth.actionInProgress()"
-                          class="w-full min-h-9 px-3 py-2 rounded text-left text-xs font-medium text-danger hover:bg-accent disabled:opacity-60 flex items-center space-x-2.5 transition cursor-pointer">
-                    <svg aria-hidden="true" class="w-4 h-4 text-danger shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          class="w-full min-h-9 px-3 py-2 rounded-lg text-left text-xs font-medium text-rose-700 hover:bg-rose-50 disabled:opacity-60 flex items-center space-x-2.5 transition cursor-pointer">
+                    <svg aria-hidden="true" class="w-4 h-4 text-rose-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                             d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"></path>
                     </svg>
@@ -321,8 +323,8 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
                   <button type="button"
                           (click)="handleSignOutGoogleCompletely($event)"
                           [disabled]="auth.actionInProgress()"
-                          class="w-full min-h-9 px-3 py-2 rounded text-left text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-60 flex items-center space-x-2.5 transition cursor-pointer">
-                    <svg aria-hidden="true" class="w-4 h-4 text-faint-foreground shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          class="w-full min-h-9 px-3 py-2 rounded-lg text-left text-xs font-medium text-slate-600 hover:bg-slate-100 disabled:opacity-60 flex items-center space-x-2.5 transition cursor-pointer">
+                    <svg aria-hidden="true" class="w-4 h-4 text-slate-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                             d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"></path>
                     </svg>
@@ -334,38 +336,20 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
           } @else if (auth.devSignedOut()) {
             <button type="button"
                     (click)="openSwitchUserModal($event)"
-                    class="ot-btn small hidden md:inline-flex">
+                    class="hidden md:inline-flex items-center space-x-1.5 min-h-8 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold shadow-xs transition cursor-pointer">
               <span>Sign in (Dev)</span>
             </button>
           }
-
-          <!-- Color Theme Toggle Button -->
-          <button type="button"
-                  (click)="toggleTheme()"
-                  data-testid="theme-toggle"
-                  aria-label="Switch color theme"
-                  title="Switch light / dark theme"
-                  class="ot-btn outline icon">
-            <svg aria-hidden="true" class="theme-icon-sun w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-              <circle cx="12" cy="12" r="5"/>
-              <line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/>
-              <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/>
-              <line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/>
-              <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>
-            </svg>
-            <svg aria-hidden="true" class="theme-icon-moon w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
-            </svg>
-          </button>
 
           <!-- App & Version Details Modal Button -->
           <button type="button"
                   (click)="openPwaModal()"
                   aria-label="Application and version details"
-                  class="ot-btn outline icon relative">
+                  class="min-h-8 min-w-8 p-1.5 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 border border-slate-200 transition cursor-pointer relative inline-flex items-center justify-center">
             @if (pwa.isStandalone()) {
-              <span class="inline-flex items-center space-x-1 text-[10px] font-medium text-success px-0.5">
-                <span class="w-1.5 h-1.5 rounded-full bg-success" aria-hidden="true"></span>
+              <span class="inline-flex items-center space-x-1 text-[11px] font-medium text-emerald-700 px-0.5">
+                <span class="w-1.5 h-1.5 rounded-full bg-emerald-500" aria-hidden="true"></span>
+                <span class="hidden sm:inline">PWA</span>
               </span>
             } @else {
               <svg aria-hidden="true" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -374,7 +358,7 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
               </svg>
             }
             @if (pwa.hasPendingUpdate()) {
-              <span class="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-primary ring-2 ring-background" aria-hidden="true"></span>
+              <span class="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-sky-600 ring-2 ring-white" aria-hidden="true"></span>
             }
           </button>
 
@@ -383,7 +367,7 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
                   (click)="mobileMenuOpen.set(!mobileMenuOpen())"
                   [attr.aria-expanded]="mobileMenuOpen()"
                   aria-label="Toggle navigation menu"
-                  class="md:hidden ot-btn outline icon">
+                  class="md:hidden min-h-8 min-w-8 p-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 border border-slate-200 transition cursor-pointer inline-flex items-center justify-center">
             @if (mobileMenuOpen()) {
               <svg aria-hidden="true" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
@@ -399,36 +383,36 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
 
       <!-- Mobile Dropdown Navigation Menu -->
       @if (mobileMenuOpen()) {
-        <div class="md:hidden border-t border-border bg-card px-4 py-3 space-y-2.5 shadow-md">
+        <div class="md:hidden border-t border-slate-200 bg-white px-4 py-3 space-y-2.5 shadow-lg">
           @if (!auth.devSignedOut()) {
             <nav aria-label="Mobile" class="space-y-1">
-              <a routerLink="/" [routerLinkActiveOptions]="{ exact: true }" routerLinkActive="bg-accent text-foreground font-semibold"
+              <a routerLink="/" [routerLinkActiveOptions]="{ exact: true }" routerLinkActive="bg-sky-50 text-sky-700 font-semibold"
                  (click)="mobileMenuOpen.set(false)"
-                 class="flex items-center space-x-2.5 px-3 py-2.5 rounded text-muted-foreground hover:bg-accent hover:text-foreground transition text-sm">
-                <svg aria-hidden="true" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                 class="flex items-center space-x-2.5 px-3 py-2.5 rounded-lg text-slate-700 hover:bg-slate-50 transition text-sm">
+                <svg aria-hidden="true" class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"></path>
                 </svg>
                 <span>Repositories</span>
               </a>
-              <a routerLink="/csr/import" routerLinkActive="bg-accent text-foreground font-semibold"
+              <a routerLink="/csr/import" routerLinkActive="bg-sky-50 text-sky-700 font-semibold"
                  (click)="mobileMenuOpen.set(false)"
-                 class="flex items-center justify-between px-3 py-2.5 rounded text-muted-foreground hover:bg-accent hover:text-foreground transition text-sm">
+                 class="flex items-center justify-between px-3 py-2.5 rounded-lg text-slate-700 hover:bg-slate-50 transition text-sm">
                 <div class="flex items-center space-x-2.5">
-                  <svg aria-hidden="true" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <svg aria-hidden="true" class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"></path>
                   </svg>
                   <span>CSR Migration Hub</span>
                 </div>
-                <span class="badge" data-variant="warning">Mirror</span>
+                <span class="px-2 py-0.5 text-[10px] rounded-full bg-amber-50 text-amber-700 border border-amber-200 font-medium">Mirror</span>
               </a>
             </nav>
           }
 
           @if (pwa.canInstall()) {
-            <div class="pt-2 border-t border-border">
+            <div class="pt-2 border-t border-slate-100">
               <button type="button"
                       (click)="installApp()"
-                      class="ot-btn outline small w-full">
+                      class="w-full min-h-10 py-2.5 px-3 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 text-xs font-semibold flex items-center justify-center space-x-1.5 transition cursor-pointer">
                 <svg aria-hidden="true" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                         d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
@@ -439,30 +423,35 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
           }
 
           @if (user(); as me) {
-            <div class="pt-2.5 border-t border-border space-y-2">
-              <div class="flex items-center justify-between text-xs text-muted-foreground px-3 py-1">
+            <div class="pt-2.5 border-t border-slate-100 space-y-2">
+              <div class="flex items-center justify-between text-xs text-slate-600 px-3 py-1">
                 <span class="inline-flex items-center space-x-1.5">
                   <span>Signed in</span>
-                  <span class="badge"
-                        [attr.data-variant]="me.allowDevAuth ? 'warning' : 'secondary'">
+                  <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold border"
+                        [class.bg-amber-50]="me.allowDevAuth"
+                        [class.text-amber-800]="me.allowDevAuth"
+                        [class.border-amber-200]="me.allowDevAuth"
+                        [class.bg-sky-50]="!me.allowDevAuth"
+                        [class.text-sky-800]="!me.allowDevAuth"
+                        [class.border-sky-200]="!me.allowDevAuth">
                     {{ authModeLabel(me.authMode, me.allowDevAuth) }}
                   </span>
                 </span>
-                <span class="font-semibold text-foreground truncate max-w-[180px]">{{ me.email }}</span>
+                <span class="font-semibold text-slate-800 truncate max-w-[180px]">{{ me.email }}</span>
               </div>
 
               <div class="grid grid-cols-2 gap-2 px-1">
                 @if (me.allowDevAuth) {
                   <button type="button"
                           (click)="openSwitchUserModal($event)"
-                          class="ot-btn outline small">
+                          class="min-h-10 px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-medium transition cursor-pointer">
                     Switch User…
                   </button>
                 } @else {
                   <button type="button"
                           (click)="handleSwitchGoogleAccount($event)"
                           [disabled]="auth.actionInProgress()"
-                          class="ot-btn outline small">
+                          class="min-h-10 px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 disabled:opacity-60 text-slate-800 text-xs font-medium transition cursor-pointer">
                     Switch Account
                   </button>
                 }
@@ -470,17 +459,16 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
                 <button type="button"
                         (click)="handleSignOut($event)"
                         [disabled]="auth.actionInProgress()"
-                        data-variant="danger"
-                        class="ot-btn outline small">
+                        class="min-h-10 px-3 py-2 rounded-lg bg-rose-50 hover:bg-rose-100 disabled:opacity-60 text-rose-700 border border-rose-200 text-xs font-medium transition cursor-pointer">
                   Sign out
                 </button>
               </div>
             </div>
           } @else if (auth.devSignedOut()) {
-            <div class="pt-2 border-t border-border">
+            <div class="pt-2 border-t border-slate-100">
               <button type="button"
                       (click)="openSwitchUserModal($event)"
-                      class="ot-btn small w-full">
+                      class="w-full min-h-10 py-2.5 px-3 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold transition cursor-pointer">
                 Sign in (Local Dev)
               </button>
             </div>
@@ -494,16 +482,16 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
           data-testid="app-main"
           [class]="activeRepo() || isHome() ? 'pb-[env(safe-area-inset-bottom)]' : 'px-3 sm:px-6 lg:px-8 py-4 sm:py-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))]'">
       @if (auth.devSignedOut()) {
-        <div class="max-w-md mx-auto my-10 card p-6 sm:p-8 text-center space-y-5">
-          <div class="w-12 h-12 mx-auto rounded bg-muted border border-border flex items-center justify-center text-warning">
+        <div class="max-w-md mx-auto my-10 bg-white rounded-2xl border border-slate-200 shadow-xs p-6 sm:p-8 text-center space-y-5">
+          <div class="w-12 h-12 mx-auto rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-700">
             <svg aria-hidden="true" class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                     d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"></path>
             </svg>
           </div>
           <div class="space-y-1.5">
-            <h1 class="text-lg font-semibold text-foreground">Signed out of Local Dev Session</h1>
-            <p class="text-xs text-muted-foreground leading-relaxed">
+            <h1 class="text-lg font-bold text-slate-900">Signed out of Local Dev Session</h1>
+            <p class="text-xs text-slate-600 leading-relaxed">
               This browser tab is signed out. Sign back in with the default local account or choose another developer identity to test repository permissions and pull requests.
             </p>
           </div>
@@ -512,14 +500,14 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
             <button type="button"
                     (click)="quickSignInDev(null)"
                     [disabled]="auth.actionInProgress()"
-                    class="ot-btn small w-full">
+                    class="w-full min-h-10 px-4 py-2.5 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-60 text-white text-xs font-semibold shadow-xs transition cursor-pointer">
               Sign in as {{ auth.defaultDevEmail() }} (Default)
             </button>
 
             <button type="button"
                     (click)="openSwitchUserModal($event)"
                     [disabled]="auth.actionInProgress()"
-                    class="ot-btn outline small w-full">
+                    class="w-full min-h-10 px-4 py-2.5 rounded-lg bg-slate-100 hover:bg-slate-200 disabled:opacity-60 text-slate-800 text-xs font-medium transition cursor-pointer">
               Sign in as another user…
             </button>
           </div>
@@ -534,27 +522,27 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
             aria-labelledby="switch-user-dialog-title"
             (close)="onSwitchUserDialogClosed()"
             (click)="onSwitchDialogBackdropClick($event)"
-            class="m-auto max-w-md w-[calc(100%-2rem)] p-0">
+            class="m-auto rounded-xl shadow-xl border border-slate-200 max-w-md w-[calc(100%-2rem)] p-0 bg-white text-slate-900">
       <div class="p-5 sm:p-6">
         <div class="flex items-start justify-between mb-4">
           <div class="flex items-center space-x-3">
-            <div class="w-10 h-10 rounded bg-muted border border-border flex items-center justify-center text-warning shrink-0">
+            <div class="w-10 h-10 rounded-lg bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-700 shrink-0">
               <svg aria-hidden="true" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                       d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"></path>
               </svg>
             </div>
             <div>
-              <h2 id="switch-user-dialog-title" class="text-base font-semibold text-foreground">
+              <h2 id="switch-user-dialog-title" class="text-base font-semibold text-slate-900">
                 {{ auth.devSignedOut() ? 'Sign in (Local Dev Mode)' : 'Switch Local Dev User' }}
               </h2>
-              <p class="text-xs text-muted-foreground">Tab-isolated identity via <span class="code-font">X-Dev-User-Email</span></p>
+              <p class="text-xs text-slate-500">Tab-isolated identity via <span class="code-font">X-Dev-User-Email</span></p>
             </div>
           </div>
           <button type="button"
                   (click)="closeSwitchUserModal()"
                   aria-label="Close switch user dialog"
-                  class="ot-btn ghost icon">
+                  class="min-h-8 min-w-8 text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-100 transition cursor-pointer inline-flex items-center justify-center">
             <svg aria-hidden="true" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
             </svg>
@@ -563,17 +551,23 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
 
         @if (quickPickDevEmails().length > 0) {
           <div class="mb-4">
-            <p class="text-xs font-medium text-foreground mb-2">Quick switch</p>
+            <p class="text-xs font-medium text-slate-700 mb-2">Quick switch</p>
             <div class="flex flex-wrap gap-1.5">
               @for (candidate of quickPickDevEmails(); track candidate) {
                 <button type="button"
                         (click)="selectQuickDevUser(candidate)"
                         [disabled]="auth.actionInProgress()"
-                        class="dev-switch-control ot-btn xs"
-                        [class.outline]="user()?.email !== candidate">
+                        class="dev-switch-control min-h-8 px-2.5 py-1 rounded-lg border text-xs font-medium transition cursor-pointer inline-flex items-center space-x-1.5"
+                        [class.bg-sky-50]="user()?.email === candidate"
+                        [class.border-sky-300]="user()?.email === candidate"
+                        [class.text-sky-900]="user()?.email === candidate"
+                        [class.bg-slate-50]="user()?.email !== candidate"
+                        [class.border-slate-200]="user()?.email !== candidate"
+                        [class.text-slate-700]="user()?.email !== candidate"
+                        [class.hover:bg-slate-100]="user()?.email !== candidate">
                   <span class="truncate max-w-[200px]">{{ candidate }}</span>
                   @if (user()?.email === candidate) {
-                    <span class="text-[10px] font-semibold opacity-80">(active)</span>
+                    <span class="text-[10px] font-semibold text-sky-700">(active)</span>
                   }
                 </button>
               }
@@ -583,10 +577,10 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
 
         <form (submit)="submitSwitchDevUser($event)" novalidate class="space-y-4">
           <div class="space-y-1">
-            <label for="dev-switch-email" class="block text-xs font-semibold text-foreground">
-              User email address <span aria-hidden="true" class="text-danger">*</span>
+            <label for="dev-switch-email" class="block text-xs font-semibold text-slate-800">
+              User email address <span aria-hidden="true" class="text-rose-600">*</span>
             </label>
-            <p id="dev-switch-email-hint" class="text-[11px] text-muted-foreground">
+            <p id="dev-switch-email-hint" class="text-[11px] text-slate-500">
               Applies only to this browser tab so you can test authors, collaborators, and reviewers side-by-side.
             </p>
             <input #devEmailInput
@@ -605,9 +599,11 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
                    (blur)="onDevEmailBlur()"
                    [attr.aria-invalid]="devEmailError() ? 'true' : null"
                    [attr.aria-describedby]="devEmailError() ? 'dev-switch-email-hint dev-switch-email-error' : 'dev-switch-email-hint'"
-                   class="dev-switch-control ot-input w-full text-sm">
+                   class="dev-switch-control w-full min-h-10 px-3 py-2 rounded-lg border text-sm text-slate-900 bg-white transition"
+                   [class.border-rose-400]="Boolean(devEmailError())"
+                   [class.border-slate-300]="!devEmailError()">
             @if (devEmailError(); as err) {
-              <p id="dev-switch-email-error" role="alert" class="text-xs font-medium text-danger pt-0.5">
+              <p id="dev-switch-email-error" role="alert" class="text-xs font-medium text-rose-700 pt-0.5">
                 {{ err }}
               </p>
             }
@@ -617,19 +613,19 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
             <button type="button"
                     (click)="quickSignInDev(null)"
                     [disabled]="auth.actionInProgress()"
-                    class="dev-switch-control ot-btn ghost xs">
+                    class="dev-switch-control min-h-9 px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition cursor-pointer">
               Use default ({{ auth.defaultDevEmail() }})
             </button>
 
             <div class="flex items-center space-x-2">
               <button type="button"
                       (click)="closeSwitchUserModal()"
-                      class="dev-switch-control ot-btn outline small">
+                      class="dev-switch-control min-h-9 px-3.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium rounded-lg transition cursor-pointer">
                 Cancel
               </button>
               <button type="submit"
                       [disabled]="auth.actionInProgress()"
-                      class="dev-switch-control ot-btn small">
+                      class="dev-switch-control min-h-9 px-4 py-1.5 bg-sky-600 hover:bg-sky-500 disabled:opacity-60 text-white text-xs font-semibold rounded-lg shadow-xs transition cursor-pointer">
                 {{ auth.actionInProgress() ? 'Switching…' : 'Switch User' }}
               </button>
             </div>
@@ -643,25 +639,25 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
             aria-labelledby="pwa-dialog-title"
             (close)="onPwaDialogClosed()"
             (click)="onDialogBackdropClick($event)"
-            class="m-auto max-w-md w-[calc(100%-2rem)] p-0">
+            class="m-auto rounded-xl shadow-xl border border-slate-200 max-w-md w-[calc(100%-2rem)] p-0 bg-white text-slate-900">
       <div class="p-5 sm:p-6">
         <div class="flex items-start justify-between mb-4">
           <div class="flex items-center space-x-3">
-            <div class="w-10 h-10 rounded bg-muted border border-border flex items-center justify-center text-foreground shrink-0">
+            <div class="w-10 h-10 rounded-lg bg-sky-50 border border-sky-200 flex items-center justify-center text-sky-600 shrink-0">
               <svg aria-hidden="true" class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                       d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z"></path>
               </svg>
             </div>
             <div>
-              <h2 id="pwa-dialog-title" class="text-base font-semibold text-foreground">Application &amp; Version</h2>
-              <p class="text-xs text-muted-foreground">jynko Git Server runtime &amp; PWA status</p>
+              <h2 id="pwa-dialog-title" class="text-base font-semibold text-slate-900">Application &amp; Version</h2>
+              <p class="text-xs text-slate-500">jynko Git Server runtime &amp; PWA status</p>
             </div>
           </div>
           <button type="button"
                   (click)="closePwaModal()"
                   aria-label="Close dialog"
-                  class="ot-btn ghost icon">
+                  class="min-h-8 min-w-8 text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-100 transition cursor-pointer inline-flex items-center justify-center">
             <svg aria-hidden="true" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
             </svg>
@@ -669,13 +665,13 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
         </div>
 
         @if (pwa.hasPendingUpdate()) {
-          <div class="ot-alert mb-4 text-xs space-y-2">
+          <div class="mb-4 p-3 rounded-lg bg-sky-50 border border-sky-200 text-xs text-sky-950 space-y-2">
             <div class="flex items-center justify-between gap-2">
-              <span class="font-semibold text-foreground">
+              <span class="font-semibold text-sky-900">
                 @if (pwa.serverUpdateAvailable() && pwa.latestVersion(); as latest) {
                   Update available: <span class="font-mono">v{{ latest.version }}</span>
                   @if (latest.commit && latest.commit !== 'dev') {
-                    <span class="font-mono text-muted-foreground">({{ latest.commit }})</span>
+                    <span class="font-mono text-sky-700">({{ latest.commit }})</span>
                   }
                 } @else {
                   A new application build is ready
@@ -685,84 +681,69 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
             <button type="button"
                     (click)="pwa.applyUpdate()"
                     [disabled]="pwa.reloading()"
-                    class="ot-btn small w-full">
+                    class="w-full min-h-8 py-2 px-3 bg-sky-600 hover:bg-sky-500 disabled:opacity-60 text-white font-semibold rounded-lg shadow-xs transition cursor-pointer">
               {{ pwa.reloading() ? 'Reloading…' : 'Reload & Update Now' }}
             </button>
           </div>
         }
 
         <div class="space-y-2.5 text-xs mb-5">
-          <div class="flex items-center justify-between p-2.5 rounded bg-faint border border-border">
-            <span class="text-muted-foreground font-medium">Current Version</span>
+          <div class="flex items-center justify-between p-2.5 rounded-lg bg-slate-50 border border-slate-100">
+            <span class="text-slate-600 font-medium">Current Version</span>
             @if (pwa.currentVersion(); as ver) {
-              <span class="font-mono font-semibold text-foreground">
+              <span class="font-mono font-semibold text-slate-800">
                 v{{ ver.version }}
-                <span class="text-muted-foreground font-normal">({{ ver.commit }})</span>
+                <span class="text-slate-500 font-normal">({{ ver.commit }})</span>
               </span>
             } @else {
-              <span class="text-faint-foreground">Loading…</span>
+              <span class="text-slate-400">Loading…</span>
             }
           </div>
 
-          <div class="flex items-center justify-between p-2.5 rounded bg-faint border border-border">
-            <span class="text-muted-foreground font-medium">Update Status</span>
+          <div class="flex items-center justify-between p-2.5 rounded-lg bg-slate-50 border border-slate-100">
+            <span class="text-slate-600 font-medium">Update Status</span>
             <div class="flex items-center space-x-2">
               @if (pwa.hasPendingUpdate()) {
-                <span class="font-semibold text-foreground">Update ready</span>
+                <span class="font-semibold text-sky-700">Update ready</span>
               } @else {
-                <span class="font-semibold text-success">Up to date</span>
+                <span class="font-semibold text-emerald-600">Up to date</span>
               }
               <button type="button"
                       (click)="pwa.checkForUpdates(true)"
                       [disabled]="pwa.checkingUpdate() || pwa.isOffline()"
-                      class="ot-btn outline xs">
+                      class="min-h-6 px-2 py-0.5 rounded-md bg-white hover:bg-slate-100 disabled:opacity-50 border border-slate-200 text-[11px] font-medium text-slate-700 transition cursor-pointer">
                 {{ pwa.checkingUpdate() ? 'Checking…' : 'Check now' }}
               </button>
             </div>
           </div>
 
-          <div class="flex items-center justify-between p-2.5 rounded bg-faint border border-border">
-            <span class="text-muted-foreground font-medium">Display Mode</span>
-            <span class="font-semibold text-foreground">
+          <div class="flex items-center justify-between p-2.5 rounded-lg bg-slate-50 border border-slate-100">
+            <span class="text-slate-600 font-medium">Display Mode</span>
+            <span class="font-semibold text-slate-800">
               {{ pwa.isStandalone() ? 'Standalone App' : 'Browser Window' }}
             </span>
           </div>
 
-          <div class="flex items-center justify-between p-2.5 rounded bg-faint border border-border">
-            <span class="text-muted-foreground font-medium">Network Status</span>
+          <div class="flex items-center justify-between p-2.5 rounded-lg bg-slate-50 border border-slate-100">
+            <span class="text-slate-600 font-medium">Network Status</span>
             <span class="inline-flex items-center space-x-1 font-semibold"
-                  [class.text-success]="pwa.isOnline()"
-                  [class.text-warning]="pwa.isOffline()">
+                  [class.text-emerald-600]="pwa.isOnline()"
+                  [class.text-amber-600]="pwa.isOffline()">
               <span class="w-1.5 h-1.5 rounded-full"
                     aria-hidden="true"
-                    [class.bg-success]="pwa.isOnline()"
-                    [class.bg-warning]="pwa.isOffline()"></span>
+                    [class.bg-emerald-500]="pwa.isOnline()"
+                    [class.bg-amber-500]="pwa.isOffline()"></span>
               <span>{{ pwa.isOnline() ? 'Connected' : 'Offline' }}</span>
             </span>
-          </div>
-
-          <div class="flex items-center justify-between p-2.5 rounded bg-faint border border-border">
-            <span class="text-muted-foreground font-medium">Theme</span>
-            <div role="group" aria-label="Color theme" class="ot-tablist">
-              <button type="button" (click)="setTheme('system')" [attr.aria-pressed]="themePreference() === 'system'" class="ot-tab">
-                System ({{ systemPrefersDark() ? 'Dark' : 'Light' }})
-              </button>
-              <button type="button" (click)="setTheme('light')" [attr.aria-pressed]="themePreference() === 'light'" class="ot-tab">
-                Light
-              </button>
-              <button type="button" (click)="setTheme('dark')" [attr.aria-pressed]="themePreference() === 'dark'" class="ot-tab">
-                Dark
-              </button>
-            </div>
           </div>
         </div>
 
         @if (pwa.canInstall()) {
-          <div class="ot-alert mb-4 text-xs">
+          <div class="mb-4 p-3 rounded-lg bg-sky-50 border border-sky-100 text-xs text-sky-900">
             <p class="font-medium mb-2">Install jynko directly to your device for instant launch and standalone window experience:</p>
             <button type="button"
                     (click)="installApp()"
-                    class="ot-btn small w-full">
+                    class="w-full min-h-8 py-2 px-3 bg-sky-600 hover:bg-sky-500 text-white font-semibold rounded-lg shadow-xs transition flex items-center justify-center space-x-1.5 cursor-pointer">
               <svg aria-hidden="true" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                       d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
@@ -771,12 +752,12 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
             </button>
           </div>
         } @else if (!pwa.isStandalone()) {
-          <div class="mb-4 p-3 rounded bg-faint border border-border text-xs text-muted-foreground space-y-1">
-            <p class="font-medium text-foreground">To install on macOS / iOS / Chrome:</p>
-            <ul class="list-disc list-inside space-y-0.5">
-              <li><strong class="text-foreground">Chrome/Edge:</strong> Click install in the URL address bar.</li>
-              <li><strong class="text-foreground">Safari macOS:</strong> File &rarr; Add to Dock...</li>
-              <li><strong class="text-foreground">iOS Safari:</strong> Tap Share &rarr; Add to Home Screen.</li>
+          <div class="mb-4 p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-600 space-y-1">
+            <p class="font-medium text-slate-800">To install on macOS / iOS / Chrome:</p>
+            <ul class="list-disc list-inside space-y-0.5 text-slate-600">
+              <li><strong class="text-slate-700">Chrome/Edge:</strong> Click install in the URL address bar.</li>
+              <li><strong class="text-slate-700">Safari macOS:</strong> File &rarr; Add to Dock...</li>
+              <li><strong class="text-slate-700">iOS Safari:</strong> Tap Share &rarr; Add to Home Screen.</li>
             </ul>
           </div>
         }
@@ -784,7 +765,7 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
         <div class="flex justify-end">
           <button type="button"
                   (click)="closePwaModal()"
-                  class="ot-btn outline small">
+                  class="min-h-8 px-4 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium rounded-lg transition cursor-pointer">
             Close
           </button>
         </div>
@@ -797,12 +778,8 @@ export class AppComponent implements OnInit {
   readonly pwa = inject(PwaService);
   readonly repoCtx = inject(RepoContextService);
   private readonly router = inject(Router);
-  private readonly destroyRef = inject(DestroyRef);
 
   protected readonly Boolean = Boolean;
-
-  readonly themePreference = signal<'system' | 'light' | 'dark'>(this.readStoredTheme());
-  readonly systemPrefersDark = signal<boolean>(this.readSystemPrefersDark());
 
   /** Current router URL (after redirects). */
   private readonly currentUrl = toSignal(
@@ -859,84 +836,6 @@ export class AppComponent implements OnInit {
 
   ngOnInit(): void {
     this.auth.loadCurrentUser();
-    this.initThemeListeners();
-  }
-
-  toggleTheme(): void {
-    const sys: 'light' | 'dark' = this.systemPrefersDark() ? 'dark' : 'light';
-    const pref = this.themePreference();
-    const rendered: 'light' | 'dark' = pref === 'system' ? sys : pref;
-    const target: 'light' | 'dark' = rendered === 'dark' ? 'light' : 'dark';
-    this.setTheme(target === sys ? 'system' : target);
-  }
-
-  setTheme(mode: 'system' | 'light' | 'dark'): void {
-    this.themePreference.set(mode);
-    if (typeof document !== 'undefined') {
-      const meta = document.querySelector('meta[name="color-scheme"]');
-      if (meta) {
-        meta.setAttribute('content', mode === 'system' ? 'light dark' : mode);
-      }
-    }
-    try {
-      if (typeof localStorage !== 'undefined') {
-        if (mode === 'system') {
-          localStorage.removeItem('color-scheme');
-        } else {
-          localStorage.setItem('color-scheme', mode);
-        }
-      }
-    } catch {
-      // Ignore storage failures (private mode / blocked storage)
-    }
-  }
-
-  private initThemeListeners(): void {
-    if (typeof window === 'undefined') {
-      return;
-    }
-    const mq = typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-color-scheme: dark)') : null;
-    if (mq) {
-      const onMediaChange = (e: MediaQueryListEvent) => this.systemPrefersDark.set(e.matches);
-      mq.addEventListener('change', onMediaChange);
-      this.destroyRef.onDestroy(() => mq.removeEventListener('change', onMediaChange));
-    }
-    const onStorage = (e: StorageEvent) => {
-      if (e.key === 'color-scheme') {
-        const next = this.readStoredTheme();
-        this.themePreference.set(next);
-        const meta = document.querySelector('meta[name="color-scheme"]');
-        if (meta) {
-          meta.setAttribute('content', next === 'system' ? 'light dark' : next);
-        }
-      }
-    };
-    window.addEventListener('storage', onStorage);
-    this.destroyRef.onDestroy(() => window.removeEventListener('storage', onStorage));
-  }
-
-  private readStoredTheme(): 'system' | 'light' | 'dark' {
-    try {
-      if (typeof localStorage !== 'undefined') {
-        const stored = localStorage.getItem('color-scheme');
-        if (stored === 'light' || stored === 'dark') {
-          return stored;
-        }
-      }
-    } catch {
-      // Ignore storage access errors
-    }
-    return 'system';
-  }
-
-  private readSystemPrefersDark(): boolean {
-    try {
-      return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-        ? window.matchMedia('(prefers-color-scheme: dark)').matches
-        : false;
-    } catch {
-      return false;
-    }
   }
 
   refreshApp(): void {

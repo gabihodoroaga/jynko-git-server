@@ -19,41 +19,41 @@ import { isFlushRepoSection, parseRepoRoute } from '../../shared/utils/app-bread
   host: { class: 'block' },
   template: `
     @if (ctx.error()) {
-      <div class="ot-banner px-3 sm:px-6 lg:px-8 py-2 text-xs" data-variant="danger">
+      <div class="px-3 sm:px-6 lg:px-8 py-2 bg-rose-50 border-b border-rose-200 text-xs text-rose-700">
         {{ ctx.error() }}
       </div>
     } @else {
       @if (ctx.repository(); as repo) {
         <!-- Instant Sub-Navigation Tabs (Horizontal swipeable on mobile) -->
         <nav aria-label="Repository" data-testid="repo-tabs"
-             class="bg-card border-b border-border px-3 sm:px-6 lg:px-8 h-11 flex items-center gap-1 overflow-x-auto scrollbar-none text-xs sm:text-sm">
+             class="bg-white border-b border-slate-200 px-3 sm:px-6 lg:px-8 h-11 flex items-center space-x-1 overflow-x-auto scrollbar-none text-xs sm:text-sm">
           <a [routerLink]="['/r', repo.owner, repo.name]"
              [routerLinkActiveOptions]="overviewTabActiveOptions"
-             routerLinkActive="bg-secondary text-foreground border-border font-semibold"
+             routerLinkActive="bg-sky-50 text-sky-700 border-sky-200 font-semibold"
              data-testid="repo-tab-overview"
-             class="whitespace-nowrap px-3 sm:px-3.5 py-1 rounded border border-transparent text-muted-foreground hover:text-foreground hover:bg-accent transition">
+             class="whitespace-nowrap px-3 sm:px-3.5 py-1 rounded-md border border-transparent text-slate-600 hover:text-slate-900 hover:bg-slate-50 transition">
             Overview
           </a>
           <a [routerLink]="['/r', repo.owner, repo.name, 'code']"
              [routerLinkActiveOptions]="codeTabActiveOptions"
-             routerLinkActive="bg-secondary text-foreground border-border font-semibold"
+             routerLinkActive="bg-sky-50 text-sky-700 border-sky-200 font-semibold"
              data-testid="repo-tab-code"
-             class="whitespace-nowrap px-3 sm:px-3.5 py-1 rounded border border-transparent text-muted-foreground hover:text-foreground hover:bg-accent transition">
+             class="whitespace-nowrap px-3 sm:px-3.5 py-1 rounded-md border border-transparent text-slate-600 hover:text-slate-900 hover:bg-slate-50 transition">
             Code
           </a>
           <a [routerLink]="['/r', repo.owner, repo.name, 'pulls']"
-             routerLinkActive="bg-secondary text-foreground border-border font-semibold"
-             class="whitespace-nowrap px-3 sm:px-3.5 py-1 rounded border border-transparent text-muted-foreground hover:text-foreground hover:bg-accent transition">
+             routerLinkActive="bg-sky-50 text-sky-700 border-sky-200 font-semibold"
+             class="whitespace-nowrap px-3 sm:px-3.5 py-1 rounded-md border border-transparent text-slate-600 hover:text-slate-900 hover:bg-slate-50 transition">
             Pull Requests
           </a>
           <a [routerLink]="['/r', repo.owner, repo.name, 'compare']"
-             routerLinkActive="bg-secondary text-foreground border-border font-semibold"
-             class="whitespace-nowrap px-3 sm:px-3.5 py-1 rounded border border-transparent text-muted-foreground hover:text-foreground hover:bg-accent transition">
+             routerLinkActive="bg-sky-50 text-sky-700 border-sky-200 font-semibold"
+             class="whitespace-nowrap px-3 sm:px-3.5 py-1 rounded-md border border-transparent text-slate-600 hover:text-slate-900 hover:bg-slate-50 transition">
             Compare Branches
           </a>
           <a [routerLink]="['/r', repo.owner, repo.name, 'settings']"
-             routerLinkActive="bg-secondary text-foreground border-border font-semibold"
-             class="whitespace-nowrap px-3 sm:px-3.5 py-1 rounded border border-transparent text-muted-foreground hover:text-foreground hover:bg-accent transition">
+             routerLinkActive="bg-sky-50 text-sky-700 border-sky-200 font-semibold"
+             class="whitespace-nowrap px-3 sm:px-3.5 py-1 rounded-md border border-transparent text-slate-600 hover:text-slate-900 hover:bg-slate-50 transition">
             Settings &amp; Governance
           </a>
         </nav>
@@ -62,7 +62,7 @@ import { isFlushRepoSection, parseRepoRoute } from '../../shared/utils/app-bread
           <router-outlet></router-outlet>
         </div>
       } @else {
-        <div class="px-3 sm:px-6 lg:px-8 py-2 bg-card border-b border-border text-xs text-muted-foreground">
+        <div class="px-3 sm:px-6 lg:px-8 py-2 bg-white border-b border-slate-200 text-xs text-slate-500">
           Loading repository...
         </div>
       }

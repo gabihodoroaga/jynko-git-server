@@ -46,32 +46,32 @@ export function sortBranchesDefaultFirst(branches: readonly BranchItem[]): Branc
             [disabled]="disabled() || orderedBranches().length === 0"
             (click)="toggleDropdown($event)"
             (keydown)="onTriggerKeydown($event)"
-            class="branch-select-trigger min-h-8 px-2.5 sm:px-3 py-1.5 rounded bg-card hover:bg-accent disabled:opacity-50 border border-input text-foreground text-xs transition cursor-pointer inline-flex items-center justify-between gap-2"
+            class="branch-select-trigger min-h-8 px-2.5 sm:px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 disabled:opacity-60 border border-slate-300 text-slate-900 text-xs shadow-2xs transition cursor-pointer inline-flex items-center justify-between gap-2"
             [class.w-full]="fullWidth()"
             [class.min-w-[9.25rem]]="!fullWidth()"
             [class.max-w-[14.5rem]]="!fullWidth()"
             [class.sm:max-w-[18rem]]="!fullWidth()">
       <span class="inline-flex items-center gap-1.5 min-w-0">
         <!-- Git Branch Icon -->
-        <svg aria-hidden="true" class="w-3.5 h-3.5 text-muted-foreground shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <svg aria-hidden="true" class="w-3.5 h-3.5 text-slate-500 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                 d="M7 7a2 2 0 100-4 2 2 0 000 4zm0 0v10m0 0a2 2 0 100 4 2 2 0 000-4zm10-6a2 2 0 100-4 2 2 0 000 4zm0 0v1a4 4 0 01-4 4H7"></path>
         </svg>
-        <span class="code-font font-semibold text-foreground truncate">
+        <span class="code-font font-semibold text-slate-900 truncate">
           {{ selectedBranch()?.name || fallbackDisplayName() }}
         </span>
         @if (selectedBranch()?.isDefault) {
-          <span class="badge font-sans shrink-0" data-variant="secondary">
+          <span class="px-1.5 py-0.2 text-[10px] rounded-full bg-sky-50 text-sky-700 border border-sky-200 font-sans font-semibold shrink-0">
             default
           </span>
         }
         @if (selectedBranch()?.isProtected) {
-          <svg aria-label="protected" role="img" class="w-3 h-3 text-warning shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><title>Protected branch</title><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path></svg>
+          <svg aria-label="protected" role="img" class="w-3 h-3 text-amber-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><title>Protected branch</title><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path></svg>
         }
       </span>
 
       <svg aria-hidden="true"
-           class="w-3.5 h-3.5 text-muted-foreground shrink-0 transition-transform duration-150"
+           class="w-3.5 h-3.5 text-slate-400 shrink-0 transition-transform duration-150"
            [class.rotate-180]="isOpen()"
            fill="none" stroke="currentColor" viewBox="0 0 24 24">
         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path>
@@ -84,18 +84,18 @@ export function sortBranchesDefaultFirst(branches: readonly BranchItem[]): Branc
          [attr.popover]="'auto'"
          (toggle)="onPopoverToggle($event)"
          (keydown)="onPopoverKeydown($event)"
-         class="branch-select-popover w-72 sm:w-80 max-w-[calc(100vw-1rem)] rounded border border-border bg-card shadow-md p-0 text-foreground z-50 overflow-hidden">
+         class="branch-select-popover w-72 sm:w-80 max-w-[calc(100vw-1rem)] rounded-xl border border-slate-200 bg-white shadow-xl p-0 text-slate-900 z-50 overflow-hidden">
       <!-- Dropdown Header -->
-      <div class="px-3 py-2 bg-faint border-b border-border flex items-center justify-between gap-2">
-        <span class="text-[11px] font-semibold text-foreground">{{ headerLabel() }}</span>
-        <span class="text-[10px] font-medium text-muted-foreground">
+      <div class="px-3 py-2 bg-slate-50/90 border-b border-slate-200 flex items-center justify-between gap-2">
+        <span class="text-[11px] font-semibold text-slate-700">{{ headerLabel() }}</span>
+        <span class="text-[10px] font-medium text-slate-500">
           {{ orderedBranches().length }} {{ orderedBranches().length === 1 ? 'branch' : 'branches' }}
         </span>
       </div>
 
       <!-- Search Filter (shown automatically when repository has > 5 branches) -->
       @if (showFilter()) {
-        <search class="p-2 border-b border-border bg-card">
+        <search class="p-2 border-b border-slate-100 bg-white">
           <label [for]="filterInputId" class="sr-only">Filter branches</label>
           <input #filterInput
                  [id]="filterInputId"
@@ -108,7 +108,7 @@ export function sortBranchesDefaultFirst(branches: readonly BranchItem[]): Branc
                  [value]="filterQuery()"
                  (input)="onFilterInput($event)"
                  (keydown)="onFilterKeydown($event)"
-                 class="branch-select-filter ot-input w-full min-h-8 px-2.5 py-1 text-xs code-font" />
+                 class="branch-select-filter w-full min-h-8 px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-900 code-font" />
         </search>
       }
 
@@ -117,10 +117,10 @@ export function sortBranchesDefaultFirst(branches: readonly BranchItem[]): Branc
            [id]="listboxId"
            role="listbox"
            [attr.aria-labelledby]="ariaLabelledBy() || resolvedButtonId()"
-           class="max-h-68 overflow-y-auto p-1 divide-y divide-border">
+           class="max-h-68 overflow-y-auto p-1 divide-y divide-slate-100/70">
         @if (filteredBranches().length === 0) {
-          <div class="px-3 py-4 text-center text-xs text-muted-foreground">
-            No branches matching <code class="code-font text-foreground">{{ filterQuery() }}</code>
+          <div class="px-3 py-4 text-center text-xs text-slate-500">
+            No branches matching <code class="code-font text-slate-700">{{ filterQuery() }}</code>
           </div>
         } @else {
           @for (b of filteredBranches(); track b.refName) {
@@ -129,39 +129,40 @@ export function sortBranchesDefaultFirst(branches: readonly BranchItem[]): Branc
                     [attr.data-branch-option]="optionValue(b)"
                     [attr.aria-selected]="isSelected(b)"
                     (click)="selectBranch(b, $event)"
-                    class="branch-select-option w-full min-h-9 px-2.5 py-2 rounded text-left text-xs flex items-center justify-between gap-2 transition cursor-pointer"
-                    [class.bg-accent]="isSelected(b)"
-                    [class.text-foreground]="isSelected(b)"
-                    [class.text-muted-foreground]="!isSelected(b)"
-                    [class.hover:bg-faint]="!isSelected(b)">
+                    class="branch-select-option w-full min-h-9 px-2.5 py-2 rounded-lg text-left text-xs flex items-center justify-between gap-2 transition cursor-pointer"
+                    [class.bg-sky-50]="isSelected(b)"
+                    [class.text-sky-950]="isSelected(b)"
+                    [class.hover:bg-sky-100]="isSelected(b)"
+                    [class.text-slate-700]="!isSelected(b)"
+                    [class.hover:bg-slate-100]="!isSelected(b)">
               <span class="inline-flex items-center gap-2 min-w-0">
                 <!-- Leading checkmark slot keeps all branch names aligned -->
                 <span class="w-4 h-4 inline-flex items-center justify-center shrink-0" aria-hidden="true">
                   @if (isSelected(b)) {
-                    <svg class="w-3.5 h-3.5 text-foreground" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <svg class="w-3.5 h-3.5 text-sky-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"></path>
                     </svg>
                   }
                 </span>
 
-                <span class="code-font truncate text-foreground"
+                <span class="code-font truncate"
                       [class.font-semibold]="isSelected(b) || b.isDefault"
                       [class.font-medium]="!isSelected(b) && !b.isDefault">
                   {{ b.name }}
                 </span>
 
                 @if (b.isDefault) {
-                  <span class="badge font-sans shrink-0" data-variant="secondary">
+                  <span class="px-1.5 py-0.2 text-[10px] rounded-full bg-sky-100/80 text-sky-800 border border-sky-200 font-sans font-semibold shrink-0">
                     default
                   </span>
                 }
                 @if (b.isProtected) {
-                  <svg aria-label="protected" role="img" class="w-3 h-3 text-warning shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><title>Protected branch</title><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path></svg>
+                  <svg aria-label="protected" role="img" class="w-3 h-3 text-amber-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><title>Protected branch</title><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path></svg>
                 }
               </span>
 
               @if (b.sha) {
-                <span class="code-font text-[11px] text-faint-foreground shrink-0">
+                <span class="code-font text-[11px] text-slate-400 shrink-0">
                   {{ b.sha.slice(0, 7) }}
                 </span>
               }
