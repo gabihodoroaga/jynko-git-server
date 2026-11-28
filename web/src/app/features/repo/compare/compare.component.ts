@@ -16,9 +16,9 @@ import {
   standalone: true,
   imports: [CommonModule, FormsModule, BranchSelectComponent],
   template: `
-    <div class="space-y-5">
+    <div>
       <!-- Base & Head Branch Selector -->
-      <div class="bg-white border border-slate-200 rounded-xl p-3.5 sm:p-4 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
+      <div class="bg-white border-b border-slate-200 px-3 py-1.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-4">
         <div>
           <h2 class="text-base font-semibold text-slate-900">Compare Branches &amp; Open Pull Request</h2>
           <p class="text-xs text-slate-500">Select target (base) and source (head) branches to inspect commits and unified diffs</p>
@@ -51,22 +51,22 @@ import {
       </div>
 
       @if (compareError()) {
-        <div role="alert" class="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700">
+        <div role="alert" class="px-3 py-2 bg-rose-50 border-b border-rose-200 text-xs text-rose-700">
           {{ compareError() }}
         </div>
       }
 
       @if (loading()) {
-        <div class="bg-white border border-slate-200 rounded-xl p-8 text-center text-sm text-slate-500">
+        <div class="bg-white border-b border-slate-200 px-3 py-2 text-xs text-slate-500">
           Loading branch comparison...
         </div>
       } @else if (!baseBranch() || baseBranch() === headBranch()) {
-        <div class="bg-white border border-slate-200 rounded-xl p-8 text-center text-sm text-slate-500">
+        <div class="bg-white border-b border-slate-200 px-3 py-2 text-xs text-slate-500">
           Choose two different branches above to compare commits and file diffs.
         </div>
       } @else {
         <!-- Create Pull Request Form Card -->
-        <div class="bg-white border border-slate-200 rounded-xl p-5 shadow-xs space-y-4">
+        <div class="bg-white border-b border-slate-200 px-3 py-2 space-y-2">
           <div class="flex items-center justify-between">
             <h3 id="open-pr-heading" class="text-sm font-semibold text-slate-900">
               Open Pull Request: <code class="code-font text-sky-700">{{ headBranch() }}</code> → <code class="code-font text-sky-700">{{ baseBranch() }}</code>
@@ -75,12 +75,12 @@ import {
           </div>
 
           @if (prError()) {
-            <div role="alert" class="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700">
+            <div role="alert" class="px-3 py-2 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700">
               {{ prError() }}
             </div>
           }
 
-          <form aria-labelledby="open-pr-heading" (ngSubmit)="createPullRequest()" class="space-y-3 text-sm">
+          <form aria-labelledby="open-pr-heading" (ngSubmit)="createPullRequest()" class="space-y-2 text-sm">
             <div>
               <label for="compare-pr-title" class="block text-xs font-medium text-slate-700 mb-1">
                 Title <span aria-hidden="true" class="text-rose-600">*</span>
@@ -107,13 +107,13 @@ import {
         </div>
 
         <!-- Commits Included -->
-        <div class="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
-          <div class="px-4 py-2.5 bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-700">
+        <div class="bg-white border-b border-slate-200 overflow-hidden">
+          <div class="px-3 py-1.5 bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-700">
             Commits ({{ commits().length }})
           </div>
-          <div class="divide-y divide-slate-200">
+          <div class="divide-y divide-slate-100">
             @for (c of commits(); track c.sha) {
-              <div class="px-4 py-2.5 flex items-center justify-between text-xs">
+              <div class="px-3 py-1 flex items-center justify-between text-xs">
                 <div>
                   <span class="font-medium text-slate-900">{{ c.subject }}</span>
                   <span class="text-slate-500 ml-2">by {{ c.authorName }}</span>
@@ -126,8 +126,8 @@ import {
 
         <!-- Unified Diff Viewer -->
         @if (diff(); as d) {
-          <div class="space-y-4">
-            <div class="flex items-center justify-between text-xs text-slate-600 px-1">
+          <div>
+            <div class="flex items-center justify-between text-xs text-slate-600 px-3 py-1.5 bg-slate-50 border-b border-slate-200">
               <span class="font-semibold text-slate-800">
                 Files Changed ({{ d.totalFiles }} files:
                 <span class="text-emerald-600">+{{ d.totalAdditions }}</span> /
@@ -136,8 +136,8 @@ import {
             </div>
 
             @for (file of d.files; track file.displayPath) {
-              <div class="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
-                <div class="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between text-xs">
+              <div class="bg-white border-b border-slate-200 overflow-hidden">
+                <div class="px-3 py-1.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between text-xs">
                   <span class="code-font font-semibold text-slate-900">{{ file.displayPath }}</span>
                   <div class="space-x-2 code-font">
                     <span class="text-emerald-600 font-medium">+{{ file.additions }}</span>

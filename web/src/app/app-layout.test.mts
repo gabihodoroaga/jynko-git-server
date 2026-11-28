@@ -71,7 +71,7 @@ test('repository header card is gone; clone URL and Git Auth live in the code to
 test('no gaps between top bar, tabs, branch toolbar and file panes', () => {
   const app = read('./app.component.ts');
   const main = app.match(/<main\b[^>]*>/)![0];
-  assert.match(main, /activeRepo\(\) \? 'pb-\[env\(safe-area-inset-bottom\)\]'/, 'repo pages: main has no padding');
+  assert.match(main, /activeRepo\(\)( \|\| isHome\(\))? \? 'pb-\[env\(safe-area-inset-bottom\)\]'/, 'repo pages: main has no padding');
   const code = read('./features/repo/code-browser/code-browser.component.ts');
   assert.match(code, /template: `\s*<div>/, 'code page root has no vertical spacing');
   const panes = code.match(/\[class\]="showSidebar\(\) \? '(grid[^']*)'/)![1];
@@ -80,13 +80,81 @@ test('no gaps between top bar, tabs, branch toolbar and file panes', () => {
   assert.doesNotMatch(toolbar, /(^|\s)(rounded|m[ty]?-|shadow)/, `toolbar is not a floating card: "${toolbar}"`);
 });
 
-test('CSR Migration Hub is embedded in the New Repository menu, not a separate top bar link', () => {
+// GITS-15: New menu lives on the home page toolbar; compact repository table; repo-name-only breadcrumb.
+test('top bar has no New button; the New menu (create + CSR Migration Hub) lives on the home page', () => {
   const header = headerOf(read('./app.component.ts'));
-  const bar = header.slice(0, header.indexOf('<!-- Mobile Dropdown Navigation Menu -->'));
-  const menu = bar.slice(bar.indexOf('data-testid="new-repo-menu"'), bar.indexOf('<!-- User Account Menu'));
+  assert.doesNotMatch(header, /new-repo-menu|new-repo-button|routerLink="\/new"|New Repository/, 'no New button/link in the top bar');
+  const dash = read('./features/dashboard/dashboard.component.ts');
+  const menu = dash.slice(dash.indexOf('data-testid="new-repo-menu"'), dash.indexOf('<!-- GITS-15: repository list'));
+  assert.match(menu, /data-testid="new-repo-button"/);
   assert.match(menu, /routerLink="\/new"/);
   assert.match(menu, /routerLink="\/csr\/import"/);
   assert.match(menu, /role="menu"/);
-  const outside = bar.replace(menu, '');
-  assert.doesNotMatch(outside, /routerLink="\/csr\/import"|CSR Migration Hub/, 'no standalone CSR Migration Hub link in the top bar');
+});
+
+test('home page toolbar holds only the search box, the visibility filter and the New menu', () => {
+  const dash = read('./features/dashboard/dashboard.component.ts');
+  const toolbar = dash.slice(dash.indexOf('data-testid="dashboard-toolbar"'), dash.indexOf('<!-- GITS-15: repository list'));
+  assert.match(toolbar, /type="search"/);
+  assert.match(toolbar, /aria-label="Filter by visibility"/);
+  assert.match(toolbar, /data-testid="new-repo-menu"/);
+  assert.doesNotMatch(dash, /<h1\b/, 'no page title on the home page');
+  assert.doesNotMatch(dash, /Instant client-side filtering/, 'no subtitle on the home page');
+});
+
+test('repository list is compact, edge-to-edge rows without a table header', () => {
+  const dash = read('./features/dashboard/dashboard.component.ts');
+  const root = classOf(dash, /template:\s*`\s*<div\b[^>]*>/);
+  assert.doesNotMatch(root, /(^|\s)(p[xytblr]?-|m[xytblr]?-|space-y-|gap-|rounded|shadow)/, `dashboard root has spacing: "${root}"`);
+  assert.match(dash, /data-testid="repo-list"/);
+  assert.match(dash, /data-testid="repo-row"/);
+  assert.doesNotMatch(dash, /<thead\b|<th\b/, 'no table header');
+  assert.doesNotMatch(dash, /p-4|p-6|p-8|p-10|space-y-3|rounded-xl p-/, 'no padded cards');
+  const main = read('./app.component.ts').match(/<main\b[^>]*>/)![0];
+  assert.match(main, /activeRepo\(\) \|\| isHome\(\) \? 'pb-\[env\(safe-area-inset-bottom\)\]'/, 'home page: main has no padding');
+});
+
+test('each repository row shows all its details and links (none hidden on small screens)', () => {
+  const dash = read('./features/dashboard/dashboard.component.ts');
+  const row = dash.slice(dash.indexOf('data-testid="repo-row"'), dash.indexOf('</li>'));
+  for (const re of [/repo\.owner \}\}\/\{\{ repo\.name/, /repo\.visibility/, /CSR: \{\{ repo\.csrProject/, /Write-Through/,
+    /repo\.description/, /shortBranch\(repo\.defaultBranch\)/, /repo\.defaultMergeStrategy/, /gen #\{\{ repo\.generation/, /pack\(s\)/]) {
+    assert.match(row, re);
+  }
+  for (const section of ['code', 'pulls', 'compare', 'settings']) {
+    assert.match(row, new RegExp(`repo\\.name, '${section}'\\]`), `${section} link`);
+  }
+  assert.match(row, />Pull Requests</);
+  assert.doesNotMatch(row, /(^|\s)hidden(\s|")/, 'no details hidden on small screens');
+});
+
+test('repository pages show namespace/repo in the top bar (no "Repositories" crumb)', () => {
+  const header = headerOf(read('./app.component.ts'));
+  const nav = header.slice(header.indexOf('aria-label="Breadcrumb"'), header.indexOf('</nav>'));
+  const repoBranch = nav.slice(nav.indexOf('@if (activeRepo(); as r)'), nav.indexOf('} @else {'));
+  assert.match(repoBranch, /data-testid="breadcrumb-repo"/);
+  const link = repoBranch.slice(repoBranch.indexOf('data-testid="breadcrumb-repo"'), repoBranch.indexOf('</a>'));
+  assert.match(link, /\{\{ r\.owner \}\}[\s\S]*\/[\s\S]*\{\{ r\.repo \}\}/, 'repo link shows owner/repo');
+  assert.doesNotMatch(repoBranch, /Repositories|breadcrumb-home/, 'no Repositories crumb on repo pages');
+});
+
+test('overview README renders edge-to-edge without card chrome or large padding', () => {
+  const ov = read('./features/repo/overview/repo-overview.component.ts');
+  const section = ov.match(/<section class="([^"]*)"\s*aria-labelledby="readme-heading"/)![1];
+  assert.doesNotMatch(section, /(^|\s)(rounded|shadow|border|m[xytblr]?-|p[xytblr]?-)/, `README section is a card: "${section}"`);
+  const md = ov.match(/<app-markdown class="([^"]*)"/)![1];
+  assert.doesNotMatch(md, /(^|\s)(sm:)?p[xytblr]?-([4-9]|\d\d)/, `README markdown has large padding: "${md}"`);
+  assert.doesNotMatch(ov, /rounded-xl|p-8|p-5/, 'no padded cards on the overview page');
+});
+
+test('pull request, compare and settings pages have no card chrome, margins or large padding (GITS-15)', () => {
+  const CHROME = /class="[^"]*(rounded-xl|rounded-2xl|shadow-xs|shadow-sm|(?<![\w:-])(sm:)?p-[4-9]|(?<![\w:-])(sm:)?p-1\d|(?<![\w:-])mb-4|(?<![\w:-])m-[3-9]|space-y-[4-9]|gap-[5-9])[^"]*"/;
+  for (const f of ['./features/repo/pulls/pulls-list.component.ts', './features/repo/pulls/pull-detail.component.ts',
+    './features/repo/compare/compare.component.ts', './features/repo/settings/repo-settings.component.ts',
+    './features/repo/repo-shell.component.ts']) {
+    const m = read(f).match(CHROME);
+    assert.equal(m, null, `${f}: ${m?.[0]}`);
+  }
+  const shell = read('./features/repo/repo-shell.component.ts');
+  assert.match(shell, /\[class\]="flush\(\) \? ''/, 'repo content wrapper drops padding when flush');
 });
