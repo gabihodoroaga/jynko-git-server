@@ -11,7 +11,7 @@ import { PullRequest } from '../../../core/models/api.models';
   template: `
     <div>
       <!-- Status Tabs & New PR Button -->
-      <div class="bg-white border-b border-slate-200 px-3 py-1.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+      <div class="bg-white border-b border-slate-200 px-3 sm:px-6 lg:px-8 py-1.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
         <div class="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs overflow-x-auto">
           <button type="button" (click)="setStatus('open')"
                   [class]="statusFilter() === 'open' ? 'bg-white text-slate-900 shadow-2xs font-semibold px-3 py-1.5 rounded-md' : 'text-slate-600 hover:text-slate-900 px-3 py-1.5 rounded-md cursor-pointer'">
@@ -38,18 +38,18 @@ import { PullRequest } from '../../../core/models/api.models';
       </div>
 
       @if (loading()) {
-        <div class="bg-white border-b border-slate-200 px-3 py-2 text-xs text-slate-500">
+        <div class="bg-white border-b border-slate-200 px-3 sm:px-6 lg:px-8 py-2 text-xs text-slate-500">
           Loading pull requests...
         </div>
       } @else if (pulls().length === 0) {
-        <div class="bg-white border-b border-slate-200 px-3 py-2 space-y-0.5">
+        <div class="bg-white border-b border-slate-200 px-3 sm:px-6 lg:px-8 py-2 space-y-0.5">
           <div class="text-slate-800 font-medium text-sm">No {{ statusFilter() }} pull requests</div>
           <p class="text-xs text-slate-500">Compare two branches to open a new pull request.</p>
         </div>
       } @else {
         <div class="bg-white border-b border-slate-200 divide-y divide-slate-100">
           @for (pr of pulls(); track pr.number) {
-            <div class="px-3 py-1.5 hover:bg-slate-50 transition flex flex-col sm:flex-row sm:items-start justify-between gap-1 sm:gap-4">
+            <div class="px-3 sm:px-6 lg:px-8 py-1.5 hover:bg-slate-50 transition flex flex-col sm:flex-row sm:items-start justify-between gap-1 sm:gap-4">
               <div class="space-y-0.5 min-w-0">
                 <div class="flex items-center flex-wrap gap-2">
                   <span class="px-2 py-0.5 text-[11px] rounded-full font-semibold border shrink-0"

@@ -18,7 +18,7 @@ import {
   template: `
     <div>
       <!-- Base & Head Branch Selector -->
-      <div class="bg-white border-b border-slate-200 px-3 py-1.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-4">
+      <div class="bg-white border-b border-slate-200 px-3 sm:px-6 lg:px-8 py-1.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-4">
         <div>
           <h2 class="text-base font-semibold text-slate-900">Compare Branches &amp; Open Pull Request</h2>
           <p class="text-xs text-slate-500">Select target (base) and source (head) branches to inspect commits and unified diffs</p>
@@ -51,22 +51,22 @@ import {
       </div>
 
       @if (compareError()) {
-        <div role="alert" class="px-3 py-2 bg-rose-50 border-b border-rose-200 text-xs text-rose-700">
+        <div role="alert" class="px-3 sm:px-6 lg:px-8 py-2 bg-rose-50 border-b border-rose-200 text-xs text-rose-700">
           {{ compareError() }}
         </div>
       }
 
       @if (loading()) {
-        <div class="bg-white border-b border-slate-200 px-3 py-2 text-xs text-slate-500">
+        <div class="bg-white border-b border-slate-200 px-3 sm:px-6 lg:px-8 py-2 text-xs text-slate-500">
           Loading branch comparison...
         </div>
       } @else if (!baseBranch() || baseBranch() === headBranch()) {
-        <div class="bg-white border-b border-slate-200 px-3 py-2 text-xs text-slate-500">
+        <div class="bg-white border-b border-slate-200 px-3 sm:px-6 lg:px-8 py-2 text-xs text-slate-500">
           Choose two different branches above to compare commits and file diffs.
         </div>
       } @else {
         <!-- Create Pull Request Form Card -->
-        <div class="bg-white border-b border-slate-200 px-3 py-2 space-y-2">
+        <div class="bg-white border-b border-slate-200 px-3 sm:px-6 lg:px-8 py-2 space-y-2">
           <div class="flex items-center justify-between">
             <h3 id="open-pr-heading" class="text-sm font-semibold text-slate-900">
               Open Pull Request: <code class="code-font text-sky-700">{{ headBranch() }}</code> → <code class="code-font text-sky-700">{{ baseBranch() }}</code>
@@ -108,12 +108,12 @@ import {
 
         <!-- Commits Included -->
         <div class="bg-white border-b border-slate-200 overflow-hidden">
-          <div class="px-3 py-1.5 bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-700">
+          <div class="px-3 sm:px-6 lg:px-8 py-1.5 bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-700">
             Commits ({{ commits().length }})
           </div>
           <div class="divide-y divide-slate-100">
             @for (c of commits(); track c.sha) {
-              <div class="px-3 py-1 flex items-center justify-between text-xs">
+              <div class="px-3 sm:px-6 lg:px-8 py-1 flex items-center justify-between text-xs">
                 <div>
                   <span class="font-medium text-slate-900">{{ c.subject }}</span>
                   <span class="text-slate-500 ml-2">by {{ c.authorName }}</span>
@@ -127,7 +127,7 @@ import {
         <!-- Unified Diff Viewer -->
         @if (diff(); as d) {
           <div>
-            <div class="flex items-center justify-between text-xs text-slate-600 px-3 py-1.5 bg-slate-50 border-b border-slate-200">
+            <div class="flex items-center justify-between text-xs text-slate-600 px-3 sm:px-6 lg:px-8 py-1.5 bg-slate-50 border-b border-slate-200">
               <span class="font-semibold text-slate-800">
                 Files Changed ({{ d.totalFiles }} files:
                 <span class="text-emerald-600">+{{ d.totalAdditions }}</span> /
@@ -137,7 +137,7 @@ import {
 
             @for (file of d.files; track file.displayPath) {
               <div class="bg-white border-b border-slate-200 overflow-hidden">
-                <div class="px-3 py-1.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between text-xs">
+                <div class="px-3 sm:px-6 lg:px-8 py-1.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between text-xs">
                   <span class="code-font font-semibold text-slate-900">{{ file.displayPath }}</span>
                   <div class="space-x-2 code-font">
                     <span class="text-emerald-600 font-medium">+{{ file.additions }}</span>

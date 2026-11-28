@@ -19,7 +19,7 @@ import { isFlushRepoSection, parseRepoRoute } from '../../shared/utils/app-bread
   host: { class: 'block' },
   template: `
     @if (ctx.error()) {
-      <div class="px-3 py-2 bg-rose-50 border-b border-rose-200 text-xs text-rose-700">
+      <div class="px-3 sm:px-6 lg:px-8 py-2 bg-rose-50 border-b border-rose-200 text-xs text-rose-700">
         {{ ctx.error() }}
       </div>
     } @else {
@@ -62,7 +62,7 @@ import { isFlushRepoSection, parseRepoRoute } from '../../shared/utils/app-bread
           <router-outlet></router-outlet>
         </div>
       } @else {
-        <div class="px-3 py-2 bg-white border-b border-slate-200 text-xs text-slate-500">
+        <div class="px-3 sm:px-6 lg:px-8 py-2 bg-white border-b border-slate-200 text-xs text-slate-500">
           Loading repository...
         </div>
       }
