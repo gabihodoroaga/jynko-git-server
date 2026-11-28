@@ -146,3 +146,15 @@ test('overview README renders edge-to-edge without card chrome or large padding'
   assert.doesNotMatch(md, /(^|\s)(sm:)?p[xytblr]?-([4-9]|\d\d)/, `README markdown has large padding: "${md}"`);
   assert.doesNotMatch(ov, /rounded-xl|p-8|p-5/, 'no padded cards on the overview page');
 });
+
+test('pull request, compare and settings pages have no card chrome, margins or large padding (GITS-15)', () => {
+  const CHROME = /class="[^"]*(rounded-xl|rounded-2xl|shadow-xs|shadow-sm|(?<![\w:-])(sm:)?p-[4-9]|(?<![\w:-])(sm:)?p-1\d|(?<![\w:-])mb-4|(?<![\w:-])m-[3-9]|space-y-[4-9]|gap-[5-9])[^"]*"/;
+  for (const f of ['./features/repo/pulls/pulls-list.component.ts', './features/repo/pulls/pull-detail.component.ts',
+    './features/repo/compare/compare.component.ts', './features/repo/settings/repo-settings.component.ts',
+    './features/repo/repo-shell.component.ts']) {
+    const m = read(f).match(CHROME);
+    assert.equal(m, null, `${f}: ${m?.[0]}`);
+  }
+  const shell = read('./features/repo/repo-shell.component.ts');
+  assert.match(shell, /\[class\]="flush\(\) \? ''/, 'repo content wrapper drops padding when flush');
+});

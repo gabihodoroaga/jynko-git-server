@@ -9,9 +9,9 @@ import { PullRequest } from '../../../core/models/api.models';
   standalone: true,
   imports: [CommonModule, RouterLink],
   template: `
-    <div class="space-y-4">
+    <div>
       <!-- Status Tabs & New PR Button -->
-      <div class="bg-white border border-slate-200 rounded-xl p-3.5 sm:p-4 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div class="bg-white border-b border-slate-200 px-3 py-1.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
         <div class="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs overflow-x-auto">
           <button type="button" (click)="setStatus('open')"
                   [class]="statusFilter() === 'open' ? 'bg-white text-slate-900 shadow-2xs font-semibold px-3 py-1.5 rounded-md' : 'text-slate-600 hover:text-slate-900 px-3 py-1.5 rounded-md cursor-pointer'">
@@ -38,19 +38,19 @@ import { PullRequest } from '../../../core/models/api.models';
       </div>
 
       @if (loading()) {
-        <div class="bg-white border border-slate-200 rounded-xl p-8 text-center text-sm text-slate-500">
+        <div class="bg-white border-b border-slate-200 px-3 py-2 text-xs text-slate-500">
           Loading pull requests...
         </div>
       } @else if (pulls().length === 0) {
-        <div class="bg-white border border-slate-200 rounded-xl p-8 sm:p-10 text-center space-y-2 shadow-xs">
+        <div class="bg-white border-b border-slate-200 px-3 py-2 space-y-0.5">
           <div class="text-slate-800 font-medium text-sm">No {{ statusFilter() }} pull requests</div>
           <p class="text-xs text-slate-500">Compare two branches to open a new pull request.</p>
         </div>
       } @else {
-        <div class="bg-white border border-slate-200 rounded-xl divide-y divide-slate-200 overflow-hidden shadow-xs">
+        <div class="bg-white border-b border-slate-200 divide-y divide-slate-100">
           @for (pr of pulls(); track pr.number) {
-            <div class="p-3.5 sm:p-4 hover:bg-slate-50 transition flex flex-col sm:flex-row sm:items-start justify-between gap-2 sm:gap-4">
-              <div class="space-y-1 min-w-0">
+            <div class="px-3 py-1.5 hover:bg-slate-50 transition flex flex-col sm:flex-row sm:items-start justify-between gap-1 sm:gap-4">
+              <div class="space-y-0.5 min-w-0">
                 <div class="flex items-center flex-wrap gap-2">
                   <span class="px-2 py-0.5 text-[11px] rounded-full font-semibold border shrink-0"
                         [class]="pr.status === 'open' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : (pr.status === 'merged' ? 'bg-purple-50 text-purple-700 border-purple-200' : 'bg-slate-100 text-slate-600 border-slate-200')">
@@ -72,7 +72,7 @@ import { PullRequest } from '../../../core/models/api.models';
                   <span class="code-font text-slate-700">{{ shortRef(pr.sourceBranch) }} → {{ shortRef(pr.targetBranch) }}</span>
                 </div>
               </div>
-              <div class="text-left sm:text-right text-xs text-slate-500 shrink-0 flex sm:flex-col items-center sm:items-end gap-2 sm:gap-0.5 pt-1 sm:pt-0 border-t sm:border-t-0 border-slate-100">
+              <div class="text-left sm:text-right text-xs text-slate-500 shrink-0 flex sm:flex-col items-center sm:items-end gap-2 sm:gap-0.5">
                 <span>{{ pr.approvalCount }} approval(s)</span>
                 <span>{{ pr.updatedAt | date:'short' }}</span>
               </div>
