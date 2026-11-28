@@ -158,3 +158,37 @@ test('pull request, compare and settings pages have no card chrome, margins or l
   const shell = read('./features/repo/repo-shell.component.ts');
   assert.match(shell, /\[class\]="flush\(\) \? ''/, 'repo content wrapper drops padding when flush');
 });
+
+// GITS-17: main page polish.
+test('top bar, home toolbar and repo rows share the same horizontal gutter (left edges aligned)', () => {
+  const GUTTER = 'px-3 sm:px-6 lg:px-8';
+  const header = headerOf(read('./app.component.ts'));
+  assert.ok(classOf(header, /<div\b[^>]*h-14[^>]*>/).includes(GUTTER), 'top bar gutter');
+  const dash = read('./features/dashboard/dashboard.component.ts');
+  assert.ok(classOf(dash, /<div\b[^>]*data-testid="dashboard-toolbar"[^>]*>/).includes(GUTTER), 'toolbar gutter');
+  assert.ok(classOf(dash, /<li\b[^>]*data-testid="repo-row"[^>]*>/).includes(GUTTER), 'repo row gutter');
+});
+
+test('repo rows are full-width, taller, two-line, with visible dividers', () => {
+  const dash = read('./features/dashboard/dashboard.component.ts');
+  const list = classOf(dash, /<ul\b[^>]*data-testid="repo-list"[^>]*>/);
+  assert.match(list, /(^|\s)w-full(\s|$)/);
+  assert.match(list, /(^|\s)divide-slate-200(\s|$)/);
+  const row = classOf(dash, /<li\b[^>]*data-testid="repo-row"[^>]*>/);
+  assert.match(row, /(^|\s)w-full(\s|$)/);
+  assert.match(row, /(^|\s)py-3(\s|$)/, 'row has vertical padding');
+  assert.match(dash, /data-testid="repo-line-1"/);
+  assert.match(dash, /data-testid="repo-details"/);
+});
+
+test('repo action links are styled as buttons', () => {
+  const dash = read('./features/dashboard/dashboard.component.ts');
+  const links = dash.slice(dash.indexOf('data-testid="repo-links"'), dash.indexOf('</li>'));
+  const anchors = links.match(/<a\b[^>]*>/g) ?? [];
+  assert.equal(anchors.length, 4);
+  for (const a of anchors) {
+    assert.match(a, /border border-slate-300/, a);
+    assert.match(a, /rounded-md/, a);
+    assert.match(a, /bg-white/, a);
+  }
+});
