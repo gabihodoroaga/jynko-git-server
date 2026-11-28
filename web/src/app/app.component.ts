@@ -145,18 +145,18 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
             </span>
           </a>
 
-          <!-- Breadcrumb navigation: "Repositories" on top-level pages, only the repo name (+ badges) on repository pages (GITS-15) -->
+          <!-- Breadcrumb navigation: "Repositories" on top-level pages, only owner/repo (+ badges) on repository pages (GITS-15) -->
           @if (!auth.devSignedOut()) {
             <nav aria-label="Breadcrumb" class="min-w-0" data-testid="app-breadcrumb">
               <ol class="flex items-center gap-1.5 sm:gap-2 text-sm min-w-0">
                 @if (activeRepo(); as r) {
-                  <!-- GITS-15: repository pages show only the repository name -->
+                  <!-- GITS-15: repository pages show only namespace/repo, without the home crumb -->
                   <li class="flex items-center gap-2 min-w-0">
                     <a [routerLink]="['/r', r.owner, r.repo]"
                        [attr.title]="activeRepoTitle()"
                        aria-current="page"
                        data-testid="breadcrumb-repo"
-                       class="px-1.5 py-1 font-semibold text-slate-900 hover:text-sky-600 transition truncate min-w-0">{{ r.repo }}</a>
+                       class="px-1.5 py-1 font-semibold text-slate-900 hover:text-sky-600 transition truncate min-w-0"><span class="font-normal text-slate-600">{{ r.owner }}</span><span class="text-slate-400 font-normal px-0.5">/</span>{{ r.repo }}</a>
                     @if (activeRepoDetails(); as repo) {
                       <app-repo-badges [repository]="repo" [role]="repoCtx.role()"></app-repo-badges>
                     }
@@ -798,7 +798,7 @@ export class AppComponent implements OnInit {
     return r && repo && repo.owner === r.owner && repo.name === r.repo ? repo : null;
   });
   readonly activeRepoDescription = computed<string>(() => visibleRepoDescription(this.activeRepoDetails()));
-  /** GITS-15: tooltip for the repo-name-only breadcrumb (full `owner/repo` + description). */
+  /** GITS-15: tooltip for the repo breadcrumb (`owner/repo` + description). */
   readonly activeRepoTitle = computed<string>(() => repoBreadcrumbTitle(this.activeRepo(), this.activeRepoDescription()));
   /** GITS-15: the home page (repository table) renders edge-to-edge, without page padding. */
   readonly isHome = computed<boolean>(() => isHomeRoute(this.currentUrl()));

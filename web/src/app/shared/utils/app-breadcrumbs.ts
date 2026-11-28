@@ -2,7 +2,7 @@
  * Top bar breadcrumb helpers (GITS-14).
  *
  * The app top bar shows a "Repositories" breadcrumb on top-level pages and,
- * since GITS-15, only the repository name on repository pages.
+ * since GITS-15, only `owner/repo` on repository pages.
  */
 
 export type RepoSection = 'overview' | 'code' | 'pulls' | 'compare' | 'settings' | 'other';
@@ -49,10 +49,11 @@ export function parseRepoRoute(url: string | null | undefined): RepoRouteInfo | 
 
 /**
  * Repository pages that render edge-to-edge (no page padding), so the top bar,
- * tabs, branch toolbar and file panes stack without gaps.
+ * tabs, branch toolbar and file panes (code) or the README (overview, GITS-15)
+ * stack without gaps.
  */
 export function isFlushRepoSection(info: RepoRouteInfo | null): boolean {
-  return info?.section === 'code';
+  return info?.section === 'code' || info?.section === 'overview';
 }
 
 /** GITS-15: true for the home page (repository table), ignoring query/fragment. */
@@ -62,8 +63,8 @@ export function isHomeRoute(url: string | null | undefined): boolean {
 }
 
 /**
- * GITS-15: the repo breadcrumb shows only the repository name, so its tooltip
- * carries the full `owner/repo` (plus the description, when there is one).
+ * GITS-15: tooltip of the repo breadcrumb: `owner/repo` plus the description,
+ * when there is one.
  */
 export function repoBreadcrumbTitle(info: RepoRouteInfo | null, description?: string | null): string {
   if (!info) {

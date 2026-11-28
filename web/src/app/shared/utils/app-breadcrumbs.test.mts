@@ -19,9 +19,10 @@ test('non-repository URLs return null', () => {
   }
 });
 
-test('only the code page is rendered edge-to-edge', () => {
+test('only the code and overview pages are rendered edge-to-edge', () => {
   assert.equal(isFlushRepoSection(parseRepoRoute('/r/a/b/code?path=x')), true);
-  assert.equal(isFlushRepoSection(parseRepoRoute('/r/a/b')), false);
+  assert.equal(isFlushRepoSection(parseRepoRoute('/r/a/b')), true);
+  assert.equal(isFlushRepoSection(parseRepoRoute('/r/a/b/settings')), false);
   assert.equal(isFlushRepoSection(parseRepoRoute('/r/a/b/pulls')), false);
   assert.equal(isFlushRepoSection(null), false);
 });

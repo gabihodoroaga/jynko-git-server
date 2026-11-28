@@ -128,11 +128,21 @@ test('each repository row shows all its details and links (none hidden on small 
   assert.doesNotMatch(row, /(^|\s)hidden(\s|")/, 'no details hidden on small screens');
 });
 
-test('repository pages show only the repo name in the top bar (no "Repositories" crumb)', () => {
+test('repository pages show namespace/repo in the top bar (no "Repositories" crumb)', () => {
   const header = headerOf(read('./app.component.ts'));
   const nav = header.slice(header.indexOf('aria-label="Breadcrumb"'), header.indexOf('</nav>'));
   const repoBranch = nav.slice(nav.indexOf('@if (activeRepo(); as r)'), nav.indexOf('} @else {'));
   assert.match(repoBranch, /data-testid="breadcrumb-repo"/);
-  assert.match(repoBranch, />\{\{ r\.repo \}\}<\/a>/, 'repo link text is just the repo name');
-  assert.doesNotMatch(repoBranch, /Repositories|breadcrumb-home|r\.owner \}\}/, 'no Repositories crumb or owner on repo pages');
+  const link = repoBranch.slice(repoBranch.indexOf('data-testid="breadcrumb-repo"'), repoBranch.indexOf('</a>'));
+  assert.match(link, /\{\{ r\.owner \}\}[\s\S]*\/[\s\S]*\{\{ r\.repo \}\}/, 'repo link shows owner/repo');
+  assert.doesNotMatch(repoBranch, /Repositories|breadcrumb-home/, 'no Repositories crumb on repo pages');
+});
+
+test('overview README renders edge-to-edge without card chrome or large padding', () => {
+  const ov = read('./features/repo/overview/repo-overview.component.ts');
+  const section = ov.match(/<section class="([^"]*)"\s*aria-labelledby="readme-heading"/)![1];
+  assert.doesNotMatch(section, /(^|\s)(rounded|shadow|border|m[xytblr]?-|p[xytblr]?-)/, `README section is a card: "${section}"`);
+  const md = ov.match(/<app-markdown class="([^"]*)"/)![1];
+  assert.doesNotMatch(md, /(^|\s)(sm:)?p[xytblr]?-([4-9]|\d\d)/, `README markdown has large padding: "${md}"`);
+  assert.doesNotMatch(ov, /rounded-xl|p-8|p-5/, 'no padded cards on the overview page');
 });
