@@ -37,20 +37,20 @@ import {
   template: `
     <nav aria-label="Repository files" class="text-[13px] select-none" data-testid="file-tree">
       @if (rootStatus() === 'loading' && rows().length === 0) {
-        <div class="px-3 py-2 text-xs text-slate-500">Loading files…</div>
+        <div class="px-3 py-2 text-xs text-muted-foreground">Loading files…</div>
       } @else if (rootStatus() === 'error') {
-        <div class="px-3 py-2 text-xs text-rose-700">
+        <div class="px-3 py-2 text-xs text-danger">
           Failed to load files.
           <button type="button" (click)="retry('')" class="underline cursor-pointer">Retry</button>
         </div>
       } @else if (rows().length === 0) {
-        <div class="px-3 py-2 text-xs text-slate-500">No files.</div>
+        <div class="px-3 py-2 text-xs text-muted-foreground">No files.</div>
       }
       <ul class="py-1">
         @for (row of rows(); track row.entry.path) {
           <li>
-            <div class="group flex items-center rounded-md pr-2 hover:bg-slate-100"
-                 [class.bg-sky-50]="row.entry.path === selectedPath()"
+            <div class="group flex items-center rounded pr-2 hover:bg-faint"
+                 [class.bg-accent]="row.entry.path === selectedPath()"
                  [style.padding-left.px]="4 + row.depth * 14">
               @if (row.entry.type === 'tree') {
                 <button type="button"
@@ -58,7 +58,7 @@ import {
                         [attr.aria-expanded]="row.expanded"
                         [attr.aria-label]="(row.expanded ? 'Collapse ' : 'Expand ') + row.entry.name"
                         data-testid="file-tree-toggle"
-                        class="w-5 h-6 shrink-0 flex items-center justify-center text-slate-400 hover:text-slate-700 cursor-pointer">
+                        class="w-5 h-6 shrink-0 flex items-center justify-center text-muted-foreground hover:text-foreground cursor-pointer">
                   <span class="inline-block text-[10px] transition-transform" [class.rotate-90]="row.expanded" aria-hidden="true">▶</span>
                 </button>
               } @else {
@@ -73,13 +73,13 @@ import {
                       class="flex-1 min-w-0 flex items-center gap-1.5 py-1 text-left cursor-pointer">
                 <span class="shrink-0" aria-hidden="true">{{ row.entry.type === 'tree' ? (row.expanded ? '📂' : '📁') : '📄' }}</span>
                 <span class="truncate"
-                      [class]="row.entry.path === selectedPath() ? 'text-sky-800 font-semibold' : (row.entry.type === 'tree' ? 'text-slate-800' : 'text-slate-700')">{{ row.entry.name }}</span>
+                      [class]="row.entry.path === selectedPath() ? 'text-foreground font-semibold' : (row.entry.type === 'tree' ? 'text-foreground' : 'text-muted-foreground')">{{ row.entry.name }}</span>
               </button>
             </div>
             @if (row.expanded && row.status === 'loading') {
-              <div class="py-1 text-xs text-slate-400" [style.padding-left.px]="28 + (row.depth + 1) * 14">Loading…</div>
+              <div class="py-1 text-xs text-faint-foreground" [style.padding-left.px]="28 + (row.depth + 1) * 14">Loading…</div>
             } @else if (row.expanded && row.status === 'error') {
-              <div class="py-1 text-xs text-rose-700" [style.padding-left.px]="28 + (row.depth + 1) * 14">
+              <div class="py-1 text-xs text-danger" [style.padding-left.px]="28 + (row.depth + 1) * 14">
                 Failed to load.
                 <button type="button" (click)="retry(row.entry.path)" class="underline cursor-pointer">Retry</button>
               </div>

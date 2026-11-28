@@ -6,24 +6,82 @@
   <base href="/">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="description" content="Cloud-Native Git Server, Pull Requests & CSR Hub on Cloud Run, GCS and Firestore">
-  <meta name="color-scheme" content="light">
+  <meta name="color-scheme" content="light dark">
+  <script>
+    try {
+      var s = localStorage.getItem('color-scheme');
+      if (s === 'light' || s === 'dark') {
+        document.querySelector('meta[name="color-scheme"]').content = s;
+      }
+    } catch (e) {}
+  </script>
 
   <!-- Progressive Web App Metadata -->
   <link rel="manifest" href="/manifest.webmanifest">
-  <meta name="theme-color" content="#0284c7">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#09090b">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="jynko">
-  
+
   <!-- Icons -->
   <link rel="icon" type="image/svg+xml" href="/icons/icon.svg">
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
 
   <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    if (typeof tailwind !== 'undefined') {
+      tailwind.config = {
+        theme: {
+          extend: {
+            colors: {
+              background: 'var(--background)',
+              foreground: 'var(--foreground)',
+              card: { DEFAULT: 'var(--card)', foreground: 'var(--card-foreground)' },
+              primary: { DEFAULT: 'var(--primary)', foreground: 'var(--primary-foreground)' },
+              secondary: { DEFAULT: 'var(--secondary)', foreground: 'var(--secondary-foreground)' },
+              muted: { DEFAULT: 'var(--muted)', foreground: 'var(--muted-foreground)' },
+              faint: { DEFAULT: 'var(--faint)', foreground: 'var(--faint-foreground)' },
+              accent: 'var(--accent)',
+              danger: { DEFAULT: 'var(--danger)', foreground: 'var(--danger-foreground)' },
+              success: { DEFAULT: 'var(--success)', foreground: 'var(--success-foreground)' },
+              warning: { DEFAULT: 'var(--warning)', foreground: 'var(--warning-foreground)' },
+              border: 'var(--border)',
+              input: 'var(--input)',
+              ring: 'var(--ring)'
+            },
+            borderRadius: {
+              xs: 'var(--radius-small)',
+              sm: 'var(--radius-small)',
+              DEFAULT: 'var(--radius-medium)',
+              md: 'var(--radius-medium)',
+              lg: 'var(--radius-medium)',
+              xl: 'var(--radius-large)',
+              '2xl': 'var(--radius-large)'
+            },
+            boxShadow: {
+              '2xs': 'var(--shadow-small)',
+              xs: 'var(--shadow-small)',
+              sm: 'var(--shadow-small)',
+              DEFAULT: 'var(--shadow-small)',
+              md: 'var(--shadow-medium)',
+              lg: 'var(--shadow-medium)',
+              xl: 'var(--shadow-large)',
+              '2xl': 'var(--shadow-large)'
+            },
+            fontFamily: {
+              sans: ['system-ui', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
+              mono: ['ui-monospace', 'SFMono-Regular', 'Consolas', 'Liberation Mono', 'monospace']
+            }
+          }
+        }
+      };
+    }
+  </script>
 </head>
-<body class="bg-slate-50 text-slate-900 min-h-screen flex flex-col antialiased selection:bg-sky-100 selection:text-sky-900">
+<body class="bg-background text-foreground min-h-screen flex flex-col antialiased selection:bg-muted selection:text-foreground">
   <app-root></app-root>
 </body>
 </html>

@@ -29,10 +29,10 @@ const COMMIT_LIST_LIMIT = 100;
     <div>
       <!-- GITS-13: branch selector + Files | Commits switch -->
       <!-- GITS-14: flush toolbar bar (no gap above/below); clone URL + Git Auth right-aligned -->
-      <div class="bg-white border-b border-slate-200 px-3 sm:px-6 lg:px-8 py-2 lg:py-0 lg:h-12 flex flex-wrap items-center gap-2 sm:gap-3"
+      <div class="bg-card border-b border-border px-3 sm:px-6 lg:px-8 py-2 lg:py-0 lg:h-12 flex flex-wrap items-center gap-2 sm:gap-3"
            data-testid="code-toolbar">
         <div class="flex items-center space-x-1.5 sm:space-x-2 min-w-0">
-          <label id="code-branch-label" for="code-branch-select" class="text-xs font-medium text-slate-600">Branch:</label>
+          <label id="code-branch-label" for="code-branch-select" class="text-xs font-medium text-muted-foreground">Branch:</label>
           <app-branch-select
             buttonId="code-branch-select"
             ariaLabelledBy="code-branch-label"
@@ -44,14 +44,13 @@ const COMMIT_LIST_LIMIT = 100;
         </div>
 
         <div role="group" aria-label="Code view" data-testid="code-tab-switch"
-             class="inline-flex items-center rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs font-medium">
+             class="ot-tablist text-xs font-medium">
           @for (t of codeTabs; track t.id) {
             <button type="button"
                     (click)="selectCodeTab(t.id)"
                     [attr.aria-pressed]="codeTab() === t.id"
                     [attr.data-testid]="'code-tab-' + t.id"
-                    [class]="codeTab() === t.id ? 'bg-white text-sky-700 shadow-xs border-slate-200' : 'text-slate-600 hover:text-slate-900 border-transparent'"
-                    class="px-3 py-1 rounded-md border transition cursor-pointer flex items-center gap-1.5">
+                    class="ot-tab">
               <span aria-hidden="true">{{ t.icon }}</span>{{ t.label }}
             </button>
           }
@@ -62,39 +61,39 @@ const COMMIT_LIST_LIMIT = 100;
 
       @if (codeTab() === 'commits') {
         <!-- Commit list of the selected branch -->
-        <section class="bg-white overflow-hidden flex flex-col lg:h-[calc(100dvh-9.25rem-1px)] lg:min-h-[24rem]"
+        <section class="bg-card overflow-hidden flex flex-col lg:h-[calc(100dvh-9.25rem-1px)] lg:min-h-[24rem]"
                  aria-labelledby="commit-list-heading"
                  data-testid="commit-list">
-          <div class="shrink-0 px-3 sm:px-6 lg:px-8 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-3 text-xs">
-            <h2 id="commit-list-heading" class="font-semibold text-slate-700">
-              Commits on <code class="code-font text-sky-700">{{ activeBranchValue() }}</code>
+          <div class="shrink-0 px-3 sm:px-6 lg:px-8 py-2.5 bg-faint border-b border-border flex items-center justify-between gap-3 text-xs">
+            <h2 id="commit-list-heading" class="font-semibold text-foreground">
+              Commits on <code class="code-font text-foreground">{{ activeBranchValue() }}</code>
             </h2>
             @if (!commitsLoading() && !commitsError()) {
-              <span class="text-slate-500">{{ commitCountLabel() }}</span>
+              <span class="text-muted-foreground">{{ commitCountLabel() }}</span>
             }
           </div>
           <div class="overflow-y-auto lg:flex-1 lg:min-h-0" data-testid="commit-list-scroll">
             @if (commitsLoading()) {
-              <div class="px-3 sm:px-6 lg:px-8 py-3 text-xs text-slate-500">Loading commits...</div>
+              <div class="px-3 sm:px-6 lg:px-8 py-3 text-xs text-muted-foreground">Loading commits...</div>
             } @else if (commitsError()) {
-              <div role="alert" class="px-3 sm:px-6 lg:px-8 py-3 text-xs text-rose-700">
+              <div role="alert" class="px-3 sm:px-6 lg:px-8 py-3 text-xs text-danger">
                 Failed to load commits.
                 <button type="button" (click)="loadCommits()" class="underline cursor-pointer">Retry</button>
               </div>
             } @else if (commits().length === 0) {
-              <div class="px-3 sm:px-6 lg:px-8 py-3 text-xs text-slate-500">No commits on this branch yet.</div>
+              <div class="px-3 sm:px-6 lg:px-8 py-3 text-xs text-muted-foreground">No commits on this branch yet.</div>
             } @else {
-              <ol class="divide-y divide-slate-200">
+              <ol class="divide-y divide-border">
                 @for (cm of commits(); track cm.sha) {
-                  <li class="px-3 sm:px-6 lg:px-8 py-3 flex items-start justify-between gap-3 hover:bg-slate-50" data-testid="commit-item">
+                  <li class="px-3 sm:px-6 lg:px-8 py-3 flex items-start justify-between gap-3 hover:bg-faint" data-testid="commit-item">
                     <div class="min-w-0">
-                      <div class="text-sm font-medium text-slate-900 break-words">{{ cm.subject }}</div>
-                      <div class="text-xs text-slate-500 mt-0.5">
-                        <span class="font-medium text-slate-700">{{ cm.authorName }}</span>
+                      <div class="text-sm font-medium text-foreground break-words">{{ cm.subject }}</div>
+                      <div class="text-xs text-muted-foreground mt-0.5">
+                        <span class="font-medium text-foreground">{{ cm.authorName }}</span>
                         committed {{ cm.committedAt | date:'medium' }}
                       </div>
                     </div>
-                    <code class="shrink-0 code-font text-[11px] px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200"
+                    <code class="shrink-0 code-font text-[11px] px-2 py-0.5 rounded bg-muted text-foreground border border-border"
                           [title]="cm.sha">{{ cm.shortSha }}</code>
                   </li>
                 }
@@ -112,16 +111,16 @@ const COMMIT_LIST_LIMIT = 100;
       <div [class]="showSidebar() ? 'grid lg:grid-cols-[minmax(220px,300px)_minmax(0,1fr)] lg:h-[calc(100dvh-9.25rem-1px)] lg:min-h-[24rem]' : ''"
            data-testid="code-panes">
         @if (showSidebar()) {
-          <aside class="bg-white border-b lg:border-b-0 lg:border-r border-slate-200 overflow-hidden flex flex-col lg:h-full lg:min-h-0"
+          <aside class="bg-card border-b lg:border-b-0 lg:border-r border-border overflow-hidden flex flex-col lg:h-full lg:min-h-0"
                  data-testid="file-tree-panel">
             <button type="button" (click)="treeOpenOnMobile.set(!treeOpenOnMobile())"
                     [attr.aria-expanded]="treeOpenOnMobile()"
                     aria-controls="file-tree-body"
-                    class="lg:hidden w-full px-3 sm:px-6 lg:px-8 py-2.5 flex items-center justify-between text-xs font-semibold text-slate-700 bg-slate-50 cursor-pointer">
+                    class="lg:hidden w-full px-3 sm:px-6 lg:px-8 py-2.5 flex items-center justify-between text-xs font-semibold text-foreground bg-faint cursor-pointer">
               <span>📁 Browse files</span>
               <span aria-hidden="true">{{ treeOpenOnMobile() ? '▲' : '▼' }}</span>
             </button>
-            <div class="hidden lg:block shrink-0 px-3 sm:px-6 lg:px-8 py-2.5 bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-700">
+            <div class="hidden lg:block shrink-0 px-3 sm:px-6 lg:px-8 py-2.5 bg-faint border-b border-border text-xs font-semibold text-foreground">
               Files
             </div>
             <div id="file-tree-body"
@@ -141,39 +140,39 @@ const COMMIT_LIST_LIMIT = 100;
           </aside>
         }
 
-        <section [class]="showSidebar() ? 'min-w-0 bg-white flex flex-col lg:h-full lg:min-h-0' : 'min-w-0 px-3 sm:px-6 lg:px-8 py-4 sm:py-6 space-y-4'"
+        <section [class]="showSidebar() ? 'min-w-0 bg-card flex flex-col lg:h-full lg:min-h-0' : 'min-w-0 px-3 sm:px-6 lg:px-8 py-4 sm:py-6 space-y-4'"
                  aria-label="File viewer"
                  data-testid="file-viewer-panel">
           @if (loading()) {
-            <div class="lg:flex-1 bg-white px-3 sm:px-6 lg:px-8 py-3 text-xs text-slate-500">
+            <div class="lg:flex-1 bg-card px-3 sm:px-6 lg:px-8 py-3 text-xs text-muted-foreground">
               Loading repository contents...
             </div>
           } @else if (viewMode() === 'blob' && blobData()) {
             @if (blobData(); as blob) {
             <!-- File Blob Viewer -->
-            <div class="bg-white overflow-hidden flex flex-col lg:flex-1 lg:min-h-0"
+            <div class="bg-card overflow-hidden flex flex-col lg:flex-1 lg:min-h-0"
                  data-testid="file-viewer">
-              <div class="shrink-0 px-3 sm:px-6 lg:px-8 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-3 text-xs">
+              <div class="shrink-0 px-3 sm:px-6 lg:px-8 py-2.5 bg-faint border-b border-border flex items-center justify-between gap-3 text-xs">
                 <nav aria-label="File path" class="min-w-0 flex items-center flex-wrap gap-0.5 code-font" data-testid="viewer-path">
                   @for (crumb of breadcrumbs(); track crumb.fullPath; let last = $last) {
                     @if (last) {
-                      <span class="font-semibold text-slate-900 break-all" aria-current="page">{{ crumb.name }}</span>
+                      <span class="font-semibold text-foreground break-all" aria-current="page">{{ crumb.name }}</span>
                     } @else {
                       <button type="button" (click)="navigateToTree(crumb.fullPath)"
-                              class="text-sky-600 hover:underline cursor-pointer">{{ crumb.name }}</button>
-                      <span class="text-slate-400 px-0.5" aria-hidden="true">/</span>
+                              class="text-foreground underline underline-offset-2 hover:opacity-75 cursor-pointer">{{ crumb.name }}</button>
+                      <span class="text-faint-foreground px-0.5" aria-hidden="true">/</span>
                     }
                   }
                 </nav>
-                <span class="text-slate-500 code-font shrink-0">{{ blob.lines?.length ?? 0 }} lines • {{ blob.size }} bytes</span>
+                <span class="text-muted-foreground code-font shrink-0">{{ blob.lines?.length ?? 0 }} lines • {{ blob.size }} bytes</span>
               </div>
               <div class="overflow-auto lg:flex-1 lg:min-h-0" data-testid="file-viewer-scroll">
                 <table class="w-full text-left border-collapse code-font text-xs">
                   <tbody>
                     @for (line of blob.lines ?? []; track line.number) {
-                      <tr class="hover:bg-sky-50/50">
-                        <td class="w-12 py-0.5 px-3 text-right select-none text-slate-400 bg-slate-50 border-r border-slate-200">{{ line.number }}</td>
-                        <td class="py-0.5 px-4 whitespace-pre text-slate-800">{{ line.text }}</td>
+                      <tr class="hover:bg-faint">
+                        <td class="w-12 py-0.5 px-3 text-right select-none text-muted-foreground bg-faint border-r border-border">{{ line.number }}</td>
+                        <td class="py-0.5 px-4 whitespace-pre text-foreground">{{ line.text }}</td>
                       </tr>
                     }
                   </tbody>
@@ -186,36 +185,36 @@ const COMMIT_LIST_LIMIT = 100;
             <app-repo-quickstart [owner]="owner()" [repo]="repoName()" [defaultBranch]="defaultBranchName()"></app-repo-quickstart>
           } @else if (entries().length === 0) {
             @if (!latestCommit()) {
-              <div role="alert" class="bg-amber-50 border-b border-amber-200 px-3 sm:px-6 lg:px-8 py-3 space-y-2">
-                <p class="text-sm font-medium text-amber-900">
-                  Branch <code class="code-font px-1.5 py-0.5 rounded bg-white border border-amber-200">{{ currentRef() }}</code> was not found in this repository.
+              <div role="alert" class="ot-banner px-3 sm:px-6 lg:px-8 py-3 space-y-2" data-variant="warning">
+                <p class="text-sm font-medium text-foreground">
+                  Branch <code class="code-font px-1.5 py-0.5 rounded-xs bg-card border border-border">{{ currentRef() }}</code> was not found in this repository.
                 </p>
                 <div>
                   <button type="button" (click)="onSwitchBranch(defaultBranchName())"
-                          class="px-3.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold transition cursor-pointer">
+                          class="ot-btn small">
                     Switch to {{ defaultBranchName() }}
                   </button>
                 </div>
               </div>
             } @else {
-              <div class="lg:flex-1 bg-white px-3 sm:px-6 lg:px-8 py-3 text-xs text-slate-500">
+              <div class="lg:flex-1 bg-card px-3 sm:px-6 lg:px-8 py-3 text-xs text-muted-foreground">
                 This directory has no files.
               </div>
             }
           } @else {
             <!-- Directory listing -->
-            <div class="bg-white overflow-hidden flex flex-col lg:flex-1 lg:min-h-0"
+            <div class="bg-card overflow-hidden flex flex-col lg:flex-1 lg:min-h-0"
                  data-testid="file-viewer">
               @if (currentPath()) {
-                <div class="shrink-0 px-3 sm:px-6 lg:px-8 py-2.5 bg-slate-50 border-b border-slate-200 text-xs">
+                <div class="shrink-0 px-3 sm:px-6 lg:px-8 py-2.5 bg-faint border-b border-border text-xs">
                   <nav aria-label="Folder path" class="flex items-center flex-wrap gap-0.5 code-font" data-testid="viewer-path">
                     @for (crumb of breadcrumbs(); track crumb.fullPath; let last = $last) {
                       @if (last) {
-                        <span class="font-semibold text-slate-900 break-all" aria-current="page">{{ crumb.name }}</span>
+                        <span class="font-semibold text-foreground break-all" aria-current="page">{{ crumb.name }}</span>
                       } @else {
                         <button type="button" (click)="navigateToTree(crumb.fullPath)"
-                                class="text-sky-600 hover:underline cursor-pointer">{{ crumb.name }}</button>
-                        <span class="text-slate-400 px-0.5" aria-hidden="true">/</span>
+                                class="text-foreground underline underline-offset-2 hover:opacity-75 cursor-pointer">{{ crumb.name }}</button>
+                        <span class="text-faint-foreground px-0.5" aria-hidden="true">/</span>
                       }
                     }
                   </nav>
@@ -224,33 +223,33 @@ const COMMIT_LIST_LIMIT = 100;
               <div class="table-scroll-container overflow-y-auto lg:flex-1 lg:min-h-0" data-testid="file-viewer-scroll">
                 <table class="w-full text-left border-collapse text-sm responsive-data-table">
                   <thead class="sticky top-0 z-10">
-                    <tr class="border-b border-slate-200 text-xs text-slate-500 bg-slate-50">
+                    <tr class="border-b border-border text-xs text-muted-foreground bg-faint">
                       <th scope="col" class="py-2.5 pl-3 sm:pl-6 lg:pl-8 pr-4 font-medium">Name</th>
                       <th scope="col" class="py-2.5 px-4 font-medium">Type</th>
                       <th scope="col" class="py-2.5 pl-4 pr-3 sm:pr-6 lg:pr-8 font-medium text-right">Object SHA</th>
                     </tr>
                   </thead>
-                  <tbody class="divide-y divide-slate-200">
+                  <tbody class="divide-y divide-border">
                     @if (currentPath()) {
-                      <tr class="hover:bg-slate-50 cursor-pointer" (click)="navigateToParentDir()">
-                        <td colspan="3" class="py-2.5 pl-3 sm:pl-6 lg:pl-8 pr-4 text-sky-600 font-medium code-font text-xs">.. (Parent directory)</td>
+                      <tr class="hover:bg-faint cursor-pointer" (click)="navigateToParentDir()">
+                        <td colspan="3" class="py-2.5 pl-3 sm:pl-6 lg:pl-8 pr-4 text-foreground font-medium code-font text-xs">.. (Parent directory)</td>
                       </tr>
                     }
                     @for (entry of entries(); track entry.path) {
-                      <tr class="hover:bg-slate-50 cursor-pointer" (click)="onOpenEntry(entry)">
+                      <tr class="hover:bg-faint cursor-pointer" (click)="onOpenEntry(entry)">
                         <td data-label="Name" class="py-2.5 pl-3 sm:pl-6 lg:pl-8 pr-4 font-medium">
                           <div class="flex items-center space-x-2">
                             @if (entry.type === 'tree') {
-                              <span class="text-sky-500" aria-hidden="true">📁</span>
-                              <span class="text-sky-700 hover:underline">{{ entry.name }}/</span>
+                              <span class="text-foreground" aria-hidden="true">📁</span>
+                              <span class="text-foreground hover:underline">{{ entry.name }}/</span>
                             } @else {
-                              <span class="text-slate-400" aria-hidden="true">📄</span>
-                              <span class="text-slate-800 hover:text-sky-600 hover:underline">{{ entry.name }}</span>
+                              <span class="text-muted-foreground" aria-hidden="true">📄</span>
+                              <span class="text-foreground hover:underline">{{ entry.name }}</span>
                             }
                           </div>
                         </td>
-                        <td data-label="Type" class="py-2.5 px-4 text-xs text-slate-500">{{ entry.type === 'tree' ? 'Directory' : (entry.size + ' B') }}</td>
-                        <td data-label="SHA" class="py-2.5 pl-4 pr-3 sm:pr-6 lg:pr-8 text-right text-xs code-font text-slate-400">{{ entry.sha.slice(0, 8) }}</td>
+                        <td data-label="Type" class="py-2.5 px-4 text-xs text-muted-foreground">{{ entry.type === 'tree' ? 'Directory' : (entry.size + ' B') }}</td>
+                        <td data-label="SHA" class="py-2.5 pl-4 pr-3 sm:pr-6 lg:pr-8 text-right text-xs code-font text-muted-foreground">{{ entry.sha.slice(0, 8) }}</td>
                       </tr>
                     }
                   </tbody>

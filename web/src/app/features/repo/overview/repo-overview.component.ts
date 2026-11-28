@@ -20,11 +20,11 @@ import { RepoQuickstartComponent } from '../repo-quickstart.component';
   host: { class: 'block' },
   template: `
     @if (loading()) {
-      <div class="bg-white border-b border-slate-200 px-3 sm:px-6 lg:px-8 py-2 text-xs text-slate-500">
+      <div class="bg-card border-b border-border px-3 sm:px-6 lg:px-8 py-2 text-xs text-muted-foreground">
         Loading overview...
       </div>
     } @else if (error()) {
-      <div role="alert" class="px-3 sm:px-6 lg:px-8 py-2 bg-rose-50 border-b border-rose-200 text-xs text-rose-700">
+      <div role="alert" class="ot-banner px-3 sm:px-6 lg:px-8 py-2 text-xs" data-variant="danger">
         Failed to load the repository overview.
         <button type="button" (click)="reload()" class="underline cursor-pointer">Retry</button>
       </div>
@@ -32,14 +32,14 @@ import { RepoQuickstartComponent } from '../repo-quickstart.component';
       <app-repo-quickstart [owner]="owner()" [repo]="repoName()" [defaultBranch]="defaultBranchName()"></app-repo-quickstart>
     } @else if (readmeContent()) {
       <!-- GITS-15: README renders edge-to-edge (no card, margins or large padding) -->
-      <section class="bg-white"
+      <section class="bg-background"
                aria-labelledby="readme-heading"
                data-testid="overview-readme">
-        <div class="px-3 sm:px-6 lg:px-8 py-1.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-3 text-xs">
-          <h2 id="readme-heading" class="font-semibold text-slate-700 code-font truncate">{{ readmeName() }}</h2>
+        <div class="px-3 sm:px-6 lg:px-8 py-1.5 bg-faint border-b border-border flex items-center justify-between gap-3 text-xs">
+          <h2 id="readme-heading" class="font-semibold text-foreground code-font truncate">{{ readmeName() }}</h2>
           <a [routerLink]="codeCommands()"
              [queryParams]="readmeFileQuery()"
-             class="shrink-0 text-sky-600 hover:text-sky-500 font-medium">
+             class="shrink-0 text-foreground underline underline-offset-2 hover:opacity-80 font-medium">
             View file
           </a>
         </div>
@@ -50,15 +50,15 @@ import { RepoQuickstartComponent } from '../repo-quickstart.component';
                         [source]="readmeContent()"
                         [linkContext]="readmeLinkContext()"></app-markdown>
         } @else {
-          <pre class="px-3 sm:px-6 lg:px-8 py-2 m-0 text-sm text-slate-800 whitespace-pre-wrap font-sans leading-relaxed">{{ readmeContent() }}</pre>
+          <pre class="px-3 sm:px-6 lg:px-8 py-2 m-0 text-sm text-foreground whitespace-pre-wrap font-sans leading-relaxed">{{ readmeContent() }}</pre>
         }
       </section>
     } @else {
-      <div class="bg-white border-b border-slate-200 px-3 sm:px-6 lg:px-8 py-2 space-y-1" data-testid="overview-no-readme">
-        <p class="text-sm text-slate-600">This repository does not have a README yet.</p>
-        <p class="text-xs text-slate-500">Add a <code class="code-font px-1 py-0.5 rounded bg-slate-100">README.md</code> to the repository root to describe the project here.</p>
+      <div class="bg-card border-b border-border px-3 sm:px-6 lg:px-8 py-3 space-y-2" data-testid="overview-no-readme">
+        <p class="text-sm text-muted-foreground">This repository does not have a README yet.</p>
+        <p class="text-xs text-muted-foreground">Add a <code class="code-font px-1 py-0.5 rounded-xs bg-muted text-foreground">README.md</code> to the repository root to describe the project here.</p>
         <a [routerLink]="codeCommands()" [queryParams]="refQuery()"
-           class="inline-block px-3.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold transition">
+           class="ot-btn small">
           Browse code
         </a>
       </div>

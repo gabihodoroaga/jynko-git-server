@@ -79,17 +79,19 @@ self.addEventListener('fetch', (event) => {
 
           return new Response(
             `<!DOCTYPE html>
-            <html lang="en">
+            `<html lang="en">
             <head>
               <meta charset="utf-8">
               <meta name="viewport" content="width=device-width, initial-scale=1">
+              <meta name="color-scheme" content="light dark">
               <title>Offline | jynko Git Server</title>
               <style>
-                body { font-family: ui-sans-serif, system-ui, -apple-system, sans-serif; display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; background-color: #f8fafc; color: #0f172a; text-align: center; padding: 1.5rem; }
-                .card { background: white; padding: 2rem; border-radius: 1rem; border: 1px solid #e2e8f0; max-width: 420px; box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.05); }
-                h1 { font-size: 1.25rem; font-weight: 700; margin-bottom: 0.5rem; }
-                p { color: #64748b; font-size: 0.875rem; line-height: 1.5; margin-bottom: 1.5rem; }
-                button { background: #0284c7; color: white; border: none; padding: 0.5rem 1.25rem; border-radius: 0.5rem; font-weight: 600; cursor: pointer; }
+                :root { color-scheme: light dark; }
+                body { font-family: system-ui, -apple-system, sans-serif; display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; background-color: #fafafa; background-color: light-dark(#fafafa, #09090b); color: #262626; color: light-dark(#262626, #e5e5e5); text-align: center; padding: 1.5rem; }
+                .card { background: #ffffff; background: light-dark(#fff, #18181b); padding: 2rem; border-radius: 0.25rem; border: 1px solid #e4e4e7; border-color: light-dark(#e4e4e7, #303036); max-width: 420px; box-shadow: 0 1px 2px rgb(0 0 0 / 0.06); }
+                h1 { font-size: 1.125rem; font-weight: 600; margin: 0 0 0.5rem; }
+                p { color: #71717a; color: light-dark(#71717a, #a1a1aa); font-size: 0.875rem; line-height: 1.5; margin: 0 0 1.5rem; }
+                button { background: #262626; background: light-dark(#262626, #e5e5e5); color: #fafafa; color: light-dark(#fafafa, #18181b); border: 1px solid transparent; padding: 0.5rem 1.25rem; border-radius: 0.25rem; font-weight: 500; font-size: 0.875rem; cursor: pointer; }
               </style>
             </head>
             <body>
