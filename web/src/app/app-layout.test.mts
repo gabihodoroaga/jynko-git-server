@@ -102,15 +102,30 @@ test('home page toolbar holds only the search box, the visibility filter and the
   assert.doesNotMatch(dash, /Instant client-side filtering/, 'no subtitle on the home page');
 });
 
-test('repository list is a compact, edge-to-edge table', () => {
+test('repository list is compact, edge-to-edge rows without a table header', () => {
   const dash = read('./features/dashboard/dashboard.component.ts');
   const root = classOf(dash, /template:\s*`\s*<div\b[^>]*>/);
   assert.doesNotMatch(root, /(^|\s)(p[xytblr]?-|m[xytblr]?-|space-y-|gap-|rounded|shadow)/, `dashboard root has spacing: "${root}"`);
-  assert.match(dash, /<table\b[^>]*data-testid="repo-table"/);
-  assert.match(dash, /<tr\b[^>]*data-testid="repo-row"/);
+  assert.match(dash, /data-testid="repo-list"/);
+  assert.match(dash, /data-testid="repo-row"/);
+  assert.doesNotMatch(dash, /<thead\b|<th\b/, 'no table header');
   assert.doesNotMatch(dash, /p-4|p-6|p-8|p-10|space-y-3|rounded-xl p-/, 'no padded cards');
   const main = read('./app.component.ts').match(/<main\b[^>]*>/)![0];
   assert.match(main, /activeRepo\(\) \|\| isHome\(\) \? 'pb-\[env\(safe-area-inset-bottom\)\]'/, 'home page: main has no padding');
+});
+
+test('each repository row shows all its details and links (none hidden on small screens)', () => {
+  const dash = read('./features/dashboard/dashboard.component.ts');
+  const row = dash.slice(dash.indexOf('data-testid="repo-row"'), dash.indexOf('</li>'));
+  for (const re of [/repo\.owner \}\}\/\{\{ repo\.name/, /repo\.visibility/, /CSR: \{\{ repo\.csrProject/, /Write-Through/,
+    /repo\.description/, /shortBranch\(repo\.defaultBranch\)/, /repo\.defaultMergeStrategy/, /gen #\{\{ repo\.generation/, /pack\(s\)/]) {
+    assert.match(row, re);
+  }
+  for (const section of ['code', 'pulls', 'compare', 'settings']) {
+    assert.match(row, new RegExp(`repo\\.name, '${section}'\\]`), `${section} link`);
+  }
+  assert.match(row, />Pull Requests</);
+  assert.doesNotMatch(row, /(^|\s)hidden(\s|")/, 'no details hidden on small screens');
 });
 
 test('repository pages show only the repo name in the top bar (no "Repositories" crumb)', () => {
