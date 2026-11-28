@@ -26,14 +26,14 @@ import { MarkdownLinkContext } from '../../../shared/utils/markdown';
   imports: [CommonModule, FormsModule, MarkdownComponent],
   template: `
     @if (loading()) {
-      <div class="bg-white border-b border-slate-200 px-3 py-2 text-xs text-slate-500">
+      <div class="bg-white border-b border-slate-200 px-3 sm:px-6 lg:px-8 py-2 text-xs text-slate-500">
         Loading pull request details...
       </div>
     } @else {
       @if (details(); as d) {
       <div>
         <!-- PR Title & Status Header -->
-        <div class="bg-white border-b border-slate-200 px-3 py-2 space-y-2">
+        <div class="bg-white border-b border-slate-200 px-3 sm:px-6 lg:px-8 py-2 space-y-2">
           <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-2 sm:gap-4">
             <div class="space-y-1 min-w-0">
               <div class="flex items-center flex-wrap gap-2">
@@ -72,7 +72,7 @@ import { MarkdownLinkContext } from '../../../shared/utils/markdown';
         </div>
 
         @if (actionError()) {
-          <div class="px-3 py-2 bg-rose-50 border-b border-rose-200 text-xs text-rose-700">
+          <div class="px-3 sm:px-6 lg:px-8 py-2 bg-rose-50 border-b border-rose-200 text-xs text-rose-700">
             {{ actionError() }}
           </div>
         }
@@ -80,7 +80,7 @@ import { MarkdownLinkContext } from '../../../shared/utils/markdown';
         <!-- Merge Readiness, CODEOWNERS & Merge Execution Grid -->
         <div class="grid grid-cols-1 lg:grid-cols-3 gap-px bg-slate-200 border-b border-slate-200">
           <!-- Left 2 Columns: Merge Readiness & CODEOWNERS -->
-          <div class="lg:col-span-2 bg-white px-3 py-2 space-y-2">
+          <div class="lg:col-span-2 bg-white px-3 sm:px-6 lg:px-8 py-2 space-y-2">
             <div class="flex items-center justify-between">
               <h2 class="text-sm font-semibold text-slate-900">Merge Readiness &amp; Governance Checks</h2>
               @if (d.pullRequest.status === 'merged') {
@@ -177,7 +177,7 @@ import { MarkdownLinkContext } from '../../../shared/utils/markdown';
           </div>
 
           <!-- Right Column: Submit Review Card -->
-          <div class="bg-white px-3 py-2 space-y-2">
+          <div class="bg-white px-3 sm:px-6 lg:px-8 py-2 space-y-2">
             <h2 class="text-sm font-semibold text-slate-900">Peer Reviews</h2>
             @if (d.pullRequest.status === 'open') {
               <form (ngSubmit)="onSubmitReview()" class="space-y-3 text-xs">
@@ -227,7 +227,7 @@ import { MarkdownLinkContext } from '../../../shared/utils/markdown';
 
         <!-- Unified Diff with Interactive Inline Commenting -->
         <div>
-          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs px-3 py-1.5 bg-slate-50 border-b border-slate-200">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs px-3 sm:px-6 lg:px-8 py-1.5 bg-slate-50 border-b border-slate-200">
             <span class="font-semibold text-slate-800">
               Files Changed ({{ d.diff.totalFiles }} files:
               <span class="text-emerald-600">+{{ d.diff.totalAdditions }}</span> /
@@ -260,7 +260,7 @@ import { MarkdownLinkContext } from '../../../shared/utils/markdown';
                  data-testid="diff-file"
                  [attr.data-viewed]="viewedPaths().has(file.displayPath)"
                  [attr.data-collapsed]="collapsedFiles().has(file.displayPath)">
-              <div class="px-3 py-1.5 flex items-center justify-between gap-2 text-xs"
+              <div class="px-3 sm:px-6 lg:px-8 py-1.5 flex items-center justify-between gap-2 text-xs"
                    [class]="collapsedFiles().has(file.displayPath) ? 'bg-slate-50' : 'bg-slate-50 border-b border-slate-200'">
                 <button type="button" (click)="toggleFileCollapsed(file.displayPath)"
                         [attr.aria-expanded]="!collapsedFiles().has(file.displayPath)"
@@ -372,7 +372,7 @@ import { MarkdownLinkContext } from '../../../shared/utils/markdown';
         </div>
 
         <!-- General Pull Request Discussion -->
-        <div class="bg-white border-b border-slate-200 px-3 py-2 space-y-2">
+        <div class="bg-white border-b border-slate-200 px-3 sm:px-6 lg:px-8 py-2 space-y-2">
           <h3 class="text-sm font-semibold text-slate-900">General Discussion ({{ d.generalComments?.length || 0 }})</h3>
 
           @if (d.generalComments?.length) {
