@@ -49,11 +49,11 @@ export function parseRepoRoute(url: string | null | undefined): RepoRouteInfo | 
 
 /**
  * Repository pages that render edge-to-edge (no page padding), so the top bar,
- * tabs, branch toolbar and file panes (code) or the README (overview, GITS-15)
- * stack without gaps.
+ * tabs and page content stack without gaps. Since GITS-15 this covers every
+ * repository section (overview, code, pull requests, compare, settings).
  */
 export function isFlushRepoSection(info: RepoRouteInfo | null): boolean {
-  return info?.section === 'code' || info?.section === 'overview';
+  return info !== null;
 }
 
 /** GITS-15: true for the home page (repository table), ignoring query/fragment. */

@@ -19,11 +19,10 @@ test('non-repository URLs return null', () => {
   }
 });
 
-test('only the code and overview pages are rendered edge-to-edge', () => {
-  assert.equal(isFlushRepoSection(parseRepoRoute('/r/a/b/code?path=x')), true);
-  assert.equal(isFlushRepoSection(parseRepoRoute('/r/a/b')), true);
-  assert.equal(isFlushRepoSection(parseRepoRoute('/r/a/b/settings')), false);
-  assert.equal(isFlushRepoSection(parseRepoRoute('/r/a/b/pulls')), false);
+test('every repository page is rendered edge-to-edge (GITS-15)', () => {
+  for (const url of ['/r/a/b', '/r/a/b/code?path=x', '/r/a/b/pulls', '/r/a/b/pulls/3', '/r/a/b/compare', '/r/a/b/settings']) {
+    assert.equal(isFlushRepoSection(parseRepoRoute(url)), true, url);
+  }
   assert.equal(isFlushRepoSection(null), false);
 });
 
