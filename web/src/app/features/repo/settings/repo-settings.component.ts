@@ -23,12 +23,12 @@ import {
   imports: [CommonModule, FormsModule, BranchSelectComponent],
   template: `
     @if (statusBanner()) {
-      <div class="px-3 py-2 bg-emerald-50 border-b border-emerald-200 text-xs text-emerald-800 font-medium">
+      <div class="px-3 sm:px-6 lg:px-8 py-2 bg-emerald-50 border-b border-emerald-200 text-xs text-emerald-800 font-medium">
         {{ statusBanner() }}
       </div>
     }
     @if (errorBanner()) {
-      <div class="px-3 py-2 bg-rose-50 border-b border-rose-200 text-xs text-rose-700 font-medium">
+      <div class="px-3 sm:px-6 lg:px-8 py-2 bg-rose-50 border-b border-rose-200 text-xs text-rose-700 font-medium">
         {{ errorBanner() }}
       </div>
     }
@@ -36,7 +36,7 @@ import {
     @if (repo(); as r) {
       <div class="grid grid-cols-1 lg:grid-cols-2 gap-px bg-slate-200 border-b border-slate-200">
         <!-- 1. General & Merge Strategy Settings -->
-        <div class="bg-white px-3 py-2 space-y-2">
+        <div class="bg-white px-3 sm:px-6 lg:px-8 py-2 space-y-2">
           <h2 class="text-sm font-semibold text-slate-900">1. General &amp; Merge Options</h2>
           <form (ngSubmit)="saveGeneral()" class="space-y-3 text-xs">
             <div>
@@ -97,7 +97,7 @@ import {
         </div>
 
         <!-- 2. Collaborators & Fine-Grained RBAC -->
-        <div class="bg-white px-3 py-2 space-y-2">
+        <div class="bg-white px-3 sm:px-6 lg:px-8 py-2 space-y-2">
           <h2 class="text-sm font-semibold text-slate-900">2. Collaborators &amp; IAP RBAC</h2>
           <form (ngSubmit)="addCollaborator()" class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 text-xs">
             <input type="email" name="collabEmail" [(ngModel)]="newCollabEmail" required placeholder="engineer@company.com"
@@ -131,7 +131,7 @@ import {
         </div>
 
         <!-- 3. Protected Branches & CODEOWNERS -->
-        <div class="bg-white px-3 py-2 space-y-2">
+        <div class="bg-white px-3 sm:px-6 lg:px-8 py-2 space-y-2">
           <h2 class="text-sm font-semibold text-slate-900">3. Protected Branches &amp; CODEOWNERS</h2>
 
           <!-- Per-branch quick toggle (GITS-8): protected = no force-push, no deletion -->
@@ -239,7 +239,7 @@ import {
         </div>
 
         <!-- 4. Built-in Pre-Receive Policy Hooks -->
-        <div class="bg-white px-3 py-2 space-y-2">
+        <div class="bg-white px-3 sm:px-6 lg:px-8 py-2 space-y-2">
           <h2 class="text-sm font-semibold text-slate-900">4. Pre-Receive Policy Hooks</h2>
           <form (ngSubmit)="saveHooks()" class="space-y-3 text-xs">
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -271,7 +271,7 @@ import {
         </div>
 
         <!-- 5. Outbound Async Webhooks -->
-        <div class="bg-white px-3 py-2 space-y-2">
+        <div class="bg-white px-3 sm:px-6 lg:px-8 py-2 space-y-2">
           <h2 class="text-sm font-semibold text-slate-900">5. Outbound Webhooks (HMAC-SHA256)</h2>
           <form (ngSubmit)="createWebhook()" class="space-y-2.5 text-xs">
             <input type="url" name="whUrl" [(ngModel)]="newWebhookUrl" required placeholder="https://ci.example.com/webhook"
@@ -297,7 +297,7 @@ import {
         </div>
 
         <!-- 6. CSR Pattern A Write-Through Mirror -->
-        <div class="bg-white px-3 py-2 space-y-2">
+        <div class="bg-white px-3 sm:px-6 lg:px-8 py-2 space-y-2">
           <div class="flex items-center justify-between">
             <h2 class="text-sm font-semibold text-slate-900">6. CSR Write-Through Mirror</h2>
             @if (r.csrLastSyncStatus) {

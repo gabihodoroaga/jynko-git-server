@@ -20,11 +20,11 @@ import { RepoQuickstartComponent } from '../repo-quickstart.component';
   host: { class: 'block' },
   template: `
     @if (loading()) {
-      <div class="bg-white border-b border-slate-200 px-3 py-2 text-xs text-slate-500">
+      <div class="bg-white border-b border-slate-200 px-3 sm:px-6 lg:px-8 py-2 text-xs text-slate-500">
         Loading overview...
       </div>
     } @else if (error()) {
-      <div role="alert" class="px-3 py-2 bg-rose-50 border-b border-rose-200 text-xs text-rose-700">
+      <div role="alert" class="px-3 sm:px-6 lg:px-8 py-2 bg-rose-50 border-b border-rose-200 text-xs text-rose-700">
         Failed to load the repository overview.
         <button type="button" (click)="reload()" class="underline cursor-pointer">Retry</button>
       </div>
@@ -35,7 +35,7 @@ import { RepoQuickstartComponent } from '../repo-quickstart.component';
       <section class="bg-white"
                aria-labelledby="readme-heading"
                data-testid="overview-readme">
-        <div class="px-3 py-1.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-3 text-xs">
+        <div class="px-3 sm:px-6 lg:px-8 py-1.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-3 text-xs">
           <h2 id="readme-heading" class="font-semibold text-slate-700 code-font truncate">{{ readmeName() }}</h2>
           <a [routerLink]="codeCommands()"
              [queryParams]="readmeFileQuery()"
@@ -45,16 +45,16 @@ import { RepoQuickstartComponent } from '../repo-quickstart.component';
         </div>
         @if (readmeIsMarkdown()) {
           <!-- Rendered Markdown (sanitized; see MarkdownComponent) -->
-          <app-markdown class="block px-3 py-2"
+          <app-markdown class="block px-3 sm:px-6 lg:px-8 py-2"
                         data-testid="readme-markdown"
                         [source]="readmeContent()"
                         [linkContext]="readmeLinkContext()"></app-markdown>
         } @else {
-          <pre class="px-3 py-2 m-0 text-sm text-slate-800 whitespace-pre-wrap font-sans leading-relaxed">{{ readmeContent() }}</pre>
+          <pre class="px-3 sm:px-6 lg:px-8 py-2 m-0 text-sm text-slate-800 whitespace-pre-wrap font-sans leading-relaxed">{{ readmeContent() }}</pre>
         }
       </section>
     } @else {
-      <div class="bg-white border-b border-slate-200 px-3 py-2 space-y-1" data-testid="overview-no-readme">
+      <div class="bg-white border-b border-slate-200 px-3 sm:px-6 lg:px-8 py-2 space-y-1" data-testid="overview-no-readme">
         <p class="text-sm text-slate-600">This repository does not have a README yet.</p>
         <p class="text-xs text-slate-500">Add a <code class="code-font px-1 py-0.5 rounded bg-slate-100">README.md</code> to the repository root to describe the project here.</p>
         <a [routerLink]="codeCommands()" [queryParams]="refQuery()"

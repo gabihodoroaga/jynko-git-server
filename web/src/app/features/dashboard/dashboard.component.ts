@@ -12,7 +12,8 @@ import { Repository } from '../../core/models/api.models';
   template: `
     <div class="w-full bg-white">
       <!-- GITS-15: toolbar holds only the search box, the visibility filter and the New menu -->
-      <div class="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-slate-200" data-testid="dashboard-toolbar">
+      <!-- GITS-17: same horizontal gutter as the top bar and repo rows, so their left edges line up -->
+      <div class="flex flex-wrap items-center gap-2 px-3 sm:px-6 lg:px-8 py-2 border-b border-slate-200" data-testid="dashboard-toolbar">
         <label for="repo-filter-input" class="sr-only">Filter repositories</label>
         <input id="repo-filter-input"
                type="search"
@@ -80,55 +81,58 @@ import { Repository } from '../../core/models/api.models';
         </div>
       </div>
 
-      <!-- GITS-15: repository list as compact, edge-to-edge rows (no header), with all details and links per repo -->
+      <!-- GITS-15: repository list as edge-to-edge rows (no header), with all details and links per repo -->
       @if (loading()) {
-        <div class="px-3 py-2 text-xs text-slate-500 border-b border-slate-200">Loading repositories...</div>
+        <div class="px-3 sm:px-6 lg:px-8 py-3 text-xs text-slate-500 border-b border-slate-200">Loading repositories...</div>
       } @else if (filteredRepos().length === 0) {
-        <div class="px-3 py-2 text-xs text-slate-500 border-b border-slate-200" data-testid="dashboard-empty">
+        <div class="px-3 sm:px-6 lg:px-8 py-3 text-xs text-slate-500 border-b border-slate-200" data-testid="dashboard-empty">
           No matching repositories found.
           <a routerLink="/new" class="text-sky-600 hover:underline font-medium">Create one</a>
           or
           <a routerLink="/csr/import" class="text-sky-600 hover:underline font-medium">import from Cloud Source Repositories</a>.
         </div>
       } @else {
-        <ul class="divide-y divide-slate-100 border-b border-slate-200" data-testid="repo-list">
+        <!-- GITS-17: full-width rows with visible dividers, two lines per repo and real buttons -->
+        <ul class="w-full divide-y divide-slate-200 border-b border-slate-200" data-testid="repo-list">
           @for (repo of filteredRepos(); track repo.id) {
-            <li class="flex flex-col lg:flex-row lg:items-center gap-x-4 gap-y-1 px-3 py-1.5 text-xs hover:bg-sky-50/50 transition" data-testid="repo-row">
-              <!-- Name, badges and description -->
-              <div class="flex items-center flex-wrap gap-x-2 gap-y-0.5 min-w-0 lg:flex-1">
-                <a [routerLink]="['/r', repo.owner, repo.name]"
-                   class="text-sm font-semibold text-sky-600 hover:text-sky-700 hover:underline break-all">
-                  {{ repo.owner }}/{{ repo.name }}
-                </a>
-                <span class="px-1.5 py-0.5 text-[10px] rounded-full border font-medium shrink-0"
-                      [class]="repo.visibility === 'internal' ? 'bg-sky-50 text-sky-700 border-sky-200' : 'bg-slate-100 text-slate-700 border-slate-200'">
-                  {{ repo.visibility }}
-                </span>
-                @if (repo.csrRepoName) {
-                  <span class="px-1.5 py-0.5 text-[10px] rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-medium truncate max-w-full">
-                    CSR: {{ repo.csrProject }}/{{ repo.csrRepoName }}
-                    @if (repo.csrWriteThroughMirror) { (Write-Through) }
+            <li class="w-full flex flex-col md:flex-row md:items-center gap-x-4 gap-y-2 px-3 sm:px-6 lg:px-8 py-3 text-xs hover:bg-sky-50/50 transition" data-testid="repo-row">
+              <div class="flex-1 min-w-0 space-y-1.5">
+                <!-- Line 1: name, badges and description -->
+                <div class="flex items-center flex-wrap gap-x-2 gap-y-1 min-w-0" data-testid="repo-line-1">
+                  <a [routerLink]="['/r', repo.owner, repo.name]"
+                     class="text-sm font-semibold text-sky-600 hover:text-sky-700 hover:underline break-all">
+                    {{ repo.owner }}/{{ repo.name }}
+                  </a>
+                  <span class="px-1.5 py-0.5 text-[10px] rounded-full border font-medium shrink-0"
+                        [class]="repo.visibility === 'internal' ? 'bg-sky-50 text-sky-700 border-sky-200' : 'bg-slate-100 text-slate-700 border-slate-200'">
+                    {{ repo.visibility }}
                   </span>
-                }
-                @if (repo.description) {
-                  <span class="text-slate-600 break-words min-w-0">{{ repo.description }}</span>
-                }
+                  @if (repo.csrRepoName) {
+                    <span class="px-1.5 py-0.5 text-[10px] rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-medium truncate max-w-full">
+                      CSR: {{ repo.csrProject }}/{{ repo.csrRepoName }}
+                      @if (repo.csrWriteThroughMirror) { (Write-Through) }
+                    </span>
+                  }
+                  @if (repo.description) {
+                    <span class="text-slate-600 break-words min-w-0">{{ repo.description }}</span>
+                  }
+                </div>
+
+                <!-- Line 2: details -->
+                <div class="flex items-center flex-wrap gap-x-3 gap-y-0.5 text-slate-500" data-testid="repo-details">
+                  <span>Default: <strong class="code-font text-slate-700">{{ shortBranch(repo.defaultBranch) }}</strong></span>
+                  <span>Strategy: <strong class="text-slate-700">{{ repo.defaultMergeStrategy }}</strong></span>
+                  <span class="code-font">gen #{{ repo.generation }}</span>
+                  <span>{{ repo.packs?.length ?? 0 }} pack(s)</span>
+                </div>
               </div>
 
-              <!-- Details -->
-              <div class="flex items-center flex-wrap gap-x-3 gap-y-0.5 text-slate-500 shrink-0" data-testid="repo-details">
-                <span>Default: <strong class="code-font text-slate-700">{{ shortBranch(repo.defaultBranch) }}</strong></span>
-                <span>Strategy: <strong class="text-slate-700">{{ repo.defaultMergeStrategy }}</strong></span>
-                <span class="code-font">gen #{{ repo.generation }}</span>
-                <span>{{ repo.packs?.length ?? 0 }} pack(s)</span>
-              </div>
-
-              <!-- Links -->
-              <div class="flex items-center flex-wrap -mx-1.5 lg:mx-0 shrink-0" data-testid="repo-links">
-                <a [routerLink]="['/r', repo.owner, repo.name, 'code']" class="px-1.5 py-0.5 rounded hover:bg-slate-100 text-slate-600 hover:text-sky-600 font-medium transition">Code</a>
-                <a [routerLink]="['/r', repo.owner, repo.name, 'pulls']" class="px-1.5 py-0.5 rounded hover:bg-slate-100 text-slate-600 hover:text-sky-600 font-medium transition">Pull Requests</a>
-                <a [routerLink]="['/r', repo.owner, repo.name, 'compare']" class="px-1.5 py-0.5 rounded hover:bg-slate-100 text-slate-600 hover:text-sky-600 font-medium transition">Compare</a>
-                <a [routerLink]="['/r', repo.owner, repo.name, 'settings']" class="px-1.5 py-0.5 rounded hover:bg-slate-100 text-slate-600 hover:text-sky-600 font-medium transition">Settings</a>
+              <!-- Action buttons -->
+              <div class="flex items-center flex-wrap gap-1.5 shrink-0" data-testid="repo-links">
+                <a [routerLink]="['/r', repo.owner, repo.name, 'code']" class="inline-flex items-center px-2.5 py-1 rounded-md border border-slate-300 bg-white hover:bg-slate-50 hover:border-slate-400 text-slate-700 font-medium shadow-2xs transition">Code</a>
+                <a [routerLink]="['/r', repo.owner, repo.name, 'pulls']" class="inline-flex items-center px-2.5 py-1 rounded-md border border-slate-300 bg-white hover:bg-slate-50 hover:border-slate-400 text-slate-700 font-medium shadow-2xs transition">Pull Requests</a>
+                <a [routerLink]="['/r', repo.owner, repo.name, 'compare']" class="inline-flex items-center px-2.5 py-1 rounded-md border border-slate-300 bg-white hover:bg-slate-50 hover:border-slate-400 text-slate-700 font-medium shadow-2xs transition">Compare</a>
+                <a [routerLink]="['/r', repo.owner, repo.name, 'settings']" class="inline-flex items-center px-2.5 py-1 rounded-md border border-slate-300 bg-white hover:bg-slate-50 hover:border-slate-400 text-slate-700 font-medium shadow-2xs transition">Settings</a>
               </div>
             </li>
           }

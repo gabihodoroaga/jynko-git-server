@@ -142,7 +142,8 @@ test('overview README renders edge-to-edge without card chrome or large padding'
   const ov = read('./features/repo/overview/repo-overview.component.ts');
   const section = ov.match(/<section class="([^"]*)"\s*aria-labelledby="readme-heading"/)![1];
   assert.doesNotMatch(section, /(^|\s)(rounded|shadow|border|m[xytblr]?-|p[xytblr]?-)/, `README section is a card: "${section}"`);
-  const md = ov.match(/<app-markdown class="([^"]*)"/)![1];
+  // GITS-17: the shared page gutter (px-3 sm:px-6 lg:px-8) is allowed; anything else stays compact.
+  const md = ov.match(/<app-markdown class="([^"]*)"/)![1].replace('px-3 sm:px-6 lg:px-8', '');
   assert.doesNotMatch(md, /(^|\s)(sm:)?p[xytblr]?-([4-9]|\d\d)/, `README markdown has large padding: "${md}"`);
   assert.doesNotMatch(ov, /rounded-xl|p-8|p-5/, 'no padded cards on the overview page');
 });
@@ -157,4 +158,67 @@ test('pull request, compare and settings pages have no card chrome, margins or l
   }
   const shell = read('./features/repo/repo-shell.component.ts');
   assert.match(shell, /\[class\]="flush\(\) \? ''/, 'repo content wrapper drops padding when flush');
+});
+
+// GITS-17: main page polish.
+test('top bar, home toolbar and repo rows share the same horizontal gutter (left edges aligned)', () => {
+  const GUTTER = 'px-3 sm:px-6 lg:px-8';
+  const header = headerOf(read('./app.component.ts'));
+  assert.ok(classOf(header, /<div\b[^>]*h-14[^>]*>/).includes(GUTTER), 'top bar gutter');
+  const dash = read('./features/dashboard/dashboard.component.ts');
+  assert.ok(classOf(dash, /<div\b[^>]*data-testid="dashboard-toolbar"[^>]*>/).includes(GUTTER), 'toolbar gutter');
+  assert.ok(classOf(dash, /<li\b[^>]*data-testid="repo-row"[^>]*>/).includes(GUTTER), 'repo row gutter');
+});
+
+test('repo rows are full-width, taller, two-line, with visible dividers', () => {
+  const dash = read('./features/dashboard/dashboard.component.ts');
+  const list = classOf(dash, /<ul\b[^>]*data-testid="repo-list"[^>]*>/);
+  assert.match(list, /(^|\s)w-full(\s|$)/);
+  assert.match(list, /(^|\s)divide-slate-200(\s|$)/);
+  const row = classOf(dash, /<li\b[^>]*data-testid="repo-row"[^>]*>/);
+  assert.match(row, /(^|\s)w-full(\s|$)/);
+  assert.match(row, /(^|\s)py-3(\s|$)/, 'row has vertical padding');
+  assert.match(dash, /data-testid="repo-line-1"/);
+  assert.match(dash, /data-testid="repo-details"/);
+});
+
+test('repo action links are styled as buttons', () => {
+  const dash = read('./features/dashboard/dashboard.component.ts');
+  const links = dash.slice(dash.indexOf('data-testid="repo-links"'), dash.indexOf('</li>'));
+  const anchors = links.match(/<a\b[^>]*>/g) ?? [];
+  assert.equal(anchors.length, 4);
+  for (const a of anchors) {
+    assert.match(a, /border border-slate-300/, a);
+    assert.match(a, /rounded-md/, a);
+    assert.match(a, /bg-white/, a);
+  }
+});
+
+test('every repository page uses the same left/right gutter as the top bar and home page (GITS-17)', () => {
+  const GUTTER = 'px-3 sm:px-6 lg:px-8';
+  const files = {
+    shell: './features/repo/repo-shell.component.ts',
+    overview: './features/repo/overview/repo-overview.component.ts',
+    code: './features/repo/code-browser/code-browser.component.ts',
+    pulls: './features/repo/pulls/pulls-list.component.ts',
+    pull: './features/repo/pulls/pull-detail.component.ts',
+    compare: './features/repo/compare/compare.component.ts',
+    settings: './features/repo/settings/repo-settings.component.ts'
+  };
+  const src = Object.fromEntries(Object.entries(files).map(([k, f]) => [k, read(f)]));
+  assert.ok(classOf(src.shell, /<nav\b[^>]*data-testid="repo-tabs"[^>]*>/).includes(GUTTER), 'tabs');
+  assert.ok(classOf(src.code, /<div\b[^>]*data-testid="code-toolbar"[^>]*>|<div class="[^"]*"\s*data-testid="code-toolbar"/).includes(GUTTER), 'code toolbar');
+  assert.ok(src.overview.match(/<app-markdown class="([^"]*)"/)![1].includes(GUTTER), 'README');
+  const firstBar = (s: string) => s.match(/class="(bg-white border-b border-slate-200 [^"]*)"/)![1];
+  assert.ok(firstBar(src.pulls).includes(GUTTER), 'PR list toolbar');
+  assert.ok(firstBar(src.pull).includes(GUTTER), 'PR detail header');
+  assert.ok(firstBar(src.compare).includes(GUTTER), 'compare toolbar');
+  for (const m of src.settings.matchAll(/<div class="bg-white ([^"]*space-y-2)">/g)) {
+    assert.ok(m[1].includes(GUTTER), `settings section: ${m[1]}`);
+  }
+  for (const [k, s] of Object.entries(src)) {
+    // Section/bar containers must not fall back to the old narrow px-3/px-4 gutter.
+    const bad = s.match(/class="(?:bg-white border-b border-slate-200|bg-white) px-[34] py-[^"]*"/);
+    assert.equal(bad, null, `${k}: ${bad?.[0]}`);
+  }
 });
