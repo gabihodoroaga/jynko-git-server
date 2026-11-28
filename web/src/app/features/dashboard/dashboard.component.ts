@@ -80,7 +80,7 @@ import { Repository } from '../../core/models/api.models';
         </div>
       </div>
 
-      <!-- GITS-15: repository list as a compact, edge-to-edge table -->
+      <!-- GITS-15: repository list as compact, edge-to-edge rows (no header), with all details and links per repo -->
       @if (loading()) {
         <div class="px-3 py-2 text-xs text-slate-500 border-b border-slate-200">Loading repositories...</div>
       } @else if (filteredRepos().length === 0) {
@@ -91,58 +91,48 @@ import { Repository } from '../../core/models/api.models';
           <a routerLink="/csr/import" class="text-sky-600 hover:underline font-medium">import from Cloud Source Repositories</a>.
         </div>
       } @else {
-        <div class="overflow-x-auto">
-          <table class="w-full text-xs text-left border-collapse" data-testid="repo-table">
-            <thead class="bg-slate-50 text-slate-500 border-b border-slate-200">
-              <tr>
-                <th scope="col" class="px-3 py-1.5 font-medium">Repository</th>
-                <th scope="col" class="px-3 py-1.5 font-medium hidden md:table-cell">Description</th>
-                <th scope="col" class="px-3 py-1.5 font-medium">Visibility</th>
-                <th scope="col" class="px-3 py-1.5 font-medium hidden sm:table-cell">Default</th>
-                <th scope="col" class="px-3 py-1.5 font-medium hidden lg:table-cell">Strategy</th>
-                <th scope="col" class="px-3 py-1.5 font-medium hidden lg:table-cell text-right">Gen</th>
-                <th scope="col" class="px-3 py-1.5 font-medium hidden lg:table-cell text-right">Packs</th>
-                <th scope="col" class="px-3 py-1.5 font-medium hidden sm:table-cell text-right"><span class="sr-only">Links</span></th>
-              </tr>
-            </thead>
-            <tbody>
-              @for (repo of filteredRepos(); track repo.id) {
-                <tr class="border-b border-slate-100 hover:bg-sky-50/50 transition" data-testid="repo-row">
-                  <td class="px-3 py-1.5 whitespace-nowrap">
-                    <a [routerLink]="['/r', repo.owner, repo.name]"
-                       class="font-semibold text-sky-600 hover:text-sky-700 hover:underline">
-                      {{ repo.owner }}/{{ repo.name }}
-                    </a>
-                    @if (repo.csrRepoName) {
-                      <span class="ml-1.5 px-1.5 py-0.5 text-[10px] rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-medium"
-                            [attr.title]="'CSR: ' + repo.csrProject + '/' + repo.csrRepoName + (repo.csrWriteThroughMirror ? ' (Write-Through)' : '')">
-                        CSR
-                      </span>
-                    }
-                  </td>
-                  <td class="px-3 py-1.5 text-slate-600 hidden md:table-cell max-w-0 w-full truncate" [attr.title]="repo.description || null">
-                    {{ repo.description }}
-                  </td>
-                  <td class="px-3 py-1.5">
-                    <span class="px-1.5 py-0.5 text-[10px] rounded-full border font-medium"
-                          [class]="repo.visibility === 'internal' ? 'bg-sky-50 text-sky-700 border-sky-200' : 'bg-slate-100 text-slate-700 border-slate-200'">
-                      {{ repo.visibility }}
-                    </span>
-                  </td>
-                  <td class="px-3 py-1.5 code-font text-slate-700 hidden sm:table-cell whitespace-nowrap">{{ shortBranch(repo.defaultBranch) }}</td>
-                  <td class="px-3 py-1.5 text-slate-600 hidden lg:table-cell whitespace-nowrap">{{ repo.defaultMergeStrategy }}</td>
-                  <td class="px-3 py-1.5 code-font text-slate-500 hidden lg:table-cell text-right">{{ repo.generation }}</td>
-                  <td class="px-3 py-1.5 text-slate-500 hidden lg:table-cell text-right">{{ repo.packs?.length ?? 0 }}</td>
-                  <td class="px-3 py-1 hidden sm:table-cell text-right whitespace-nowrap">
-                    <a [routerLink]="['/r', repo.owner, repo.name, 'code']" class="px-1.5 py-0.5 rounded hover:bg-slate-100 text-slate-600 hover:text-sky-600 font-medium transition">Code</a>
-                    <a [routerLink]="['/r', repo.owner, repo.name, 'pulls']" class="px-1.5 py-0.5 rounded hover:bg-slate-100 text-slate-600 hover:text-sky-600 font-medium transition">PRs</a>
-                    <a [routerLink]="['/r', repo.owner, repo.name, 'settings']" class="px-1.5 py-0.5 rounded hover:bg-slate-100 text-slate-600 hover:text-sky-600 font-medium transition">Settings</a>
-                  </td>
-                </tr>
-              }
-            </tbody>
-          </table>
-        </div>
+        <ul class="divide-y divide-slate-100 border-b border-slate-200" data-testid="repo-list">
+          @for (repo of filteredRepos(); track repo.id) {
+            <li class="flex flex-col lg:flex-row lg:items-center gap-x-4 gap-y-1 px-3 py-1.5 text-xs hover:bg-sky-50/50 transition" data-testid="repo-row">
+              <!-- Name, badges and description -->
+              <div class="flex items-center flex-wrap gap-x-2 gap-y-0.5 min-w-0 lg:flex-1">
+                <a [routerLink]="['/r', repo.owner, repo.name]"
+                   class="text-sm font-semibold text-sky-600 hover:text-sky-700 hover:underline break-all">
+                  {{ repo.owner }}/{{ repo.name }}
+                </a>
+                <span class="px-1.5 py-0.5 text-[10px] rounded-full border font-medium shrink-0"
+                      [class]="repo.visibility === 'internal' ? 'bg-sky-50 text-sky-700 border-sky-200' : 'bg-slate-100 text-slate-700 border-slate-200'">
+                  {{ repo.visibility }}
+                </span>
+                @if (repo.csrRepoName) {
+                  <span class="px-1.5 py-0.5 text-[10px] rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-medium truncate max-w-full">
+                    CSR: {{ repo.csrProject }}/{{ repo.csrRepoName }}
+                    @if (repo.csrWriteThroughMirror) { (Write-Through) }
+                  </span>
+                }
+                @if (repo.description) {
+                  <span class="text-slate-600 break-words min-w-0">{{ repo.description }}</span>
+                }
+              </div>
+
+              <!-- Details -->
+              <div class="flex items-center flex-wrap gap-x-3 gap-y-0.5 text-slate-500 shrink-0" data-testid="repo-details">
+                <span>Default: <strong class="code-font text-slate-700">{{ shortBranch(repo.defaultBranch) }}</strong></span>
+                <span>Strategy: <strong class="text-slate-700">{{ repo.defaultMergeStrategy }}</strong></span>
+                <span class="code-font">gen #{{ repo.generation }}</span>
+                <span>{{ repo.packs?.length ?? 0 }} pack(s)</span>
+              </div>
+
+              <!-- Links -->
+              <div class="flex items-center flex-wrap -mx-1.5 lg:mx-0 shrink-0" data-testid="repo-links">
+                <a [routerLink]="['/r', repo.owner, repo.name, 'code']" class="px-1.5 py-0.5 rounded hover:bg-slate-100 text-slate-600 hover:text-sky-600 font-medium transition">Code</a>
+                <a [routerLink]="['/r', repo.owner, repo.name, 'pulls']" class="px-1.5 py-0.5 rounded hover:bg-slate-100 text-slate-600 hover:text-sky-600 font-medium transition">Pull Requests</a>
+                <a [routerLink]="['/r', repo.owner, repo.name, 'compare']" class="px-1.5 py-0.5 rounded hover:bg-slate-100 text-slate-600 hover:text-sky-600 font-medium transition">Compare</a>
+                <a [routerLink]="['/r', repo.owner, repo.name, 'settings']" class="px-1.5 py-0.5 rounded hover:bg-slate-100 text-slate-600 hover:text-sky-600 font-medium transition">Settings</a>
+              </div>
+            </li>
+          }
+        </ul>
       }
     </div>
   `
