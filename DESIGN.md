@@ -7,7 +7,7 @@ This document is the authoritative UI specification for the `jynko-git-server` A
 ## 1. Design Philosophy & Hard Constraints
 
 - **Direction:** **Editorial Swiss** — pure `#FFFFFF` canvas, 3-step ink hierarchy (`#111827` / `#4B5563` / `#6B7280`), `1px` hairlines (`#D1D5DB` / `#ECEEF2`), architectural micro-corners (`3px` / `4px` / `6px`), calm **Faded Cobalt (`#3B5BDB`)** primary actions, and semantic signal washes.
-- **Preserve the edge-to-edge 2-bar layout rhythm:** Do **not** add a left sidebar rail, collapsible navigation drawer, announcement banners, or padded outer cards. Keep the sticky top header, repository tab bar, shared horizontal gutter (`px-3 sm:px-6 lg:px-8`), and full-width hairline rows.
+- **Preserve the edge-to-edge 2-bar layout rhythm:** Do **not** add a left sidebar rail, collapsible navigation drawer, announcement banners, or padded outer cards. Keep the sticky top header, repository tab bar, shared horizontal gutter (`px-3`), and full-width hairline rows.
 - **Zero drop shadows:** `box-shadow: none` everywhere. Never use Tailwind `shadow-*` utilities (`shadow-xs`, `shadow-sm`, `shadow-lg`, `shadow-xl`, etc.). Depth comes strictly from `1px` hairlines and subtle surface shifts (`#FFFFFF` / `#FCFCFD` / `#F9FAFB` / `#F3F4F6`).
 - **Zero OS emojis in UI templates:** Never use OS emojis (`📁`, `📄`, `📂`, `🕘`, `🔑`, `🔒`, `💡`, `🍏`, `🪟`, `🐧`, `✕`, etc.) in Angular components. Use `<app-yoko-icon>` (`web/src/app/shared/ui/yoko-icon.component.ts`). *(Note: `web/src/app/shared/utils/markdown.ts` retains `☑`/`☐` for rendered Markdown task lists as asserted by `markdown.test.mts`.)*
 - **Sentence case everywhere:** Avoid `UPPERCASE` (`uppercase` CSS / `| uppercase` pipe) on table headers, section headings, buttons, and status badges. Keep proper initialisms (`HTTP`, `CSR`, `IAP`, `CODEOWNERS`, `SHA`, `PWA`, `README.md`, `RBAC`, `HMAC-SHA256`, `GCP`, `Dev`).
@@ -146,15 +146,15 @@ Icons are served via `<app-yoko-icon>` (`web/src/app/shared/ui/yoko-icon.compone
 
 ## 6. Layout & Regression Invariants (`web/src/app/app-layout.test.mts`)
 
-Every page shares the horizontal gutter `px-3 sm:px-6 lg:px-8` and is guarded by `web/src/app/app-layout.test.mts`. Preserve these invariants whenever editing `web/`:
+Every page shares the horizontal gutter `px-3` (12px at every breakpoint — equal to the top bar logo's top inset, so the left margin matches the top margin; GITS-22) and is guarded by `web/src/app/app-layout.test.mts`. Preserve these invariants whenever editing `web/`:
 
-- **Top bar (`app.component.ts`):** Inner container retains `h-14` and `px-3 sm:px-6 lg:px-8`. `data-testid="app-home-icon"` must directly contain an inline `<svg>` in its template (`width="18" height="18"`, `stroke-width="2"`).
+- **Top bar (`app.component.ts`):** Inner container retains `h-14` and `px-3`. `data-testid="app-home-icon"` must directly contain an inline `<svg>` in its template (`width="18" height="18"`, `stroke-width="2"`).
 - **Dashboard (`dashboard.component.ts`):** `data-testid="repo-list"` uses `w-full divide-line-soft`; `data-testid="repo-row"` retains `w-full` and `py-3` with no `hidden` class; `data-testid="repo-links"` anchors use `.e-btn-row`; CSR mirror text retains `Write-Through`.
 - **Repository views (`repo-shell`, `repo-overview`, `code-browser`, `pulls-list`, `pull-detail`, `compare`, `repo-settings`):**
   - `data-testid="code-toolbar"` must have no `rounded`, `m[ty]?-`, or `shadow` classes.
-  - `repo-overview.component.ts` `<section aria-labelledby="readme-heading">` keeps `class="bg-white"` and `<app-markdown class="block px-3 sm:px-6 lg:px-8 py-2">` (no `py-4+` or card chrome).
-  - First bar in `pulls-list`, `pull-detail`, and `compare` keeps `bg-white border-b border-line-soft px-3 sm:px-6 lg:px-8 ...`.
-  - All 6 sections in `repo-settings.component.ts` keep `<div class="bg-white px-3 sm:px-6 lg:px-8 py-2 space-y-2">`.
+  - `repo-overview.component.ts` `<section aria-labelledby="readme-heading">` keeps `class="bg-white"` and `<app-markdown class="block px-3 py-2">` (no `py-4+` or card chrome).
+  - First bar in `pulls-list`, `pull-detail`, and `compare` keeps `bg-white border-b border-line-soft px-3 ...`.
+  - All 6 sections in `repo-settings.component.ts` keep `<div class="bg-white px-3 py-2 space-y-2">`.
   - Repo views must contain **zero** matches for `CHROME` (`rounded-xl|rounded-2xl|shadow-xs|shadow-sm|p-[4-9]|p-1\d|mb-4|m-[3-9]|space-y-[4-9]|gap-[5-9]`).
 - **Design system guard:** `styles.css` defines `--accent: #3B5BDB`, `--accent-hover: #2B4EC7`, `--ink-1: #111827`, `--line: #D1D5DB`, and contains no non-`none` `box-shadow`.
 
