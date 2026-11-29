@@ -33,7 +33,8 @@ const COMMIT_LIST_LIMIT = 100;
       <div class="bg-white border-b border-line-soft px-3 py-2 lg:py-0 lg:h-12 flex flex-wrap items-center gap-2 sm:gap-3"
            data-testid="code-toolbar">
         <div class="flex items-center space-x-1.5 sm:space-x-2 min-w-0">
-          <label id="code-branch-label" for="code-branch-select" class="text-xs font-medium text-ink-3">Branch:</label>
+          <!-- GITS-24: branch label is visually hidden (screen readers only) -->
+          <label id="code-branch-label" for="code-branch-select" class="sr-only">Branch</label>
           <app-branch-select
             buttonId="code-branch-select"
             ariaLabelledBy="code-branch-label"

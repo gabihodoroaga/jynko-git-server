@@ -299,3 +299,35 @@ test('PR diff add-comment button is shown only on line hover (desktop) or select
     /\.diff-line-row\.is-selected \.inline-comment-btn,\s*\.inline-comment-btn:focus-visible\s*\{[^}]*opacity:\s*1[^}]*pointer-events:\s*auto/,
     'button must appear for the selected line and on keyboard focus');
 });
+
+test('GITS-24: top bar home crumb and mobile menu say "Repos"', () => {
+  const app = read('./app.component.ts');
+  const header = headerOf(app);
+  const home = header.slice(header.indexOf('data-testid="breadcrumb-home"'));
+  assert.match(home.slice(0, home.indexOf('</a>')), />\s*Repos\s*$/, 'home crumb reads "Repos"');
+  assert.doesNotMatch(app, />\s*Repositories\s*</, 'no "Repositories" text left in the app shell');
+  assert.match(app, /<span>Repos<\/span>/, 'mobile menu link reads "Repos"');
+});
+
+test('GITS-24: code page has no visible "Branch:" label next to the branch selector', () => {
+  const code = read('./features/repo/code-browser/code-browser.component.ts');
+  const toolbar = code.slice(code.indexOf('data-testid="code-toolbar"'), code.indexOf("@if (codeTab() === 'commits')"));
+  assert.doesNotMatch(toolbar, /Branch:/, 'visible "Branch:" label removed');
+  const label = toolbar.match(/<label\b[^>]*id="code-branch-label"[^>]*>/);
+  assert.ok(label, 'accessible label kept for the branch selector');
+  assert.match(label[0], /class="sr-only"/, 'label is screen-reader only');
+});
+
+test('GITS-24: repo pills (visibility, role, CSR mirror) share one size', () => {
+  const src = read('./features/repo/repo-badges.component.ts');
+  const shared = src.match(/REPO_BADGE_CLASS = '([^']+)'/);
+  assert.ok(shared, 'shared REPO_BADGE_CLASS constant');
+  for (const cls of ['e-pill', 'h-5', 'text-[11px]', 'leading-none']) {
+    assert.ok(shared[1].split(/\s+/).includes(cls), `shared pill class includes ${cls}`);
+  }
+  const pills = src.match(/<span\b[^>]*\[class\]="badgeClass\b[^>]*>/g) ?? [];
+  assert.equal(pills.length, 3, 'visibility, role and CSR mirror pills all use badgeClass');
+  assert.doesNotMatch(src, /class="e-pill\b/, 'no pill with its own ad-hoc sizing');
+  assert.doesNotMatch(src, /inline-block/, 'CSR tooltip wrapper must not add inline-block line-box height');
+  assert.match(src, /visibilityLabel\(\)/, 'visibility shown in sentence case');
+});
