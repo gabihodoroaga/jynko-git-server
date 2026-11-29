@@ -30,7 +30,7 @@ const COMMIT_LIST_LIMIT = 100;
     <div>
       <!-- GITS-13: branch selector + Files | Commits switch -->
       <!-- GITS-14: flush toolbar bar (no gap above/below); clone URL + Git Auth right-aligned -->
-      <div class="bg-white border-b border-line-soft px-3 sm:px-6 lg:px-8 py-2 lg:py-0 lg:h-12 flex flex-wrap items-center gap-2 sm:gap-3"
+      <div class="bg-white border-b border-line-soft px-3 py-2 lg:py-0 lg:h-12 flex flex-wrap items-center gap-2 sm:gap-3"
            data-testid="code-toolbar">
         <div class="flex items-center space-x-1.5 sm:space-x-2 min-w-0">
           <label id="code-branch-label" for="code-branch-select" class="text-xs font-medium text-ink-3">Branch:</label>
@@ -66,7 +66,7 @@ const COMMIT_LIST_LIMIT = 100;
         <section class="bg-white overflow-hidden flex flex-col lg:h-[calc(100dvh-9.25rem-1px)] lg:min-h-[24rem]"
                  aria-labelledby="commit-list-heading"
                  data-testid="commit-list">
-          <div class="shrink-0 px-3 sm:px-6 lg:px-8 py-2.5 bg-surface-sub border-b border-line-soft flex items-center justify-between gap-3 text-xs">
+          <div class="shrink-0 px-3 py-2.5 bg-surface-sub border-b border-line-soft flex items-center justify-between gap-3 text-xs">
             <h2 id="commit-list-heading" class="font-semibold text-ink-1">
               Commits on <code class="font-mono text-accent-hover">{{ activeBranchValue() }}</code>
             </h2>
@@ -76,18 +76,18 @@ const COMMIT_LIST_LIMIT = 100;
           </div>
           <div class="overflow-y-auto lg:flex-1 lg:min-h-0" data-testid="commit-list-scroll">
             @if (commitsLoading()) {
-              <div class="px-3 sm:px-6 lg:px-8 py-3 text-xs text-ink-3">Loading commits…</div>
+              <div class="px-3 py-3 text-xs text-ink-3">Loading commits…</div>
             } @else if (commitsError()) {
-              <div role="alert" class="px-3 sm:px-6 lg:px-8 py-3 text-xs text-[#C92A2A]">
+              <div role="alert" class="px-3 py-3 text-xs text-[#C92A2A]">
                 Failed to load commits.
                 <button type="button" (click)="loadCommits()" class="underline cursor-pointer">Retry</button>
               </div>
             } @else if (commits().length === 0) {
-              <div class="px-3 sm:px-6 lg:px-8 py-3 text-xs text-ink-3">No commits on this branch yet.</div>
+              <div class="px-3 py-3 text-xs text-ink-3">No commits on this branch yet.</div>
             } @else {
               <ol class="divide-y divide-line-soft">
                 @for (cm of commits(); track cm.sha) {
-                  <li class="px-3 sm:px-6 lg:px-8 py-3 flex items-start justify-between gap-3 hover:bg-surface-sub" data-testid="commit-item">
+                  <li class="px-3 py-3 flex items-start justify-between gap-3 hover:bg-surface-sub" data-testid="commit-item">
                     <div class="min-w-0">
                       <div class="text-sm font-medium text-ink-1 break-words">{{ cm.subject }}</div>
                       <div class="text-xs text-ink-3 mt-0.5">
@@ -118,19 +118,19 @@ const COMMIT_LIST_LIMIT = 100;
             <button type="button" (click)="treeOpenOnMobile.set(!treeOpenOnMobile())"
                     [attr.aria-expanded]="treeOpenOnMobile()"
                     aria-controls="file-tree-body"
-                    class="lg:hidden w-full px-3 sm:px-6 lg:px-8 py-2.5 flex items-center justify-between text-xs font-semibold text-ink-1 bg-surface-sub cursor-pointer">
+                    class="lg:hidden w-full px-3 py-2.5 flex items-center justify-between text-xs font-semibold text-ink-1 bg-surface-sub cursor-pointer">
               <span class="inline-flex items-center gap-1.5">
                 <app-yoko-icon name="folder" [size]="16" class="text-ink-2"></app-yoko-icon>
                 <span>Browse files</span>
               </span>
               <app-yoko-icon name="chevronDown" [size]="15" class="text-ink-2 transition-transform" [class.rotate-180]="treeOpenOnMobile()"></app-yoko-icon>
             </button>
-            <div class="hidden lg:block shrink-0 px-3 sm:px-6 lg:px-8 py-2.5 bg-surface-sub border-b border-line-soft text-xs font-semibold text-ink-1">
+            <div class="hidden lg:block shrink-0 px-3 py-2.5 bg-surface-sub border-b border-line-soft text-xs font-semibold text-ink-1">
               Files
             </div>
             <div id="file-tree-body"
                  data-testid="file-tree-scroll"
-                 class="lg:block lg:flex-1 lg:min-h-0 overflow-y-auto max-h-[60vh] lg:max-h-none px-1.5 sm:pl-[1.125rem] lg:pl-[1.625rem]"
+                 class="lg:block lg:flex-1 lg:min-h-0 overflow-y-auto max-h-[60vh] lg:max-h-none px-1.5"
                  [class.hidden]="!treeOpenOnMobile()">
               <app-file-tree
                 [owner]="owner()"
@@ -145,11 +145,11 @@ const COMMIT_LIST_LIMIT = 100;
           </aside>
         }
 
-        <section [class]="showSidebar() ? 'min-w-0 bg-white flex flex-col lg:h-full lg:min-h-0' : 'min-w-0 px-3 sm:px-6 lg:px-8 py-4 sm:py-6 space-y-4'"
+        <section [class]="showSidebar() ? 'min-w-0 bg-white flex flex-col lg:h-full lg:min-h-0' : 'min-w-0 px-3 py-4 sm:py-6 space-y-4'"
                  aria-label="File viewer"
                  data-testid="file-viewer-panel">
           @if (loading()) {
-            <div class="lg:flex-1 bg-white px-3 sm:px-6 lg:px-8 py-3 text-xs text-ink-3">
+            <div class="lg:flex-1 bg-white px-3 py-3 text-xs text-ink-3">
               Loading repository contents…
             </div>
           } @else if (viewMode() === 'blob' && blobData()) {
@@ -157,7 +157,7 @@ const COMMIT_LIST_LIMIT = 100;
             <!-- File Blob Viewer -->
             <div class="bg-white overflow-hidden flex flex-col lg:flex-1 lg:min-h-0"
                  data-testid="file-viewer">
-              <div class="shrink-0 px-3 sm:px-6 lg:px-8 py-2.5 bg-surface-sub border-b border-line-soft flex items-center justify-between gap-3 text-xs">
+              <div class="shrink-0 px-3 py-2.5 bg-surface-sub border-b border-line-soft flex items-center justify-between gap-3 text-xs">
                 <nav aria-label="File path" class="min-w-0 flex items-center flex-wrap gap-0.5 font-mono" data-testid="viewer-path">
                   @for (crumb of breadcrumbs(); track crumb.fullPath; let last = $last) {
                     @if (last) {
@@ -190,7 +190,7 @@ const COMMIT_LIST_LIMIT = 100;
             <app-repo-quickstart [owner]="owner()" [repo]="repoName()" [defaultBranch]="defaultBranchName()"></app-repo-quickstart>
           } @else if (entries().length === 0) {
             @if (!latestCommit()) {
-              <div role="alert" class="bg-[#FFF9DB] border-b border-[#F3DF99] px-3 sm:px-6 lg:px-8 py-3 space-y-2">
+              <div role="alert" class="bg-[#FFF9DB] border-b border-[#F3DF99] px-3 py-3 space-y-2">
                 <p class="text-sm font-medium text-[#8C5A00]">
                   Branch <code class="font-mono px-1.5 py-0.5 rounded-sm bg-white border border-[#F3DF99]">{{ currentRef() }}</code> was not found in this repository.
                 </p>
@@ -202,7 +202,7 @@ const COMMIT_LIST_LIMIT = 100;
                 </div>
               </div>
             } @else {
-              <div class="lg:flex-1 bg-white px-3 sm:px-6 lg:px-8 py-3 text-xs text-ink-3">
+              <div class="lg:flex-1 bg-white px-3 py-3 text-xs text-ink-3">
                 This directory has no files.
               </div>
             }
@@ -211,7 +211,7 @@ const COMMIT_LIST_LIMIT = 100;
             <div class="bg-white overflow-hidden flex flex-col lg:flex-1 lg:min-h-0"
                  data-testid="file-viewer">
               @if (currentPath()) {
-                <div class="shrink-0 px-3 sm:px-6 lg:px-8 py-2.5 bg-surface-sub border-b border-line-soft text-xs">
+                <div class="shrink-0 px-3 py-2.5 bg-surface-sub border-b border-line-soft text-xs">
                   <nav aria-label="Folder path" class="flex items-center flex-wrap gap-0.5 font-mono" data-testid="viewer-path">
                     @for (crumb of breadcrumbs(); track crumb.fullPath; let last = $last) {
                       @if (last) {
@@ -226,23 +226,23 @@ const COMMIT_LIST_LIMIT = 100;
                 </div>
               }
               <div class="table-scroll-container overflow-y-auto lg:flex-1 lg:min-h-0" data-testid="file-viewer-scroll">
-                <table class="w-full text-left border-collapse text-sm responsive-data-table">
+                <table class="w-full text-left border-collapse text-sm responsive-data-table table-gutter">
                   <thead class="sticky top-0 z-10">
                     <tr class="border-b border-line-soft text-xs text-ink-3 bg-surface-sub">
-                      <th scope="col" class="py-2.5 pl-3 sm:pl-6 lg:pl-8 pr-4 font-medium">Name</th>
+                      <th scope="col" class="py-2.5 pl-3 pr-4 font-medium">Name</th>
                       <th scope="col" class="py-2.5 px-4 font-medium">Type</th>
-                      <th scope="col" class="py-2.5 pl-4 pr-3 sm:pr-6 lg:pr-8 font-medium text-right">Object SHA</th>
+                      <th scope="col" class="py-2.5 pl-4 pr-3 font-medium text-right">Object SHA</th>
                     </tr>
                   </thead>
                   <tbody class="divide-y divide-line-soft">
                     @if (currentPath()) {
                       <tr class="hover:bg-surface-sub cursor-pointer" (click)="navigateToParentDir()">
-                        <td colspan="3" class="py-2.5 pl-3 sm:pl-6 lg:pl-8 pr-4 text-accent-hover font-medium font-mono text-xs">.. (parent directory)</td>
+                        <td colspan="3" class="py-2.5 pl-3 pr-4 text-accent-hover font-medium font-mono text-xs">.. (parent directory)</td>
                       </tr>
                     }
                     @for (entry of entries(); track entry.path) {
                       <tr class="hover:bg-surface-sub cursor-pointer" (click)="onOpenEntry(entry)">
-                        <td data-label="Name" class="py-2.5 pl-3 sm:pl-6 lg:pl-8 pr-4 font-medium">
+                        <td data-label="Name" class="py-2.5 pl-3 pr-4 font-medium">
                           <div class="flex items-center space-x-2">
                             @if (entry.type === 'tree') {
                               <app-yoko-icon name="folder" [size]="16" class="text-accent-hover"></app-yoko-icon>
@@ -254,7 +254,7 @@ const COMMIT_LIST_LIMIT = 100;
                           </div>
                         </td>
                         <td data-label="Type" class="py-2.5 px-4 text-xs text-ink-3">{{ entry.type === 'tree' ? 'Directory' : (entry.size + ' B') }}</td>
-                        <td data-label="SHA" class="py-2.5 pl-4 pr-3 sm:pr-6 lg:pr-8 text-right text-xs font-mono text-ink-3">{{ entry.sha.slice(0, 8) }}</td>
+                        <td data-label="SHA" class="py-2.5 pl-4 pr-3 text-right text-xs font-mono text-ink-3">{{ entry.sha.slice(0, 8) }}</td>
                       </tr>
                     }
                   </tbody>

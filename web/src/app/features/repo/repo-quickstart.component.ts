@@ -10,7 +10,7 @@ import { YokoIconComponent } from '../../shared/ui/yoko-icon.component';
   standalone: true,
   imports: [YokoIconComponent],
   template: `
-    <div class="bg-white border-b border-line-soft px-3 sm:px-6 lg:px-8 py-6 space-y-5">
+    <div class="bg-white border-b border-line-soft px-3 py-6 space-y-5">
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-line-soft">
         <div>
           <h3 class="text-base font-semibold text-ink-1">Quick setup — push your first commit</h3>

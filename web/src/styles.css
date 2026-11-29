@@ -421,6 +421,11 @@ dialog::backdrop {
   .responsive-data-table td {
     padding: 0.25rem 0 !important;
   }
+  /* GITS-22: edge-to-edge tables (code browser) keep the shared page gutter on mobile. */
+  .responsive-data-table.table-gutter td {
+    padding-left: 0.75rem !important;
+    padding-right: 0.75rem !important;
+  }
 }
 
 /* Account Menu Popover */

@@ -26,7 +26,7 @@ Key non-negotiable UI rules:
 - Use **Editorial Swiss (`Direction C`)** tokens (`--bg`, `--ink-1..3`, `--line`, `--line-soft`, `--accent: #3B5BDB`, `--ok-*`, `--warn-*`, `--err-*`, `--merged-*`) and unlayered `.e-*` primitives in `web/src/styles.css`.
 - Use `<app-yoko-icon>` (`web/src/app/shared/ui/yoko-icon.component.ts`, `size=16`, `strokeWidth=2`, `text-ink-2` at rest) — **zero OS emojis** in UI templates.
 - **Zero drop shadows** (`box-shadow: none`, no `shadow-*` classes) and **Sentence case** everywhere.
-- Preserve the edge-to-edge 2-bar layout rhythm, shared `px-3 sm:px-6 lg:px-8` gutter, and all `web/src/app/app-layout.test.mts` invariants.
+- Preserve the edge-to-edge 2-bar layout rhythm, shared `px-3` gutter, and all `web/src/app/app-layout.test.mts` invariants.
 
 ---
 
