@@ -392,6 +392,28 @@ dialog::backdrop {
   color: var(--ink-2);
 }
 
+/* GITS-26: merge conflict regions (target = base branch side, source = PR branch side) */
+.conflict-line-context {
+  background-color: var(--bg);
+  color: var(--ink-2);
+}
+.conflict-line-target {
+  background-color: var(--accent-wash);
+  color: var(--ink-1);
+}
+.conflict-line-base {
+  background-color: var(--bg-chip);
+  color: var(--ink-2);
+}
+.conflict-line-source {
+  background-color: var(--ok-bg);
+  color: #1B4332;
+}
+.conflict-line-marker {
+  background-color: var(--err-bg);
+  color: var(--err-fg);
+}
+
 /* Mobile-safe responsive tables & diff lines */
 .diff-line-row {
   display: flex;

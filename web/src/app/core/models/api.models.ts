@@ -218,6 +218,41 @@ export interface PRDetailsResponse {
   allComments?: PRComment[] | null;
   generalComments?: PRComment[] | null;
   readiness: MergeReadiness;
+  /** GITS-26: conflicted files with their conflict regions (empty when the PR merges cleanly). */
+  conflicts?: ConflictFile[] | null;
+}
+
+/** GITS-26: one line of a conflicted file. */
+export type ConflictLineKind = 'context' | 'marker' | 'target' | 'base' | 'source';
+export type ConflictMarkerRole = 'start' | 'base' | 'separator' | 'end';
+
+export interface ConflictLine {
+  number: number;
+  kind: ConflictLineKind;
+  marker?: ConflictMarkerRole;
+  text: string;
+}
+
+export interface ConflictHunk {
+  startLine: number;
+  endLine: number;
+  lines: ConflictLine[];
+}
+
+export interface ConflictFile {
+  path: string;
+  /** "Both modified", "Both added", "Deleted in source", "Deleted in target" or "Conflict". */
+  status: string;
+  /** git conflict types, e.g. "contents", "modify/delete", "add/add", "binary". */
+  types: string[];
+  messages: string[];
+  inBase: boolean;
+  inTarget: boolean;
+  inSource: boolean;
+  isBinary: boolean;
+  truncated: boolean;
+  conflictCount: number;
+  hunks: ConflictHunk[];
 }
 
 export interface Collaborator {
