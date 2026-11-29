@@ -78,16 +78,30 @@ export function conflictAnchorId(path: string): string {
   return 'conflict-' + path.replace(/[^a-zA-Z0-9_-]+/g, '-');
 }
 
-/** Local resolution commands: merge the target into the source branch, then push. */
-export function conflictResolutionCommands(targetBranch: string, sourceBranch: string): string {
+/** GITS-28: one step of the manual conflict-resolution guide. */
+export interface ConflictResolutionStep {
+  text: string;
+  command?: string;
+}
+
+/**
+ * GITS-28: steps to resolve conflicts manually: pull the destination (target) branch, merge it into
+ * the PR's source branch, fix the conflicts, commit and push again.
+ */
+export function conflictResolutionSteps(targetBranch: string, sourceBranch: string): ConflictResolutionStep[] {
   const target = shortBranch(targetBranch);
   const source = shortBranch(sourceBranch);
   return [
-    'git fetch origin',
-    `git switch ${source}`,
-    `git merge origin/${target}`,
-    '# resolve the conflicts, then',
-    'git add -A && git commit',
-    `git push origin ${source}`
-  ].join('\n');
+    { text: `Pull the latest ${target} (the destination branch)`, command: 'git fetch origin' },
+    { text: `Switch to your branch ${source} and make sure it is up to date`, command: `git switch ${source} && git pull` },
+    { text: `Merge ${target} into ${source}`, command: `git merge origin/${target}` },
+    { text: 'Fix the conflicts in the files marked as conflicted, then stage them', command: 'git add -A' },
+    { text: 'Commit the merge', command: 'git commit' },
+    { text: `Push ${source} again; this pull request updates automatically`, command: `git push origin ${source}` }
+  ];
+}
+
+/** GITS-28: true for the backend's merge-conflict blocked reason (rendered as a step-by-step guide instead). */
+export function isMergeConflictReason(reason: string): boolean {
+  return /^merge conflicts\b/i.test(reason.trim());
 }
