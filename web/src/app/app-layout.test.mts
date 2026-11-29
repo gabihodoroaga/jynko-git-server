@@ -273,3 +273,29 @@ test('code browser directory listing keeps the page gutter on mobile', () => {
   const tree = classOf(code, /<div id="file-tree-body"[\s\S]*?>/);
   assert.match(tree, /(^|\s)px-1\.5(\s|$)/, 'file tree keeps a left inset on mobile');
 });
+
+test('PR diff add-comment button is shown only on line hover (desktop) or selection (mobile)', () => {
+  const css = read('../styles.css').replace(/\/\*[\s\S]*?\*\//g, '');
+  const pull = read('./features/repo/pulls/pull-detail.component.ts');
+
+  // Template: rows carry the selection state and the button carries the hook class.
+  assert.match(pull, /class="inline-comment-btn\b/, 'add-comment button must use .inline-comment-btn');
+  assert.match(pull, /\[class\.is-selected\]="isLineSelected\(/, 'diff rows must toggle .is-selected');
+  assert.match(pull, /\(click\)="selectLine\(/, 'tapping a diff row must select the line');
+
+  // Hidden (and not tappable) by default.
+  const base = css.match(/(^|\n)\.inline-comment-btn\s*\{([^}]*)\}/);
+  assert.ok(base, '.inline-comment-btn base rule missing');
+  assert.match(base[2], /opacity:\s*0\s*;/);
+  assert.match(base[2], /pointer-events:\s*none\s*;/);
+
+  // Revealed on hover, only for devices with a real hover pointer.
+  assert.match(css,
+    /@media\s*\(hover:\s*hover\)\s*and\s*\(pointer:\s*fine\)\s*\{\s*\.diff-line-row:hover \.inline-comment-btn\s*\{[^}]*opacity:\s*1/,
+    'button must appear on row hover inside a (hover: hover) media query');
+
+  // Revealed when the line is selected (mobile tap) or keyboard-focused.
+  assert.match(css,
+    /\.diff-line-row\.is-selected \.inline-comment-btn,\s*\.inline-comment-btn:focus-visible\s*\{[^}]*opacity:\s*1[^}]*pointer-events:\s*auto/,
+    'button must appear for the selected line and on keyboard focus');
+});
