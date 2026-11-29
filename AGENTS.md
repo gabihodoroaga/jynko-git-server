@@ -8,7 +8,6 @@
 
 - `cmd/server/` — Main Go HTTP server entrypoint (Gin REST API `/api/v1/*`, Smart HTTP Git `/git/<owner>/<repo>.git`, MCP `/mcp`, SPA static serving).
 - `cmd/jynko/` — `jynko` CLI and `git-remote-jynko` IAP credential helper.
-- `cmd/migrate-collection/` — Recursive Firestore collection migration tool.
 - `internal/` — Go backend packages:
   - `api`, `auth`, `config`, `csr`, `desktopauth`, `gitserver`, `governance`, `logging`, `mcp`, `pr`, `store`, `version`.
 - `web/` — Angular 19 frontend (Standalone Components + Signals + Tailwind Play CDN + custom CSS primitives).
