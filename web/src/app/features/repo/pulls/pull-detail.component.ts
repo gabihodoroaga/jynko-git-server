@@ -20,6 +20,15 @@ import { MarkdownComponent } from '../../../shared/components/markdown.component
 import { repoCodeCommands } from '../../../shared/utils/repo-routes';
 import { MarkdownLinkContext } from '../../../shared/utils/markdown';
 import { YokoIconComponent } from '../../../shared/ui/yoko-icon.component';
+import {
+  conflictAnchorId,
+  conflictFallbackNote,
+  conflictLineClass,
+  conflictLineSign,
+  conflictMarkerLabel,
+  conflictResolutionCommands,
+  conflictSummary
+} from '../../../shared/utils/conflict-view';
 
 @Component({
   selector: 'app-pull-detail',
@@ -115,6 +124,13 @@ import { YokoIconComponent } from '../../../shared/ui/yoko-icon.component';
                     {{ !d.readiness.hasConflicts ? 'No conflicts detected' : 'Has merge conflicts' }}
                   }
                 </div>
+                @if (d.pullRequest.status === 'open' && d.conflicts?.length) {
+                  <a [href]="'#pr-conflicts'" (click)="scrollToConflicts($event)"
+                     data-testid="view-conflicts-link"
+                     class="mt-1 inline-flex items-center gap-1 font-semibold underline underline-offset-2 hover:no-underline">
+                    View {{ conflictSummary(d.conflicts) }}
+                  </a>
+                }
               </div>
               <div class="p-3 rounded-md border"
                    [class]="d.readiness.approvalsSatisfied ? 'bg-[#EBFBEE] border-[#C7EFCF] text-[#2B8A3E]' : 'bg-[#FFF9DB] border-[#F3DF99] text-[#8C5A00]'">
@@ -234,6 +250,114 @@ import { YokoIconComponent } from '../../../shared/ui/yoko-icon.component';
             }
           </div>
         </div>
+
+        <!-- GITS-26: Merge conflicts: conflicted files and both sides of every conflict region -->
+        @if (d.pullRequest.status === 'open' && d.conflicts?.length) {
+          <section id="pr-conflicts" data-testid="pr-conflicts" aria-labelledby="pr-conflicts-heading"
+                   class="border-b border-line-soft scroll-mt-14">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs px-3 py-2 bg-[#FFF5F5] border-b border-[#FAD1D1]">
+              <h2 id="pr-conflicts-heading" class="font-semibold text-[#C92A2A] flex items-center gap-1.5">
+                <app-yoko-icon name="warning" [size]="16"></app-yoko-icon>
+                <span>Merge conflicts: {{ conflictSummary(d.conflicts) }}</span>
+              </h2>
+              <span class="text-ink-2">
+                <code class="font-mono">{{ shortRef(d.pullRequest.sourceBranch) }}</code> cannot be merged cleanly into
+                <code class="font-mono">{{ shortRef(d.pullRequest.targetBranch) }}</code>
+              </span>
+            </div>
+
+            <!-- Conflicted files index -->
+            <ul class="bg-white border-b border-line-soft divide-y divide-line-soft text-xs" data-testid="conflict-file-list">
+              @for (cf of d.conflicts; track cf.path) {
+                <li class="px-3 py-1.5 flex items-center justify-between gap-2">
+                  <a [href]="'#' + conflictAnchorId(cf.path)" (click)="scrollToConflictFile($event, cf.path)"
+                     class="font-mono text-accent-hover hover:underline break-all">{{ cf.path }}</a>
+                  <span class="flex items-center gap-1.5 shrink-0">
+                    @if (cf.conflictCount) {
+                      <span class="text-ink-3">{{ cf.conflictCount }} {{ cf.conflictCount === 1 ? 'conflict' : 'conflicts' }}</span>
+                    }
+                    <span class="e-pill e-pill-err text-[11px]">{{ cf.status }}</span>
+                  </span>
+                </li>
+              }
+            </ul>
+
+            @for (cf of d.conflicts; track cf.path; let cIdx = $index) {
+              <div class="bg-white border-b border-line-soft overflow-hidden scroll-mt-14"
+                   data-testid="conflict-file"
+                   [id]="conflictAnchorId(cf.path)">
+                <div class="px-3 py-2 flex items-center justify-between gap-2 text-xs bg-surface-sub"
+                     [class.border-b]="!collapsedConflicts().has(cf.path)"
+                     [class.border-line-soft]="!collapsedConflicts().has(cf.path)">
+                  <button type="button" (click)="toggleConflictCollapsed(cf.path)"
+                          [attr.aria-expanded]="!collapsedConflicts().has(cf.path)"
+                          [attr.aria-controls]="'conflict-body-' + cIdx"
+                          data-testid="conflict-file-toggle"
+                          class="flex items-center gap-2 min-w-0 text-left rounded-md px-1 -mx-1 py-0.5 hover:bg-surface-chip cursor-pointer">
+                    <app-yoko-icon name="chevronDown" [size]="15" class="text-ink-2 transition-transform" [class.-rotate-90]="collapsedConflicts().has(cf.path)"></app-yoko-icon>
+                    <span class="font-mono font-semibold break-all text-ink-1">{{ cf.path }}</span>
+                  </button>
+                  <span class="flex items-center gap-1.5 shrink-0">
+                    @for (t of cf.types; track t) {
+                      <span class="e-pill e-pill-neutral text-[11px] font-mono">{{ t }}</span>
+                    }
+                    <span class="e-pill e-pill-err text-[11px]">{{ cf.status }}</span>
+                  </span>
+                </div>
+
+                @if (!collapsedConflicts().has(cf.path)) {
+                  <div [id]="'conflict-body-' + cIdx">
+                    @if (cf.messages.length) {
+                      <ul class="px-3 py-2 text-xs text-ink-2 space-y-0.5 border-b border-line-soft" data-testid="conflict-messages">
+                        @for (m of cf.messages; track m) {
+                          <li class="font-mono break-all">{{ m }}</li>
+                        }
+                      </ul>
+                    }
+
+                    @if (cf.hunks.length) {
+                      <div class="overflow-x-auto">
+                        <table class="w-full text-left border-collapse font-mono text-xs" data-testid="conflict-hunks">
+                          <tbody>
+                            @for (h of cf.hunks; track h.startLine) {
+                              <tr class="diff-line-hunk border-y border-line-soft">
+                                <td colspan="3" class="py-1 px-3">Lines {{ h.startLine }}–{{ h.endLine }}</td>
+                              </tr>
+                              @for (ln of h.lines; track ln.number) {
+                                @if (ln.kind === 'marker') {
+                                  <tr class="conflict-line-marker" [attr.data-marker]="ln.marker" [attr.title]="ln.text">
+                                    <td class="w-10 py-0.5 px-2 text-right select-none border-r border-line-soft">{{ ln.number }}</td>
+                                    <td colspan="2" class="py-0.5 px-3 font-sans font-semibold">{{ conflictMarkerLabel(ln, d.pullRequest.targetBranch, d.pullRequest.sourceBranch) }}</td>
+                                  </tr>
+                                } @else {
+                                  <tr [class]="conflictLineClass(ln.kind)" [attr.data-kind]="ln.kind">
+                                    <td class="w-10 py-0.5 px-2 text-right select-none text-ink-3 border-r border-line-soft">{{ ln.number }}</td>
+                                    <td class="w-5 py-0.5 text-center select-none text-ink-3">{{ conflictLineSign(ln.kind) }}</td>
+                                    <td class="py-0.5 pr-3 whitespace-pre">{{ ln.text }}</td>
+                                  </tr>
+                                }
+                              }
+                            }
+                          </tbody>
+                        </table>
+                      </div>
+                      @if (cf.truncated) {
+                        <div class="px-3 py-2 text-xs text-ink-3 border-t border-line-soft">Some conflicts are not shown because the file is too large.</div>
+                      }
+                    } @else {
+                      <div class="px-3 py-3 text-xs text-ink-2">{{ conflictFallbackNote(cf) }}</div>
+                    }
+                  </div>
+                }
+              </div>
+            }
+
+            <details class="bg-white px-3 py-2 text-xs text-ink-2" data-testid="conflict-resolve-help">
+              <summary class="cursor-pointer font-semibold text-ink-1">How to resolve these conflicts locally</summary>
+              <pre class="mt-2 p-3 rounded-md bg-surface-sub border border-line-soft font-mono text-xs text-ink-1 overflow-x-auto">{{ conflictResolutionCommands(d.pullRequest.targetBranch, d.pullRequest.sourceBranch) }}</pre>
+            </details>
+          </section>
+        }
 
         <!-- Unified Diff with Interactive Inline Commenting -->
         <div>
@@ -465,6 +589,16 @@ export class PullDetailComponent implements OnInit {
   reviewBody = '';
   readonly submittingReview = signal<boolean>(false);
 
+  /** GITS-26: conflicted files whose conflict view is collapsed (all expanded by default). */
+  readonly collapsedConflicts = signal<ReadonlySet<string>>(new Set<string>());
+  readonly conflictSummary = conflictSummary;
+  readonly conflictAnchorId = conflictAnchorId;
+  readonly conflictMarkerLabel = conflictMarkerLabel;
+  readonly conflictLineClass = conflictLineClass;
+  readonly conflictLineSign = conflictLineSign;
+  readonly conflictFallbackNote = conflictFallbackNote;
+  readonly conflictResolutionCommands = conflictResolutionCommands;
+
   readonly activeInlineKey = signal<string>('');
   /** Key of the diff line currently selected (tapped/clicked); controls add-comment button visibility. */
   readonly selectedLineKey = signal<string>('');
@@ -657,6 +791,30 @@ export class PullDetailComponent implements OnInit {
     this.viewedFiles.set(next);
     saveViewedFiles(this.browserStorage(), this.reviewStateKey, next);
     this.setCollapsed(file.displayPath, nowViewed);
+  }
+
+  /** GITS-26: expand/collapse a conflicted file's conflict view. */
+  toggleConflictCollapsed(path: string): void {
+    const next = new Set(this.collapsedConflicts());
+    if (next.has(path)) {
+      next.delete(path);
+    } else {
+      next.add(path);
+    }
+    this.collapsedConflicts.set(next);
+  }
+
+  scrollToConflicts(event: Event): void {
+    event.preventDefault();
+    document.getElementById('pr-conflicts')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  scrollToConflictFile(event: Event, path: string): void {
+    event.preventDefault();
+    if (this.collapsedConflicts().has(path)) {
+      this.toggleConflictCollapsed(path);
+    }
+    document.getElementById(conflictAnchorId(path))?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
   toggleFileCollapsed(path: string): void {

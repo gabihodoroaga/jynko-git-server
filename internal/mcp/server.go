@@ -656,6 +656,7 @@ func (s *Server) toolGetPullRequest(ctx context.Context, userEmail string, args 
 		"reviews":     details.Reviews,
 		"comments":    details.AllComments,
 		"readiness":   details.Readiness,
+		"conflicts":   details.Conflicts,
 	}, nil
 }
 
@@ -959,7 +960,7 @@ func buildToolDefinitions() []ToolDefinition {
 		},
 		{
 			Name:        "get_pull_request",
-			Description: "Get PR details, approval status, CODEOWNERS status, comments, and conflict check.",
+			Description: "Get PR details, approval status, CODEOWNERS status, comments, and conflict check (conflicted files with conflict regions).",
 			InputSchema: map[string]any{
 				"type":     "object",
 				"required": []string{"owner", "repo", "number"},
