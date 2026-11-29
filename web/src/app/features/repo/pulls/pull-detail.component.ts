@@ -26,7 +26,6 @@ import {
   conflictLineClass,
   conflictLineSign,
   conflictMarkerLabel,
-  conflictResolutionSteps,
   isMergeConflictReason,
   conflictSummary
 } from '../../../shared/utils/conflict-view';
@@ -162,26 +161,11 @@ import {
                     that must be resolved manually
                   </span>
                 </div>
-                <p class="text-ink-2">
+                <p class="text-ink-2" data-testid="conflict-resolution-message">
                   Merge <code class="font-mono">{{ shortRef(d.pullRequest.targetBranch) }}</code> into
                   <code class="font-mono">{{ shortRef(d.pullRequest.sourceBranch) }}</code> on your machine, fix the conflicts,
                   then commit and push again:
                 </p>
-                <ol class="list-decimal list-inside space-y-1.5 text-ink-1" data-testid="conflict-resolution-steps">
-                  @for (step of conflictResolutionSteps(d.pullRequest.targetBranch, d.pullRequest.sourceBranch); track step.text) {
-                    <li>
-                      <span>{{ step.text }}</span>
-                      @if (step.command) {
-                        <code class="block mt-0.5 ml-4 px-2 py-1 rounded-sm bg-white border border-line-soft font-mono text-ink-1 break-all">{{ step.command }}</code>
-                      }
-                    </li>
-                  }
-                </ol>
-                @if (d.conflicts?.length) {
-                  <a [href]="'#pr-conflicts'" (click)="scrollToConflicts($event)" class="inline-block font-semibold text-[#C92A2A] underline underline-offset-2 hover:no-underline">
-                    See the conflicting files and changes
-                  </a>
-                }
               </div>
             }
 
@@ -387,11 +371,6 @@ import {
               </div>
             }
 
-            <div class="bg-white px-3 py-2 text-xs text-ink-2" data-testid="conflict-resolve-help">
-              To fix these conflicts, merge <code class="font-mono">{{ shortRef(d.pullRequest.targetBranch) }}</code> into
-              <code class="font-mono">{{ shortRef(d.pullRequest.sourceBranch) }}</code> locally, resolve them, then commit and push
-              (see the steps under <a [href]="'#conflict-guide-heading'" (click)="scrollToGuide($event)" class="text-accent-hover hover:underline">Merge readiness</a>).
-            </div>
           </section>
         }
 
@@ -633,7 +612,6 @@ export class PullDetailComponent implements OnInit {
   readonly conflictLineClass = conflictLineClass;
   readonly conflictLineSign = conflictLineSign;
   readonly conflictFallbackNote = conflictFallbackNote;
-  readonly conflictResolutionSteps = conflictResolutionSteps;
 
   readonly activeInlineKey = signal<string>('');
   /** Key of the diff line currently selected (tapped/clicked); controls add-comment button visibility. */
@@ -844,11 +822,6 @@ export class PullDetailComponent implements OnInit {
   otherBlockedReasons(d: PRDetailsResponse): string[] {
     const reasons = d.readiness.blockedReasons ?? [];
     return d.readiness.hasConflicts ? reasons.filter((r) => !isMergeConflictReason(r)) : reasons;
-  }
-
-  scrollToGuide(event: Event): void {
-    event.preventDefault();
-    document.getElementById('conflict-guide-heading')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }
 
   scrollToConflicts(event: Event): void {
