@@ -8,7 +8,8 @@ import {
   conflictLineClass,
   conflictLineSign,
   conflictMarkerLabel,
-  conflictResolutionCommands,
+  conflictResolutionSteps,
+  isMergeConflictReason,
   conflictSummary,
   shortBranch
 } from './conflict-view.ts';
@@ -67,7 +68,7 @@ test('fallback note explains files without displayable conflict regions', () => 
 test('anchor ids and resolution commands', () => {
   assert.equal(conflictAnchorId('web/src/app (x).ts'), 'conflict-web-src-app-x-ts');
   assert.equal(shortBranch('refs/heads/feat/gits-26'), 'feat/gits-26');
-  const cmds = conflictResolutionCommands('refs/heads/dev', 'refs/heads/feat/x');
+  const cmds = conflictResolutionSteps('refs/heads/dev', 'refs/heads/feat/x').map((st) => st.command).join('\n');
   assert.match(cmds, /git switch feat\/x/);
   assert.match(cmds, /git merge origin\/dev/);
   assert.match(cmds, /git push origin feat\/x/);
@@ -76,10 +77,42 @@ test('anchor ids and resolution commands', () => {
 test('PR detail page renders the conflicts panel with files and both sides', () => {
   const src = readFileSync(new URL('../../features/repo/pulls/pull-detail.component.ts', import.meta.url), 'utf8');
   assert.match(src, /@if \(d\.pullRequest\.status === 'open' && d\.conflicts\?\.length\)/, 'panel shown only for open PRs with conflicts');
-  for (const id of ['pr-conflicts', 'conflict-file-list', 'conflict-file', 'conflict-hunks', 'conflict-messages', 'view-conflicts-link']) {
+  for (const id of ['pr-conflicts', 'conflict-file-list', 'conflict-file', 'conflict-hunks', 'conflict-messages', 'view-conflicts-link', 'conflict-resolve-help']) {
     assert.match(src, new RegExp(`data-testid="${id}"`), `template has ${id}`);
   }
   assert.match(src, /conflictMarkerLabel\(ln, d\.pullRequest\.targetBranch, d\.pullRequest\.sourceBranch\)/);
   assert.match(src, /\[class\]="conflictLineClass\(ln\.kind\)"/);
   assert.doesNotMatch(src.slice(src.indexOf('data-testid="pr-conflicts"'), src.indexOf('<!-- Unified Diff')), /shadow-/, 'no drop shadows');
+});
+
+test('GITS-28: resolution guide tells the user to pull the target, merge it into the source, fix, commit and push', () => {
+  const steps = conflictResolutionSteps('refs/heads/dev', 'refs/heads/feat/x');
+  assert.deepEqual(steps.map((s) => s.command), [
+    'git fetch origin',
+    'git switch feat/x && git pull',
+    'git merge origin/dev',
+    'git add -A',
+    'git commit',
+    'git push origin feat/x'
+  ]);
+  const text = steps.map((s) => s.text).join(' | ');
+  assert.match(text, /Pull the latest dev/);
+  assert.match(text, /Merge dev into feat\/x/);
+  assert.match(text, /Fix the conflicts/);
+  assert.match(text, /Commit/);
+  assert.match(text, /Push feat\/x again/);
+});
+
+test('GITS-28: the backend conflict reason is replaced by the guide, other reasons stay', () => {
+  assert.equal(isMergeConflictReason('Merge conflicts with dev must be resolved manually: pull the latest dev, ...'), true);
+  assert.equal(isMergeConflictReason('Merge conflicts must be resolved'), true);
+  assert.equal(isMergeConflictReason('Requires 2 approval(s) (currently 0)'), false);
+
+  const src = readFileSync(new URL('../../features/repo/pulls/pull-detail.component.ts', import.meta.url), 'utf8');
+  const guide = src.slice(src.indexOf('data-testid="conflict-resolution-guide"'));
+  assert.ok(guide.length > 0, 'conflict resolution guide rendered');
+  assert.match(src, /@if \(d\.pullRequest\.status === 'open' && d\.readiness\.hasConflicts\) \{\s*<!-- GITS-28/, 'guide shown for open conflicting PRs');
+  assert.match(guide, /data-testid="conflict-resolution-steps"/);
+  assert.match(guide, /conflictResolutionSteps\(d\.pullRequest\.targetBranch, d\.pullRequest\.sourceBranch\)/);
+  assert.match(src, /@for \(reason of otherBlockedReasons\(d\); track reason\)/, 'conflict reason not duplicated in the list');
 });
