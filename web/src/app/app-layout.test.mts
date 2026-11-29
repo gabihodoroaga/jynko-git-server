@@ -174,7 +174,7 @@ test('repo rows are full-width, taller, two-line, with visible dividers', () => 
   const dash = read('./features/dashboard/dashboard.component.ts');
   const list = classOf(dash, /<ul\b[^>]*data-testid="repo-list"[^>]*>/);
   assert.match(list, /(^|\s)w-full(\s|$)/);
-  assert.match(list, /(^|\s)divide-slate-200(\s|$)/);
+  assert.match(list, /(^|\s)divide-line-soft(\s|$)/);
   const row = classOf(dash, /<li\b[^>]*data-testid="repo-row"[^>]*>/);
   assert.match(row, /(^|\s)w-full(\s|$)/);
   assert.match(row, /(^|\s)py-3(\s|$)/, 'row has vertical padding');
@@ -188,9 +188,7 @@ test('repo action links are styled as buttons', () => {
   const anchors = links.match(/<a\b[^>]*>/g) ?? [];
   assert.equal(anchors.length, 4);
   for (const a of anchors) {
-    assert.match(a, /border border-slate-300/, a);
-    assert.match(a, /rounded-md/, a);
-    assert.match(a, /bg-white/, a);
+    assert.match(a, /class="[^"]*\be-btn-row\b[^"]*"/, a);
   }
 });
 
@@ -209,7 +207,7 @@ test('every repository page uses the same left/right gutter as the top bar and h
   assert.ok(classOf(src.shell, /<nav\b[^>]*data-testid="repo-tabs"[^>]*>/).includes(GUTTER), 'tabs');
   assert.ok(classOf(src.code, /<div\b[^>]*data-testid="code-toolbar"[^>]*>|<div class="[^"]*"\s*data-testid="code-toolbar"/).includes(GUTTER), 'code toolbar');
   assert.ok(src.overview.match(/<app-markdown class="([^"]*)"/)![1].includes(GUTTER), 'README');
-  const firstBar = (s: string) => s.match(/class="(bg-white border-b border-slate-200 [^"]*)"/)![1];
+  const firstBar = (s: string) => s.match(/class="(bg-white border-b border-line-soft [^"]*)"/)![1];
   assert.ok(firstBar(src.pulls).includes(GUTTER), 'PR list toolbar');
   assert.ok(firstBar(src.pull).includes(GUTTER), 'PR detail header');
   assert.ok(firstBar(src.compare).includes(GUTTER), 'compare toolbar');
@@ -218,7 +216,21 @@ test('every repository page uses the same left/right gutter as the top bar and h
   }
   for (const [k, s] of Object.entries(src)) {
     // Section/bar containers must not fall back to the old narrow px-3/px-4 gutter.
-    const bad = s.match(/class="(?:bg-white border-b border-slate-200|bg-white) px-[34] py-[^"]*"/);
+    const bad = s.match(/class="(?:bg-white border-b border-line-soft|bg-white) px-[34] py-[^"]*"/);
     assert.equal(bad, null, `${k}: ${bad?.[0]}`);
+  }
+});
+
+test('Editorial Swiss tokens, zero drop shadows, and Yoko Stroke icon registry are wired', () => {
+  const styles = read('../styles.css');
+  assert.match(styles, /--accent:\s*#3B5BDB;/);
+  assert.match(styles, /--accent-hover:\s*#2B4EC7;/);
+  assert.match(styles, /--ink-1:\s*#111827;/);
+  assert.match(styles, /--line:\s*#D1D5DB;/);
+  assert.equal(/box-shadow:\s+(?!none\b)/.test(styles), false, 'styles.css must not use non-none box-shadow');
+
+  const icons = read('./shared/ui/yoko-icons.ts');
+  for (const key of ['search', 'plus', 'cross', 'check', 'clock', 'cloudAccept', 'copy', 'setting', 'user', 'warning', 'book', 'folder', 'file', 'document', 'arrowLeft', 'chevronDown', 'path', 'repeat', 'desktop']) {
+    assert.ok(icons.includes(`${key}:`), `YOKO_ICONS missing ${key}`);
   }
 });

@@ -1,4 +1,5 @@
 import { Component, computed, input, signal } from '@angular/core';
+import { YokoIconComponent } from '../../shared/ui/yoko-icon.component';
 
 /**
  * "Quick setup" instructions for an empty repository (no commits yet).
@@ -7,25 +8,26 @@ import { Component, computed, input, signal } from '@angular/core';
 @Component({
   selector: 'app-repo-quickstart',
   standalone: true,
+  imports: [YokoIconComponent],
   template: `
-    <div class="bg-white border border-slate-200 rounded-xl p-6 shadow-xs space-y-5">
-      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200">
+    <div class="bg-white border-b border-line-soft px-3 sm:px-6 lg:px-8 py-6 space-y-5">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-line-soft">
         <div>
-          <h3 class="text-base font-semibold text-slate-900">Quick Setup — Push Your First Commit</h3>
-          <p class="text-xs text-slate-500 mt-0.5">This bare repository is initialized and ready to receive Git pushes over Smart HTTP.</p>
+          <h3 class="text-base font-semibold text-ink-1">Quick setup — push your first commit</h3>
+          <p class="text-xs text-ink-2 mt-0.5">This bare repository is initialized and ready to receive Git pushes over Smart HTTP.</p>
         </div>
-        <div class="flex items-center space-x-1 bg-slate-100 p-0.5 rounded-lg text-xs font-medium">
+        <div class="e-seg">
           <button type="button"
                   (click)="setupMode.set('iap')"
-                  [class]="setupMode() === 'iap' ? 'bg-white text-sky-700 shadow-xs' : 'text-slate-600 hover:text-slate-900'"
-                  class="px-2.5 py-1 rounded-md transition cursor-pointer flex items-center gap-1">
-            <span aria-hidden="true">🔑</span>
+                  [class.is-active]="setupMode() === 'iap'"
+                  class="e-seg-btn">
+            <app-yoko-icon name="user" [size]="14"></app-yoko-icon>
             <span>GCP IAP Auth</span>
           </button>
           <button type="button"
                   (click)="setupMode.set('standard')"
-                  [class]="setupMode() === 'standard' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'"
-                  class="px-2.5 py-1 rounded-md transition cursor-pointer">
+                  [class.is-active]="setupMode() === 'standard'"
+                  class="e-seg-btn">
             Standard / Dev
           </button>
         </div>
@@ -35,76 +37,79 @@ import { Component, computed, input, signal } from '@angular/core';
         <div class="space-y-4">
           <div class="space-y-1.5">
             <div class="flex items-center justify-between text-xs">
-              <span class="font-semibold text-slate-800">1. Authenticate &amp; configure Git once</span>
-              <button type="button" (click)="copySnippet(jynkoAuthCmd(), 'helper')"
-                      class="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 font-medium transition cursor-pointer">
-                {{ copiedHelper() ? 'Copied!' : 'Copy Commands' }}
+              <span class="font-semibold text-ink-1">1. Authenticate &amp; configure Git once</span>
+              <button type="button" (click)="copySnippet(jynkoAuthCmd(), 'helper')" class="e-btn-row">
+                <app-yoko-icon [name]="copiedHelper() ? 'check' : 'copy'" [size]="13"></app-yoko-icon>
+                <span>{{ copiedHelper() ? 'Copied' : 'Copy commands' }}</span>
               </button>
             </div>
-            <p class="text-xs text-slate-600">
-              Runs one-time Google login and configures <code class="code-font bg-slate-100 px-1 py-0.5 rounded">git-remote-jynko</code> so tokens auto-refresh silently (~150ms) and never expire:
+            <p class="text-xs text-ink-2">
+              Runs one-time Google login and configures <code class="font-mono bg-surface-chip px-1.5 py-0.5 rounded-sm border border-line-soft">git-remote-jynko</code> so tokens auto-refresh silently (~150ms) and never expire:
             </p>
-            <pre class="code-font text-xs bg-slate-900 text-slate-100 p-3 rounded-lg overflow-x-auto whitespace-pre-wrap">{{ jynkoAuthCmd() }}</pre>
+            <pre class="font-mono text-xs bg-[#181C24] text-[#E5E7EB] p-3 rounded-lg overflow-x-auto whitespace-pre-wrap">{{ jynkoAuthCmd() }}</pre>
           </div>
 
           <div class="space-y-1.5">
             <div class="flex items-center justify-between text-xs">
-              <span class="font-semibold text-slate-800">2. Create or clone a new repository</span>
-              <button type="button" (click)="copySnippet(pushCommands(), 'push')"
-                      class="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 font-medium transition cursor-pointer">
-                {{ copiedPush() ? 'Copied!' : 'Copy Commands' }}
+              <span class="font-semibold text-ink-1">2. Create or clone a new repository</span>
+              <button type="button" (click)="copySnippet(pushCommands(), 'push')" class="e-btn-row">
+                <app-yoko-icon [name]="copiedPush() ? 'check' : 'copy'" [size]="13"></app-yoko-icon>
+                <span>{{ copiedPush() ? 'Copied' : 'Copy commands' }}</span>
               </button>
             </div>
-            <pre class="code-font text-xs bg-slate-900 text-slate-100 p-4 rounded-lg overflow-x-auto whitespace-pre-wrap">{{ pushCommands() }}</pre>
+            <pre class="font-mono text-xs bg-[#181C24] text-[#E5E7EB] p-4 rounded-lg overflow-x-auto whitespace-pre-wrap">{{ pushCommands() }}</pre>
           </div>
 
           <div class="space-y-1.5">
             <div class="flex items-center justify-between text-xs">
-              <span class="font-semibold text-slate-800">3. Push an existing repository from the command line (Add Remote)</span>
-              <button type="button" (click)="copySnippet(existingRepoCommands(), 'existing')"
-                      class="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 font-medium transition cursor-pointer">
-                {{ copiedExisting() ? 'Copied!' : 'Copy Commands' }}
+              <span class="font-semibold text-ink-1">3. Push an existing repository from the command line (add remote)</span>
+              <button type="button" (click)="copySnippet(existingRepoCommands(), 'existing')" class="e-btn-row">
+                <app-yoko-icon [name]="copiedExisting() ? 'check' : 'copy'" [size]="13"></app-yoko-icon>
+                <span>{{ copiedExisting() ? 'Copied' : 'Copy commands' }}</span>
               </button>
             </div>
-            <p class="text-xs text-slate-600">
-              Run inside your existing local Git repository directory to link <code class="code-font bg-slate-100 px-1 py-0.5 rounded">origin</code> and push all branches &amp; tags:
+            <p class="text-xs text-ink-2">
+              Run inside your existing local Git repository directory to link <code class="font-mono bg-surface-chip px-1.5 py-0.5 rounded-sm border border-line-soft">origin</code> and push all branches &amp; tags:
             </p>
-            <pre class="code-font text-xs bg-slate-900 text-slate-100 p-4 rounded-lg overflow-x-auto whitespace-pre-wrap">{{ existingRepoCommands() }}</pre>
+            <pre class="font-mono text-xs bg-[#181C24] text-[#E5E7EB] p-4 rounded-lg overflow-x-auto whitespace-pre-wrap">{{ existingRepoCommands() }}</pre>
           </div>
 
-          <div class="text-[11px] text-slate-600 bg-sky-50/70 border border-sky-100 rounded-lg p-3 space-y-1">
-            <div class="flex items-center justify-between">
-              <span class="font-medium text-slate-800">💡 One-off clone without global ~/.gitconfig setup:</span>
-              <button type="button" (click)="copySnippet(singleCloneCmd(), 'single')"
-                      class="px-2 py-0.5 rounded bg-white hover:bg-slate-50 text-slate-700 border border-sky-200 font-medium transition cursor-pointer">
-                {{ copiedSingle() ? 'Copied!' : 'Copy Single Command' }}
+          <div class="text-xs text-ink-2 bg-accent-wash border border-accent-line rounded-md p-3 space-y-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-medium text-ink-1 inline-flex items-center gap-1.5">
+                <app-yoko-icon name="info" [size]="14" class="text-accent-hover"></app-yoko-icon>
+                <span>One-off clone without global ~/.gitconfig setup:</span>
+              </span>
+              <button type="button" (click)="copySnippet(singleCloneCmd(), 'single')" class="e-btn-row shrink-0">
+                <app-yoko-icon [name]="copiedSingle() ? 'check' : 'copy'" [size]="13"></app-yoko-icon>
+                <span>{{ copiedSingle() ? 'Copied' : 'Copy command' }}</span>
               </button>
             </div>
-            <code class="code-font text-[11px] block text-slate-800 bg-white p-2 rounded border border-sky-200 select-all overflow-x-auto">{{ singleCloneCmd() }}</code>
+            <code class="font-mono text-[11px] block text-ink-1 bg-white p-2 rounded-sm border border-accent-line select-all overflow-x-auto">{{ singleCloneCmd() }}</code>
           </div>
         </div>
       } @else {
         <div class="space-y-4">
           <div class="space-y-2">
             <div class="flex items-center justify-between text-xs">
-              <span class="font-semibold text-slate-800">1. Clone and push initial commit</span>
-              <button type="button" (click)="copySnippet(standardPushCommands(), 'push')"
-                      class="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 font-medium transition cursor-pointer">
-                {{ copiedPush() ? 'Copied!' : 'Copy Commands' }}
+              <span class="font-semibold text-ink-1">1. Clone and push initial commit</span>
+              <button type="button" (click)="copySnippet(standardPushCommands(), 'push')" class="e-btn-row">
+                <app-yoko-icon [name]="copiedPush() ? 'check' : 'copy'" [size]="13"></app-yoko-icon>
+                <span>{{ copiedPush() ? 'Copied' : 'Copy commands' }}</span>
               </button>
             </div>
-            <pre class="code-font text-xs bg-slate-900 text-slate-100 p-4 rounded-lg overflow-x-auto whitespace-pre-wrap">{{ standardPushCommands() }}</pre>
+            <pre class="font-mono text-xs bg-[#181C24] text-[#E5E7EB] p-4 rounded-lg overflow-x-auto whitespace-pre-wrap">{{ standardPushCommands() }}</pre>
           </div>
 
           <div class="space-y-2">
             <div class="flex items-center justify-between text-xs">
-              <span class="font-semibold text-slate-800">2. Or push an existing repository (Add Remote)</span>
-              <button type="button" (click)="copySnippet(existingRepoCommands(), 'existing')"
-                      class="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 font-medium transition cursor-pointer">
-                {{ copiedExisting() ? 'Copied!' : 'Copy Commands' }}
+              <span class="font-semibold text-ink-1">2. Or push an existing repository (add remote)</span>
+              <button type="button" (click)="copySnippet(existingRepoCommands(), 'existing')" class="e-btn-row">
+                <app-yoko-icon [name]="copiedExisting() ? 'check' : 'copy'" [size]="13"></app-yoko-icon>
+                <span>{{ copiedExisting() ? 'Copied' : 'Copy commands' }}</span>
               </button>
             </div>
-            <pre class="code-font text-xs bg-slate-900 text-slate-100 p-4 rounded-lg overflow-x-auto whitespace-pre-wrap">{{ existingRepoCommands() }}</pre>
+            <pre class="font-mono text-xs bg-[#181C24] text-[#E5E7EB] p-4 rounded-lg overflow-x-auto whitespace-pre-wrap">{{ existingRepoCommands() }}</pre>
           </div>
         </div>
       }

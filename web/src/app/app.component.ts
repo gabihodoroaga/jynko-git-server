@@ -19,11 +19,12 @@ import { visibleRepoDescription } from './shared/utils/repo-header';
 import { AuthService } from './core/services/auth.service';
 import { PwaService } from './core/services/pwa.service';
 import { PullToRefreshComponent } from './shared/components/pull-to-refresh.component';
+import { YokoIconComponent } from './shared/ui/yoko-icon.component';
 
 @Component({
   selector: 'app-root',
   standalone: true,
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, PullToRefreshComponent, RepoBadgesComponent],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, PullToRefreshComponent, RepoBadgesComponent, YokoIconComponent],
   template: `
     <!-- Pull-to-refresh gesture & indicator (installed PWA only) -->
     <app-pull-to-refresh></app-pull-to-refresh>
@@ -36,13 +37,10 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
     <!-- Session Expired Alert Banner (IAP / OIDC 401 Detection) -->
     @if (auth.sessionExpired()) {
       <div role="alert"
-           class="bg-rose-50 border-b border-rose-200 px-3 sm:px-4 py-2.5 text-xs text-rose-950">
+           class="bg-[#FFF5F5] border-b border-[#FAD1D1] px-3 sm:px-6 lg:px-8 py-2.5 text-xs text-[#C92A2A]">
         <div class="w-full flex flex-wrap items-center justify-between gap-2.5">
           <div class="flex items-center space-x-2 min-w-0">
-            <svg aria-hidden="true" class="w-4 h-4 text-rose-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                    d="M12 9v2m0 4h.01M5.07 19h13.86c1.54 0 2.5-1.67 1.73-3L13.73 4c-.77-1.33-2.69-1.33-3.46 0L3.34 16c-.77 1.33.19 3 1.73 3z"></path>
-            </svg>
+            <app-yoko-icon name="warning" [size]="15" class="text-[#C92A2A]"></app-yoko-icon>
             <span class="font-medium">
               Your authentication session has expired or is no longer valid. Sign in again to continue.
             </span>
@@ -51,25 +49,25 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
             @if (auth.isDevAuthMode()) {
               <button type="button"
                       (click)="openSwitchUserModal($event)"
-                      class="min-h-7 px-3 py-1 bg-rose-600 hover:bg-rose-500 text-white font-semibold rounded-md shadow-xs transition cursor-pointer">
-                Choose Dev User
+                      class="e-btn e-btn-danger-solid min-h-7 px-3 py-1 text-xs">
+                Choose Dev user
               </button>
             } @else {
               <button type="button"
                       (click)="auth.reauthenticateSession()"
-                      class="min-h-7 px-3 py-1 bg-rose-600 hover:bg-rose-500 text-white font-semibold rounded-md shadow-xs transition cursor-pointer">
+                      class="e-btn e-btn-danger-solid min-h-7 px-3 py-1 text-xs">
                 Sign in again
               </button>
               <button type="button"
                       (click)="auth.switchGoogleAccount()"
-                      class="min-h-7 px-3 py-1 bg-white hover:bg-rose-100 text-rose-900 border border-rose-300 font-medium rounded-md transition cursor-pointer">
+                      class="e-btn e-btn-outline min-h-7 px-3 py-1 text-xs">
                 Switch account
               </button>
             }
             <button type="button"
                     (click)="auth.state.dismissSessionExpired()"
                     aria-label="Dismiss session expiration alert"
-                    class="min-h-7 px-2 py-1 text-rose-800 hover:text-rose-950 hover:bg-rose-100 font-medium rounded-md transition cursor-pointer">
+                    class="e-btn e-btn-ghost min-h-7 px-2 py-1 text-xs">
               Dismiss
             </button>
           </div>
@@ -80,19 +78,19 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
     <!-- Top Inline Update Notification Banner -->
     @if (pwa.updateAvailable()) {
       <div role="region" aria-label="Application update notification"
-           class="bg-sky-50 border-b border-sky-200 px-3 sm:px-4 py-2 text-xs text-sky-950">
+           class="bg-accent-wash border-b border-accent-line px-3 sm:px-6 lg:px-8 py-2 text-xs text-ink-1">
         <div class="w-full flex flex-wrap items-center justify-between gap-2.5">
           <div class="flex items-center space-x-2 min-w-0">
-            <span class="inline-flex h-2 w-2 rounded-full bg-sky-600 shrink-0" aria-hidden="true"></span>
+            <span class="inline-flex h-2 w-2 rounded-full bg-accent shrink-0" aria-hidden="true"></span>
             @if (pwa.serverUpdateAvailable() && pwa.latestVersion(); as latest) {
               <span class="font-medium">
                 New version <strong class="font-semibold font-mono">v{{ latest.version }}</strong>
                 @if (latest.commit && latest.commit !== 'dev') {
-                  <span class="text-sky-800 font-mono">({{ latest.commit }})</span>
+                  <span class="text-ink-2 font-mono">({{ latest.commit }})</span>
                 }
                 is available
                 @if (pwa.currentVersion(); as cur) {
-                  <span class="text-sky-700 hidden sm:inline">(running v{{ cur.version }})</span>
+                  <span class="text-ink-3 hidden sm:inline">(running v{{ cur.version }})</span>
                 }.
               </span>
             } @else {
@@ -103,13 +101,13 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
             <button type="button"
                     (click)="pwa.applyUpdate()"
                     [disabled]="pwa.reloading()"
-                    class="min-h-6 px-3 py-1 bg-sky-600 hover:bg-sky-500 disabled:opacity-60 text-white font-semibold rounded-md shadow-xs transition cursor-pointer">
+                    class="e-btn e-btn-primary min-h-7 px-3 py-1 text-xs">
               {{ pwa.reloading() ? 'Reloading…' : 'Reload' }}
             </button>
             <button type="button"
                     (click)="pwa.dismissUpdate()"
                     aria-label="Dismiss update notification"
-                    class="min-h-6 px-2.5 py-1 text-sky-800 hover:text-sky-950 hover:bg-sky-100 font-medium rounded-md transition cursor-pointer">
+                    class="e-btn e-btn-ghost min-h-7 px-2.5 py-1 text-xs">
               Later
             </button>
           </div>
@@ -119,28 +117,24 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
 
     @if (pwa.isOffline()) {
       <div role="status"
-           class="bg-amber-50 border-b border-amber-200 px-4 py-1.5 text-xs text-amber-900 flex items-center justify-center space-x-2">
-        <svg aria-hidden="true" class="w-4 h-4 text-amber-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                d="M18.364 5.636a9 9 0 010 12.728m0 0l-2.829-2.829m2.829 2.829L21 21M15.536 8.464a5 5 0 010 7.072m0 0l-2.829-2.829m-4.243 4.243a9 9 0 01-2.828-6.364m0 0L3 3m2.636-2.636a5 5 0 017.072 0"></path>
-        </svg>
+           class="bg-[#FFF9DB] border-b border-[#F3DF99] px-4 py-1.5 text-xs text-[#8C5A00] flex items-center justify-center space-x-2">
+        <app-yoko-icon name="warning" [size]="15" class="text-[#8C5A00]"></app-yoko-icon>
         <span class="font-medium text-center">You are offline. Cached shell and local assets are active.</span>
       </div>
     }
 
     <!-- Sticky Mobile & Desktop Responsive Header -->
-    <header class="border-b border-slate-200 bg-white sticky top-0 z-30 shadow-xs pt-[env(safe-area-inset-top)]">
+    <header class="border-b border-line bg-surface-bar sticky top-0 z-30 pt-[env(safe-area-inset-top)]">
       <div class="w-full px-3 sm:px-6 lg:px-8 h-14 flex items-center justify-between gap-3">
         <!-- Logo, Title & Version Badge -->
-        <div class="flex items-center space-x-2.5 sm:space-x-4 min-w-0">
+        <div class="flex items-center space-x-2.5 sm:space-x-3.5 min-w-0">
           <a routerLink="/" (click)="mobileMenuOpen.set(false)"
              aria-label="jynko Git Server home" title="jynko Git Server"
              data-testid="app-home-icon"
-             class="flex items-center text-slate-900 hover:text-sky-600 transition shrink-0">
-            <span class="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-sky-50 border border-sky-200 text-sky-600 shrink-0">
-              <svg aria-hidden="true" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                  d="M8 9l3 3-3 3m5 0h3M5 20h14a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"></path>
+             class="flex items-center text-ink-1 hover:text-accent-hover transition shrink-0">
+            <span class="inline-flex items-center justify-center w-8 h-8 rounded-md bg-accent-wash border border-accent-line text-accent-hover shrink-0">
+              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none">
+                <path d="M9 18.5C9 20.433 7.433 22 5.5 22C3.567 22 2 20.433 2 18.5C2 16.567 3.567 15 5.5 15C7.433 15 9 16.567 9 18.5ZM9 18.5H11.5C12.6046 18.5 13.5 17.6046 13.5 16.5V8C13.5 6.89543 14.3954 6 15.5 6H21M21 6L18 3M21 6L18 9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
               </svg>
             </span>
           </a>
@@ -156,7 +150,7 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
                        [attr.title]="activeRepoTitle()"
                        aria-current="page"
                        data-testid="breadcrumb-repo"
-                       class="px-1.5 py-1 font-semibold text-slate-900 hover:text-sky-600 transition truncate min-w-0"><span class="font-normal text-slate-600">{{ r.owner }}</span><span class="text-slate-400 font-normal px-0.5">/</span>{{ r.repo }}</a>
+                       class="px-1.5 py-1 font-semibold tracking-[-0.025em] text-ink-1 hover:text-accent-hover transition truncate min-w-0"><span class="font-normal text-ink-3">{{ r.owner }}</span><span class="text-ink-3 font-normal px-0.5">/</span>{{ r.repo }}</a>
                     @if (activeRepoDetails(); as repo) {
                       <app-repo-badges [repository]="repo" [role]="repoCtx.role()"></app-repo-badges>
                     }
@@ -166,7 +160,7 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
                     <a routerLink="/"
                        aria-current="page"
                        data-testid="breadcrumb-home"
-                       class="px-1.5 py-1 rounded-md transition text-slate-900 font-semibold">
+                       class="px-1.5 py-1 rounded-md transition text-ink-1 font-semibold tracking-[-0.025em]">
                       Repositories
                     </a>
                   </li>
@@ -177,7 +171,7 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
         </div>
 
         <!-- Right Side Header Controls -->
-        <div class="flex items-center space-x-1.5 sm:space-x-3 text-xs shrink-0">
+        <div class="flex items-center space-x-1.5 sm:space-x-2.5 text-xs shrink-0">
           <!-- Refresh Button (installed PWA only: no browser reload control is available there) -->
           @if (pwa.isStandalone()) {
             <button type="button"
@@ -185,11 +179,8 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
                     [disabled]="pwa.reloading()"
                     [attr.aria-label]="pwa.reloading() ? 'Refreshing…' : 'Refresh page'"
                     title="Refresh (or pull down from the top of the page)"
-                    class="inline-flex items-center justify-center min-h-8 min-w-8 p-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 border border-slate-200 disabled:opacity-60 transition cursor-pointer">
-              <svg aria-hidden="true" class="w-4 h-4" [class.animate-spin]="pwa.reloading()" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                      d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path>
-              </svg>
+                    class="e-btn e-btn-outline min-h-8 min-w-8 px-2">
+              <app-yoko-icon name="repeat" [size]="15" [class.animate-spin]="pwa.reloading()"></app-yoko-icon>
             </button>
           }
 
@@ -197,12 +188,9 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
           @if (pwa.canInstall()) {
             <button type="button"
                     (click)="installApp()"
-                    class="hidden sm:inline-flex items-center space-x-1.5 min-h-8 px-3 py-1.5 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 font-medium shadow-xs transition cursor-pointer">
-              <svg aria-hidden="true" class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                      d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
-              </svg>
-              <span>Install App</span>
+                    class="hidden sm:inline-flex items-center space-x-1.5 min-h-8 px-3 py-1 rounded-md bg-accent-wash hover:bg-[#DFE7FF] text-accent-hover border border-accent-line font-medium transition cursor-pointer">
+              <app-yoko-icon name="download" [size]="14"></app-yoko-icon>
+              <span>Install app</span>
             </button>
           }
 
@@ -218,39 +206,33 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
                     (pointerdown)="onMenuTriggerPointerDown($event)"
                     (click)="onMenuTriggerClick($event)"
                     (keydown)="onMenuTriggerKeydown($event)"
-                    class="account-menu-trigger hidden md:inline-flex items-center space-x-2 min-h-8 px-3 py-1.5 rounded-full bg-slate-100 hover:bg-slate-200/80 border border-slate-200 text-slate-700 transition cursor-pointer">
+                    class="account-menu-trigger hidden md:inline-flex items-center space-x-2 min-h-8 px-2.5 py-1 rounded-md bg-surface-chip hover:bg-[#EAECEF] border border-line-soft text-ink-1 transition cursor-pointer">
               <span class="w-2 h-2 rounded-full shrink-0"
-                    [class.bg-amber-500]="me.allowDevAuth"
-                    [class.bg-sky-500]="!me.allowDevAuth"
+                    [class.bg-[#8C5A00]]="me.allowDevAuth"
+                    [class.bg-accent]="!me.allowDevAuth"
                     aria-hidden="true"></span>
               <span class="font-medium truncate max-w-[140px] lg:max-w-[180px]">{{ me.email }}</span>
               @if (me.allowDevAuth) {
-                <span class="px-1.5 py-0.2 text-[10px] rounded bg-amber-100 text-amber-800 font-semibold">DEV</span>
+                <span class="e-pill e-pill-warn text-[11px]">Dev</span>
               }
-              <svg aria-hidden="true" class="w-3.5 h-3.5 text-slate-500 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path>
-              </svg>
+              <app-yoko-icon name="chevronDown" [size]="13" class="text-ink-3"></app-yoko-icon>
             </button>
             <!-- Immediately after trigger so browsers add no implicit aria-details -->
             <div #accountMenuPopover
                  id="user-account-menu"
                  [attr.popover]="'auto'"
                  (toggle)="onAccountPopoverToggle($event)"
-                 class="account-menu-popover w-72 rounded-xl border border-slate-200 bg-white shadow-xl p-1.5 text-slate-900 z-50">
-              <div class="px-3 py-2 border-b border-slate-100 mb-1">
+                 class="account-menu-popover w-72 rounded-lg border border-line bg-white p-1.5 text-ink-1 z-50">
+              <div class="px-3 py-2 border-b border-line-soft mb-1">
                 <div class="flex items-center justify-between gap-2">
-                  <span class="text-[11px] font-medium text-slate-500">Signed in as</span>
-                  <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold border"
-                        [class.bg-amber-50]="me.allowDevAuth"
-                        [class.text-amber-800]="me.allowDevAuth"
-                        [class.border-amber-200]="me.allowDevAuth"
-                        [class.bg-sky-50]="!me.allowDevAuth"
-                        [class.text-sky-800]="!me.allowDevAuth"
-                        [class.border-sky-200]="!me.allowDevAuth">
+                  <span class="text-xs font-medium text-ink-3">Signed in as</span>
+                  <span class="e-pill text-[11px]"
+                        [class.e-pill-warn]="me.allowDevAuth"
+                        [class.e-pill-accent]="!me.allowDevAuth">
                     {{ authModeLabel(me.authMode, me.allowDevAuth) }}
                   </span>
                 </div>
-                <p class="text-xs font-semibold text-slate-900 truncate mt-0.5">{{ me.email }}</p>
+                <p class="text-xs font-semibold text-ink-1 truncate mt-0.5">{{ me.email }}</p>
               </div>
 
               <!-- Nested focusgroup inside popover so Chromium preserves focusgroup keyboard navigation -->
@@ -263,72 +245,54 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
                 @if (me.allowDevAuth) {
                   <button type="button"
                           (click)="openSwitchUserModal($event)"
-                          class="w-full min-h-9 px-3 py-2 rounded-lg text-left text-xs font-medium text-slate-700 hover:bg-slate-100 flex items-center space-x-2.5 transition cursor-pointer">
-                    <svg aria-hidden="true" class="w-4 h-4 text-slate-500 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                            d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"></path>
-                    </svg>
-                    <span>Switch Dev User…</span>
+                          class="w-full min-h-9 px-3 py-2 rounded-md text-left text-xs font-medium text-ink-2 hover:text-ink-1 hover:bg-surface-sub flex items-center space-x-2.5 transition cursor-pointer">
+                    <app-yoko-icon name="user" [size]="15" class="text-ink-3"></app-yoko-icon>
+                    <span>Switch Dev user…</span>
                   </button>
 
                   @if (auth.activeDevOverride() && me.email !== auth.defaultDevEmail()) {
                     <button type="button"
                             (click)="resetToDefaultDevUser($event)"
-                            class="w-full min-h-9 px-3 py-2 rounded-lg text-left text-xs font-medium text-slate-700 hover:bg-slate-100 flex items-center space-x-2.5 transition cursor-pointer">
-                      <svg aria-hidden="true" class="w-4 h-4 text-slate-500 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                              d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path>
-                      </svg>
+                            class="w-full min-h-9 px-3 py-2 rounded-md text-left text-xs font-medium text-ink-2 hover:text-ink-1 hover:bg-surface-sub flex items-center space-x-2.5 transition cursor-pointer">
+                      <app-yoko-icon name="repeat" [size]="15" class="text-ink-3"></app-yoko-icon>
                       <span class="truncate">Reset to {{ auth.defaultDevEmail() }}</span>
                     </button>
                   }
 
-                  <hr>
+                  <hr class="my-1 border-line-soft">
 
                   <button type="button"
                           (click)="handleSignOut($event)"
                           [disabled]="auth.actionInProgress()"
-                          class="w-full min-h-9 px-3 py-2 rounded-lg text-left text-xs font-medium text-rose-700 hover:bg-rose-50 disabled:opacity-60 flex items-center space-x-2.5 transition cursor-pointer">
-                    <svg aria-hidden="true" class="w-4 h-4 text-rose-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                            d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"></path>
-                    </svg>
+                          class="w-full min-h-9 px-3 py-2 rounded-md text-left text-xs font-medium text-[#C92A2A] hover:bg-[#FFF5F5] disabled:opacity-60 flex items-center space-x-2.5 transition cursor-pointer">
+                    <app-yoko-icon name="arrowRight" [size]="15" class="text-[#C92A2A]"></app-yoko-icon>
                     <span>Sign out</span>
                   </button>
                 } @else {
                   <button type="button"
                           (click)="handleSwitchGoogleAccount($event)"
                           [disabled]="auth.actionInProgress()"
-                          class="w-full min-h-9 px-3 py-2 rounded-lg text-left text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-60 flex items-center space-x-2.5 transition cursor-pointer">
-                    <svg aria-hidden="true" class="w-4 h-4 text-slate-500 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                            d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"></path>
-                    </svg>
-                    <span>Switch Google Account</span>
+                          class="w-full min-h-9 px-3 py-2 rounded-md text-left text-xs font-medium text-ink-2 hover:text-ink-1 hover:bg-surface-sub disabled:opacity-60 flex items-center space-x-2.5 transition cursor-pointer">
+                    <app-yoko-icon name="repeat" [size]="15" class="text-ink-3"></app-yoko-icon>
+                    <span>Switch Google account</span>
                   </button>
 
-                  <hr>
+                  <hr class="my-1 border-line-soft">
 
                   <button type="button"
                           (click)="handleSignOut($event)"
                           [disabled]="auth.actionInProgress()"
-                          class="w-full min-h-9 px-3 py-2 rounded-lg text-left text-xs font-medium text-rose-700 hover:bg-rose-50 disabled:opacity-60 flex items-center space-x-2.5 transition cursor-pointer">
-                    <svg aria-hidden="true" class="w-4 h-4 text-rose-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                            d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"></path>
-                    </svg>
-                    <span>Sign out (Clear IAP Session)</span>
+                          class="w-full min-h-9 px-3 py-2 rounded-md text-left text-xs font-medium text-[#C92A2A] hover:bg-[#FFF5F5] disabled:opacity-60 flex items-center space-x-2.5 transition cursor-pointer">
+                    <app-yoko-icon name="arrowRight" [size]="15" class="text-[#C92A2A]"></app-yoko-icon>
+                    <span>Sign out (clear IAP session)</span>
                   </button>
 
                   <button type="button"
                           (click)="handleSignOutGoogleCompletely($event)"
                           [disabled]="auth.actionInProgress()"
-                          class="w-full min-h-9 px-3 py-2 rounded-lg text-left text-xs font-medium text-slate-600 hover:bg-slate-100 disabled:opacity-60 flex items-center space-x-2.5 transition cursor-pointer">
-                    <svg aria-hidden="true" class="w-4 h-4 text-slate-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                            d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"></path>
-                    </svg>
-                    <span>Sign out of Google Browser</span>
+                          class="w-full min-h-9 px-3 py-2 rounded-md text-left text-xs font-medium text-ink-2 hover:text-ink-1 hover:bg-surface-sub disabled:opacity-60 flex items-center space-x-2.5 transition cursor-pointer">
+                    <app-yoko-icon name="externalLink" [size]="15" class="text-ink-3"></app-yoko-icon>
+                    <span>Sign out of Google browser</span>
                   </button>
                 }
               </div>
@@ -336,7 +300,7 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
           } @else if (auth.devSignedOut()) {
             <button type="button"
                     (click)="openSwitchUserModal($event)"
-                    class="hidden md:inline-flex items-center space-x-1.5 min-h-8 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold shadow-xs transition cursor-pointer">
+                    class="hidden md:inline-flex e-btn e-btn-primary min-h-8 px-3 py-1 text-xs">
               <span>Sign in (Dev)</span>
             </button>
           }
@@ -345,20 +309,17 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
           <button type="button"
                   (click)="openPwaModal()"
                   aria-label="Application and version details"
-                  class="min-h-8 min-w-8 p-1.5 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 border border-slate-200 transition cursor-pointer relative inline-flex items-center justify-center">
+                  class="min-h-8 min-w-8 px-2 py-1 rounded-md text-ink-3 hover:text-ink-1 hover:bg-surface-sub bg-white border border-line transition cursor-pointer relative inline-flex items-center justify-center">
             @if (pwa.isStandalone()) {
-              <span class="inline-flex items-center space-x-1 text-[11px] font-medium text-emerald-700 px-0.5">
-                <span class="w-1.5 h-1.5 rounded-full bg-emerald-500" aria-hidden="true"></span>
+              <span class="inline-flex items-center space-x-1 text-[11px] font-medium text-[#2B8A3E] px-0.5">
+                <span class="w-1.5 h-1.5 rounded-full bg-[#2B8A3E]" aria-hidden="true"></span>
                 <span class="hidden sm:inline">PWA</span>
               </span>
             } @else {
-              <svg aria-hidden="true" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                      d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z"></path>
-              </svg>
+              <app-yoko-icon name="desktop" [size]="15"></app-yoko-icon>
             }
             @if (pwa.hasPendingUpdate()) {
-              <span class="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-sky-600 ring-2 ring-white" aria-hidden="true"></span>
+              <span class="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-accent ring-2 ring-white" aria-hidden="true"></span>
             }
           </button>
 
@@ -367,15 +328,11 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
                   (click)="mobileMenuOpen.set(!mobileMenuOpen())"
                   [attr.aria-expanded]="mobileMenuOpen()"
                   aria-label="Toggle navigation menu"
-                  class="md:hidden min-h-8 min-w-8 p-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 border border-slate-200 transition cursor-pointer inline-flex items-center justify-center">
+                  class="md:hidden min-h-8 min-w-8 p-1.5 rounded-md text-ink-2 hover:text-ink-1 hover:bg-surface-sub bg-white border border-line transition cursor-pointer inline-flex items-center justify-center">
             @if (mobileMenuOpen()) {
-              <svg aria-hidden="true" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
-              </svg>
+              <app-yoko-icon name="cross" [size]="16"></app-yoko-icon>
             } @else {
-              <svg aria-hidden="true" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path>
-              </svg>
+              <app-yoko-icon name="list" [size]="16"></app-yoko-icon>
             }
           </button>
         </div>
@@ -383,93 +340,82 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
 
       <!-- Mobile Dropdown Navigation Menu -->
       @if (mobileMenuOpen()) {
-        <div class="md:hidden border-t border-slate-200 bg-white px-4 py-3 space-y-2.5 shadow-lg">
+        <div class="md:hidden border-t border-line bg-white px-4 py-3 space-y-2.5">
           @if (!auth.devSignedOut()) {
             <nav aria-label="Mobile" class="space-y-1">
-              <a routerLink="/" [routerLinkActiveOptions]="{ exact: true }" routerLinkActive="bg-sky-50 text-sky-700 font-semibold"
+              <a routerLink="/" [routerLinkActiveOptions]="{ exact: true }" routerLinkActive="bg-accent-wash text-accent-hover font-semibold"
                  (click)="mobileMenuOpen.set(false)"
-                 class="flex items-center space-x-2.5 px-3 py-2.5 rounded-lg text-slate-700 hover:bg-slate-50 transition text-sm">
-                <svg aria-hidden="true" class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"></path>
-                </svg>
+                 class="flex items-center space-x-2.5 px-3 py-2.5 rounded-md text-ink-2 hover:bg-surface-sub transition text-sm">
+                <app-yoko-icon name="folder" [size]="15" class="text-ink-3"></app-yoko-icon>
                 <span>Repositories</span>
               </a>
-              <a routerLink="/csr/import" routerLinkActive="bg-sky-50 text-sky-700 font-semibold"
+              <a routerLink="/csr/import" routerLinkActive="bg-accent-wash text-accent-hover font-semibold"
                  (click)="mobileMenuOpen.set(false)"
-                 class="flex items-center justify-between px-3 py-2.5 rounded-lg text-slate-700 hover:bg-slate-50 transition text-sm">
+                 class="flex items-center justify-between px-3 py-2.5 rounded-md text-ink-2 hover:bg-surface-sub transition text-sm">
                 <div class="flex items-center space-x-2.5">
-                  <svg aria-hidden="true" class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"></path>
-                  </svg>
+                  <app-yoko-icon name="cloudAccept" [size]="15" class="text-ink-3"></app-yoko-icon>
                   <span>CSR Migration Hub</span>
                 </div>
-                <span class="px-2 py-0.5 text-[10px] rounded-full bg-amber-50 text-amber-700 border border-amber-200 font-medium">Mirror</span>
+                <span class="e-pill e-pill-warn text-[11px]">Mirror</span>
               </a>
             </nav>
           }
 
           @if (pwa.canInstall()) {
-            <div class="pt-2 border-t border-slate-100">
+            <div class="pt-2 border-t border-line-soft">
               <button type="button"
                       (click)="installApp()"
-                      class="w-full min-h-10 py-2.5 px-3 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 text-xs font-semibold flex items-center justify-center space-x-1.5 transition cursor-pointer">
-                <svg aria-hidden="true" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                        d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
-                </svg>
-                <span>Install jynko Application</span>
+                      class="w-full min-h-10 py-2.5 px-3 rounded-md bg-accent-wash hover:bg-[#DFE7FF] text-accent-hover border border-accent-line text-xs font-semibold flex items-center justify-center space-x-1.5 transition cursor-pointer">
+                <app-yoko-icon name="download" [size]="15"></app-yoko-icon>
+                <span>Install jynko application</span>
               </button>
             </div>
           }
 
           @if (user(); as me) {
-            <div class="pt-2.5 border-t border-slate-100 space-y-2">
-              <div class="flex items-center justify-between text-xs text-slate-600 px-3 py-1">
+            <div class="pt-2.5 border-t border-line-soft space-y-2">
+              <div class="flex items-center justify-between text-xs text-ink-2 px-3 py-1">
                 <span class="inline-flex items-center space-x-1.5">
                   <span>Signed in</span>
-                  <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold border"
-                        [class.bg-amber-50]="me.allowDevAuth"
-                        [class.text-amber-800]="me.allowDevAuth"
-                        [class.border-amber-200]="me.allowDevAuth"
-                        [class.bg-sky-50]="!me.allowDevAuth"
-                        [class.text-sky-800]="!me.allowDevAuth"
-                        [class.border-sky-200]="!me.allowDevAuth">
+                  <span class="e-pill text-[11px]"
+                        [class.e-pill-warn]="me.allowDevAuth"
+                        [class.e-pill-accent]="!me.allowDevAuth">
                     {{ authModeLabel(me.authMode, me.allowDevAuth) }}
                   </span>
                 </span>
-                <span class="font-semibold text-slate-800 truncate max-w-[180px]">{{ me.email }}</span>
+                <span class="font-semibold text-ink-1 truncate max-w-[180px]">{{ me.email }}</span>
               </div>
 
               <div class="grid grid-cols-2 gap-2 px-1">
                 @if (me.allowDevAuth) {
                   <button type="button"
                           (click)="openSwitchUserModal($event)"
-                          class="min-h-10 px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-medium transition cursor-pointer">
-                    Switch User…
+                          class="e-btn e-btn-outline text-xs">
+                    Switch user…
                   </button>
                 } @else {
                   <button type="button"
                           (click)="handleSwitchGoogleAccount($event)"
                           [disabled]="auth.actionInProgress()"
-                          class="min-h-10 px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 disabled:opacity-60 text-slate-800 text-xs font-medium transition cursor-pointer">
-                    Switch Account
+                          class="e-btn e-btn-outline text-xs">
+                    Switch account
                   </button>
                 }
 
                 <button type="button"
                         (click)="handleSignOut($event)"
                         [disabled]="auth.actionInProgress()"
-                        class="min-h-10 px-3 py-2 rounded-lg bg-rose-50 hover:bg-rose-100 disabled:opacity-60 text-rose-700 border border-rose-200 text-xs font-medium transition cursor-pointer">
+                        class="e-btn e-btn-danger text-xs">
                   Sign out
                 </button>
               </div>
             </div>
           } @else if (auth.devSignedOut()) {
-            <div class="pt-2 border-t border-slate-100">
+            <div class="pt-2 border-t border-line-soft">
               <button type="button"
                       (click)="openSwitchUserModal($event)"
-                      class="w-full min-h-10 py-2.5 px-3 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold transition cursor-pointer">
-                Sign in (Local Dev)
+                      class="w-full e-btn e-btn-primary text-xs">
+                Sign in (local Dev)
               </button>
             </div>
           }
@@ -482,16 +428,13 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
           data-testid="app-main"
           [class]="activeRepo() || isHome() ? 'pb-[env(safe-area-inset-bottom)]' : 'px-3 sm:px-6 lg:px-8 py-4 sm:py-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))]'">
       @if (auth.devSignedOut()) {
-        <div class="max-w-md mx-auto my-10 bg-white rounded-2xl border border-slate-200 shadow-xs p-6 sm:p-8 text-center space-y-5">
-          <div class="w-12 h-12 mx-auto rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-700">
-            <svg aria-hidden="true" class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                    d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"></path>
-            </svg>
+        <div class="max-w-md mx-auto my-10 bg-white rounded-lg border border-line p-6 sm:p-8 text-center space-y-5">
+          <div class="w-12 h-12 mx-auto rounded-md bg-[#FFF9DB] border border-[#F3DF99] flex items-center justify-center text-[#8C5A00]">
+            <app-yoko-icon name="user" [size]="20"></app-yoko-icon>
           </div>
           <div class="space-y-1.5">
-            <h1 class="text-lg font-bold text-slate-900">Signed out of Local Dev Session</h1>
-            <p class="text-xs text-slate-600 leading-relaxed">
+            <h1 class="text-lg font-semibold text-ink-1">Signed out of local Dev session</h1>
+            <p class="text-xs text-ink-2 leading-relaxed">
               This browser tab is signed out. Sign back in with the default local account or choose another developer identity to test repository permissions and pull requests.
             </p>
           </div>
@@ -500,14 +443,14 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
             <button type="button"
                     (click)="quickSignInDev(null)"
                     [disabled]="auth.actionInProgress()"
-                    class="w-full min-h-10 px-4 py-2.5 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-60 text-white text-xs font-semibold shadow-xs transition cursor-pointer">
-              Sign in as {{ auth.defaultDevEmail() }} (Default)
+                    class="w-full e-btn e-btn-primary text-xs">
+              Sign in as {{ auth.defaultDevEmail() }} (default)
             </button>
 
             <button type="button"
                     (click)="openSwitchUserModal($event)"
                     [disabled]="auth.actionInProgress()"
-                    class="w-full min-h-10 px-4 py-2.5 rounded-lg bg-slate-100 hover:bg-slate-200 disabled:opacity-60 text-slate-800 text-xs font-medium transition cursor-pointer">
+                    class="w-full e-btn e-btn-outline text-xs">
               Sign in as another user…
             </button>
           </div>
@@ -522,52 +465,47 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
             aria-labelledby="switch-user-dialog-title"
             (close)="onSwitchUserDialogClosed()"
             (click)="onSwitchDialogBackdropClick($event)"
-            class="m-auto rounded-xl shadow-xl border border-slate-200 max-w-md w-[calc(100%-2rem)] p-0 bg-white text-slate-900">
-      <div class="p-5 sm:p-6">
-        <div class="flex items-start justify-between mb-4">
-          <div class="flex items-center space-x-3">
-            <div class="w-10 h-10 rounded-lg bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-700 shrink-0">
-              <svg aria-hidden="true" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                      d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"></path>
-              </svg>
-            </div>
-            <div>
-              <h2 id="switch-user-dialog-title" class="text-base font-semibold text-slate-900">
-                {{ auth.devSignedOut() ? 'Sign in (Local Dev Mode)' : 'Switch Local Dev User' }}
-              </h2>
-              <p class="text-xs text-slate-500">Tab-isolated identity via <span class="code-font">X-Dev-User-Email</span></p>
-            </div>
+            class="m-auto rounded-lg border border-line max-w-md w-[calc(100%-2rem)] p-0 bg-white text-ink-1 overflow-hidden">
+      <div class="px-5 py-3.5 bg-surface-sub border-b border-line-soft flex items-center justify-between gap-3">
+        <div class="flex items-center space-x-2.5">
+          <div class="w-8 h-8 rounded-md bg-[#FFF9DB] border border-[#F3DF99] flex items-center justify-center text-[#8C5A00] shrink-0">
+            <app-yoko-icon name="user" [size]="16"></app-yoko-icon>
           </div>
-          <button type="button"
-                  (click)="closeSwitchUserModal()"
-                  aria-label="Close switch user dialog"
-                  class="min-h-8 min-w-8 text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-100 transition cursor-pointer inline-flex items-center justify-center">
-            <svg aria-hidden="true" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
-            </svg>
-          </button>
+          <div>
+            <h2 id="switch-user-dialog-title" class="text-sm font-semibold text-ink-1">
+              {{ auth.devSignedOut() ? 'Sign in (local Dev mode)' : 'Switch local Dev user' }}
+            </h2>
+            <p class="text-xs text-ink-3">Tab-isolated identity via <span class="font-mono">X-Dev-User-Email</span></p>
+          </div>
         </div>
+        <button type="button"
+                (click)="closeSwitchUserModal()"
+                aria-label="Close switch user dialog"
+                class="min-h-8 min-w-8 text-ink-3 hover:text-ink-1 p-1 rounded-md hover:bg-surface-chip transition cursor-pointer inline-flex items-center justify-center">
+          <app-yoko-icon name="cross" [size]="16"></app-yoko-icon>
+        </button>
+      </div>
 
+      <div class="p-5">
         @if (quickPickDevEmails().length > 0) {
           <div class="mb-4">
-            <p class="text-xs font-medium text-slate-700 mb-2">Quick switch</p>
+            <p class="text-xs font-medium text-ink-2 mb-2">Quick switch</p>
             <div class="flex flex-wrap gap-1.5">
               @for (candidate of quickPickDevEmails(); track candidate) {
                 <button type="button"
                         (click)="selectQuickDevUser(candidate)"
                         [disabled]="auth.actionInProgress()"
-                        class="dev-switch-control min-h-8 px-2.5 py-1 rounded-lg border text-xs font-medium transition cursor-pointer inline-flex items-center space-x-1.5"
-                        [class.bg-sky-50]="user()?.email === candidate"
-                        [class.border-sky-300]="user()?.email === candidate"
-                        [class.text-sky-900]="user()?.email === candidate"
-                        [class.bg-slate-50]="user()?.email !== candidate"
-                        [class.border-slate-200]="user()?.email !== candidate"
-                        [class.text-slate-700]="user()?.email !== candidate"
-                        [class.hover:bg-slate-100]="user()?.email !== candidate">
+                        class="dev-switch-control min-h-8 px-2.5 py-1 rounded-md border text-xs font-medium transition cursor-pointer inline-flex items-center space-x-1.5"
+                        [class.bg-accent-wash]="user()?.email === candidate"
+                        [class.border-accent-line]="user()?.email === candidate"
+                        [class.text-accent-hover]="user()?.email === candidate"
+                        [class.bg-surface-sub]="user()?.email !== candidate"
+                        [class.border-line]="user()?.email !== candidate"
+                        [class.text-ink-2]="user()?.email !== candidate"
+                        [class.hover:bg-surface-chip]="user()?.email !== candidate">
                   <span class="truncate max-w-[200px]">{{ candidate }}</span>
                   @if (user()?.email === candidate) {
-                    <span class="text-[10px] font-semibold text-sky-700">(active)</span>
+                    <span class="text-[11px] font-semibold text-accent-hover">(active)</span>
                   }
                 </button>
               }
@@ -577,10 +515,10 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
 
         <form (submit)="submitSwitchDevUser($event)" novalidate class="space-y-4">
           <div class="space-y-1">
-            <label for="dev-switch-email" class="block text-xs font-semibold text-slate-800">
-              User email address <span aria-hidden="true" class="text-rose-600">*</span>
+            <label for="dev-switch-email" class="block text-xs font-semibold text-ink-1">
+              User email address <span aria-hidden="true" class="text-[#C92A2A]">*</span>
             </label>
-            <p id="dev-switch-email-hint" class="text-[11px] text-slate-500">
+            <p id="dev-switch-email-hint" class="text-[11px] text-ink-3">
               Applies only to this browser tab so you can test authors, collaborators, and reviewers side-by-side.
             </p>
             <input #devEmailInput
@@ -599,11 +537,10 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
                    (blur)="onDevEmailBlur()"
                    [attr.aria-invalid]="devEmailError() ? 'true' : null"
                    [attr.aria-describedby]="devEmailError() ? 'dev-switch-email-hint dev-switch-email-error' : 'dev-switch-email-hint'"
-                   class="dev-switch-control w-full min-h-10 px-3 py-2 rounded-lg border text-sm text-slate-900 bg-white transition"
-                   [class.border-rose-400]="Boolean(devEmailError())"
-                   [class.border-slate-300]="!devEmailError()">
+                   class="dev-switch-control e-input"
+                   [class.border-[#C92A2A]]="Boolean(devEmailError())">
             @if (devEmailError(); as err) {
-              <p id="dev-switch-email-error" role="alert" class="text-xs font-medium text-rose-700 pt-0.5">
+              <p id="dev-switch-email-error" role="alert" class="text-xs font-medium text-[#C92A2A] pt-0.5">
                 {{ err }}
               </p>
             }
@@ -613,20 +550,20 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
             <button type="button"
                     (click)="quickSignInDev(null)"
                     [disabled]="auth.actionInProgress()"
-                    class="dev-switch-control min-h-9 px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition cursor-pointer">
+                    class="dev-switch-control e-btn e-btn-ghost text-xs">
               Use default ({{ auth.defaultDevEmail() }})
             </button>
 
             <div class="flex items-center space-x-2">
               <button type="button"
                       (click)="closeSwitchUserModal()"
-                      class="dev-switch-control min-h-9 px-3.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium rounded-lg transition cursor-pointer">
+                      class="dev-switch-control e-btn e-btn-outline text-xs">
                 Cancel
               </button>
               <button type="submit"
                       [disabled]="auth.actionInProgress()"
-                      class="dev-switch-control min-h-9 px-4 py-1.5 bg-sky-600 hover:bg-sky-500 disabled:opacity-60 text-white text-xs font-semibold rounded-lg shadow-xs transition cursor-pointer">
-                {{ auth.actionInProgress() ? 'Switching…' : 'Switch User' }}
+                      class="dev-switch-control e-btn e-btn-primary text-xs">
+                {{ auth.actionInProgress() ? 'Switching…' : 'Switch user' }}
               </button>
             </div>
           </div>
@@ -639,39 +576,34 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
             aria-labelledby="pwa-dialog-title"
             (close)="onPwaDialogClosed()"
             (click)="onDialogBackdropClick($event)"
-            class="m-auto rounded-xl shadow-xl border border-slate-200 max-w-md w-[calc(100%-2rem)] p-0 bg-white text-slate-900">
-      <div class="p-5 sm:p-6">
-        <div class="flex items-start justify-between mb-4">
-          <div class="flex items-center space-x-3">
-            <div class="w-10 h-10 rounded-lg bg-sky-50 border border-sky-200 flex items-center justify-center text-sky-600 shrink-0">
-              <svg aria-hidden="true" class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                      d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z"></path>
-              </svg>
-            </div>
-            <div>
-              <h2 id="pwa-dialog-title" class="text-base font-semibold text-slate-900">Application &amp; Version</h2>
-              <p class="text-xs text-slate-500">jynko Git Server runtime &amp; PWA status</p>
-            </div>
+            class="m-auto rounded-lg border border-line max-w-md w-[calc(100%-2rem)] p-0 bg-white text-ink-1 overflow-hidden">
+      <div class="px-5 py-3.5 bg-surface-sub border-b border-line-soft flex items-center justify-between gap-3">
+        <div class="flex items-center space-x-2.5">
+          <div class="w-8 h-8 rounded-md bg-accent-wash border border-accent-line flex items-center justify-center text-accent-hover shrink-0">
+            <app-yoko-icon name="desktop" [size]="16"></app-yoko-icon>
           </div>
-          <button type="button"
-                  (click)="closePwaModal()"
-                  aria-label="Close dialog"
-                  class="min-h-8 min-w-8 text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-100 transition cursor-pointer inline-flex items-center justify-center">
-            <svg aria-hidden="true" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
-            </svg>
-          </button>
+          <div>
+            <h2 id="pwa-dialog-title" class="text-sm font-semibold text-ink-1">Application &amp; version</h2>
+            <p class="text-xs text-ink-3">jynko Git Server runtime &amp; PWA status</p>
+          </div>
         </div>
+        <button type="button"
+                (click)="closePwaModal()"
+                aria-label="Close dialog"
+                class="min-h-8 min-w-8 text-ink-3 hover:text-ink-1 p-1 rounded-md hover:bg-surface-chip transition cursor-pointer inline-flex items-center justify-center">
+          <app-yoko-icon name="cross" [size]="16"></app-yoko-icon>
+        </button>
+      </div>
 
+      <div class="p-5">
         @if (pwa.hasPendingUpdate()) {
-          <div class="mb-4 p-3 rounded-lg bg-sky-50 border border-sky-200 text-xs text-sky-950 space-y-2">
+          <div class="mb-4 p-3 rounded-md bg-accent-wash border border-accent-line text-xs text-ink-1 space-y-2">
             <div class="flex items-center justify-between gap-2">
-              <span class="font-semibold text-sky-900">
+              <span class="font-semibold text-accent-hover">
                 @if (pwa.serverUpdateAvailable() && pwa.latestVersion(); as latest) {
                   Update available: <span class="font-mono">v{{ latest.version }}</span>
                   @if (latest.commit && latest.commit !== 'dev') {
-                    <span class="font-mono text-sky-700">({{ latest.commit }})</span>
+                    <span class="font-mono text-ink-2">({{ latest.commit }})</span>
                   }
                 } @else {
                   A new application build is ready
@@ -681,83 +613,80 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
             <button type="button"
                     (click)="pwa.applyUpdate()"
                     [disabled]="pwa.reloading()"
-                    class="w-full min-h-8 py-2 px-3 bg-sky-600 hover:bg-sky-500 disabled:opacity-60 text-white font-semibold rounded-lg shadow-xs transition cursor-pointer">
-              {{ pwa.reloading() ? 'Reloading…' : 'Reload & Update Now' }}
+                    class="w-full e-btn e-btn-primary text-xs">
+              {{ pwa.reloading() ? 'Reloading…' : 'Reload & update now' }}
             </button>
           </div>
         }
 
-        <div class="space-y-2.5 text-xs mb-5">
-          <div class="flex items-center justify-between p-2.5 rounded-lg bg-slate-50 border border-slate-100">
-            <span class="text-slate-600 font-medium">Current Version</span>
+        <div class="space-y-2 text-xs mb-5">
+          <div class="flex items-center justify-between p-2.5 rounded-md bg-surface-sub border border-line-soft">
+            <span class="text-ink-2 font-medium">Current version</span>
             @if (pwa.currentVersion(); as ver) {
-              <span class="font-mono font-semibold text-slate-800">
+              <span class="font-mono font-semibold text-ink-1">
                 v{{ ver.version }}
-                <span class="text-slate-500 font-normal">({{ ver.commit }})</span>
+                <span class="text-ink-3 font-normal">({{ ver.commit }})</span>
               </span>
             } @else {
-              <span class="text-slate-400">Loading…</span>
+              <span class="text-ink-3">Loading…</span>
             }
           </div>
 
-          <div class="flex items-center justify-between p-2.5 rounded-lg bg-slate-50 border border-slate-100">
-            <span class="text-slate-600 font-medium">Update Status</span>
+          <div class="flex items-center justify-between p-2.5 rounded-md bg-surface-sub border border-line-soft">
+            <span class="text-ink-2 font-medium">Update status</span>
             <div class="flex items-center space-x-2">
               @if (pwa.hasPendingUpdate()) {
-                <span class="font-semibold text-sky-700">Update ready</span>
+                <span class="font-semibold text-accent-hover">Update ready</span>
               } @else {
-                <span class="font-semibold text-emerald-600">Up to date</span>
+                <span class="font-semibold text-[#2B8A3E]">Up to date</span>
               }
               <button type="button"
                       (click)="pwa.checkForUpdates(true)"
                       [disabled]="pwa.checkingUpdate() || pwa.isOffline()"
-                      class="min-h-6 px-2 py-0.5 rounded-md bg-white hover:bg-slate-100 disabled:opacity-50 border border-slate-200 text-[11px] font-medium text-slate-700 transition cursor-pointer">
+                      class="e-btn-row text-[11px]">
                 {{ pwa.checkingUpdate() ? 'Checking…' : 'Check now' }}
               </button>
             </div>
           </div>
 
-          <div class="flex items-center justify-between p-2.5 rounded-lg bg-slate-50 border border-slate-100">
-            <span class="text-slate-600 font-medium">Display Mode</span>
-            <span class="font-semibold text-slate-800">
-              {{ pwa.isStandalone() ? 'Standalone App' : 'Browser Window' }}
+          <div class="flex items-center justify-between p-2.5 rounded-md bg-surface-sub border border-line-soft">
+            <span class="text-ink-2 font-medium">Display mode</span>
+            <span class="font-semibold text-ink-1">
+              {{ pwa.isStandalone() ? 'Standalone app' : 'Browser window' }}
             </span>
           </div>
 
-          <div class="flex items-center justify-between p-2.5 rounded-lg bg-slate-50 border border-slate-100">
-            <span class="text-slate-600 font-medium">Network Status</span>
+          <div class="flex items-center justify-between p-2.5 rounded-md bg-surface-sub border border-line-soft">
+            <span class="text-ink-2 font-medium">Network status</span>
             <span class="inline-flex items-center space-x-1 font-semibold"
-                  [class.text-emerald-600]="pwa.isOnline()"
-                  [class.text-amber-600]="pwa.isOffline()">
+                  [class.text-[#2B8A3E]]="pwa.isOnline()"
+                  [class.text-[#8C5A00]]="pwa.isOffline()">
               <span class="w-1.5 h-1.5 rounded-full"
                     aria-hidden="true"
-                    [class.bg-emerald-500]="pwa.isOnline()"
-                    [class.bg-amber-500]="pwa.isOffline()"></span>
+                    [class.bg-[#2B8A3E]]="pwa.isOnline()"
+                    [class.bg-[#8C5A00]]="pwa.isOffline()"></span>
               <span>{{ pwa.isOnline() ? 'Connected' : 'Offline' }}</span>
             </span>
           </div>
         </div>
 
         @if (pwa.canInstall()) {
-          <div class="mb-4 p-3 rounded-lg bg-sky-50 border border-sky-100 text-xs text-sky-900">
+          <div class="mb-4 p-3 rounded-md bg-accent-wash border border-accent-line text-xs text-ink-1">
             <p class="font-medium mb-2">Install jynko directly to your device for instant launch and standalone window experience:</p>
             <button type="button"
                     (click)="installApp()"
-                    class="w-full min-h-8 py-2 px-3 bg-sky-600 hover:bg-sky-500 text-white font-semibold rounded-lg shadow-xs transition flex items-center justify-center space-x-1.5 cursor-pointer">
-              <svg aria-hidden="true" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                      d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
-              </svg>
-              <span>Install Application</span>
+                    class="w-full e-btn e-btn-primary text-xs">
+              <app-yoko-icon name="download" [size]="14"></app-yoko-icon>
+              <span>Install application</span>
             </button>
           </div>
         } @else if (!pwa.isStandalone()) {
-          <div class="mb-4 p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-600 space-y-1">
-            <p class="font-medium text-slate-800">To install on macOS / iOS / Chrome:</p>
-            <ul class="list-disc list-inside space-y-0.5 text-slate-600">
-              <li><strong class="text-slate-700">Chrome/Edge:</strong> Click install in the URL address bar.</li>
-              <li><strong class="text-slate-700">Safari macOS:</strong> File &rarr; Add to Dock...</li>
-              <li><strong class="text-slate-700">iOS Safari:</strong> Tap Share &rarr; Add to Home Screen.</li>
+          <div class="mb-4 p-3 rounded-md bg-surface-sub border border-line-soft text-xs text-ink-2 space-y-1">
+            <p class="font-medium text-ink-1">To install on macOS / iOS / Chrome:</p>
+            <ul class="list-disc list-inside space-y-0.5 text-ink-2">
+              <li><strong class="text-ink-1">Chrome/Edge:</strong> Click install in the URL address bar.</li>
+              <li><strong class="text-ink-1">Safari macOS:</strong> File &rarr; Add to Dock...</li>
+              <li><strong class="text-ink-1">iOS Safari:</strong> Tap Share &rarr; Add to Home Screen.</li>
             </ul>
           </div>
         }
@@ -765,7 +694,7 @@ import { PullToRefreshComponent } from './shared/components/pull-to-refresh.comp
         <div class="flex justify-end">
           <button type="button"
                   (click)="closePwaModal()"
-                  class="min-h-8 px-4 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium rounded-lg transition cursor-pointer">
+                  class="e-btn e-btn-outline text-xs">
             Close
           </button>
         </div>

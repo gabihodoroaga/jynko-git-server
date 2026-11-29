@@ -19,50 +19,51 @@ import {
 import { MarkdownComponent } from '../../../shared/components/markdown.component';
 import { repoCodeCommands } from '../../../shared/utils/repo-routes';
 import { MarkdownLinkContext } from '../../../shared/utils/markdown';
+import { YokoIconComponent } from '../../../shared/ui/yoko-icon.component';
 
 @Component({
   selector: 'app-pull-detail',
   standalone: true,
-  imports: [CommonModule, FormsModule, MarkdownComponent],
+  imports: [CommonModule, FormsModule, MarkdownComponent, YokoIconComponent],
   template: `
     @if (loading()) {
-      <div class="bg-white border-b border-slate-200 px-3 sm:px-6 lg:px-8 py-2 text-xs text-slate-500">
-        Loading pull request details...
+      <div class="bg-white border-b border-line-soft px-3 sm:px-6 lg:px-8 py-2.5 text-xs text-ink-3">
+        Loading pull request details…
       </div>
     } @else {
       @if (details(); as d) {
       <div>
         <!-- PR Title & Status Header -->
-        <div class="bg-white border-b border-slate-200 px-3 sm:px-6 lg:px-8 py-2 space-y-2">
+        <div class="bg-white border-b border-line-soft px-3 sm:px-6 lg:px-8 py-3 space-y-2">
           <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-2 sm:gap-4">
             <div class="space-y-1 min-w-0">
               <div class="flex items-center flex-wrap gap-2">
-                <span class="px-2.5 py-0.5 text-xs rounded-full font-semibold border shrink-0"
-                      [class]="d.pullRequest.status === 'open' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : (d.pullRequest.status === 'merged' ? 'bg-purple-50 text-purple-700 border-purple-200' : 'bg-slate-100 text-slate-600 border-slate-200')">
-                  {{ d.pullRequest.status | uppercase }}
+                <span class="e-pill text-xs shrink-0"
+                      [class]="d.pullRequest.status === 'open' ? 'e-pill-ok' : (d.pullRequest.status === 'merged' ? 'e-pill-merged' : 'e-pill-neutral')">
+                  {{ d.pullRequest.status === 'open' ? 'Open' : (d.pullRequest.status === 'merged' ? 'Merged' : 'Closed') }}
                 </span>
-                <h1 class="text-base sm:text-lg font-bold text-slate-900 break-words">
-                  {{ d.pullRequest.title }} <span class="text-slate-400 font-normal">#{{ d.pullRequest.number }}</span>
+                <h1 class="text-base sm:text-lg font-semibold text-ink-1 break-words">
+                  {{ d.pullRequest.title }} <span class="text-ink-3 font-normal font-mono">#{{ d.pullRequest.number }}</span>
                 </h1>
               </div>
-              <div class="text-xs text-slate-500 flex items-center flex-wrap gap-1.5 sm:gap-2">
-                <span class="truncate max-w-[200px]"><strong class="text-slate-800">{{ d.pullRequest.authorEmail }}</strong> wants to merge {{ d.commits?.length ?? 0 }} commit(s) into</span>
-                <code class="code-font px-2 py-0.5 rounded bg-slate-100 text-slate-800 border border-slate-200">{{ shortRef(d.pullRequest.targetBranch) }}</code>
+              <div class="text-xs text-ink-3 flex items-center flex-wrap gap-1.5 sm:gap-2">
+                <span class="truncate max-w-[200px]"><strong class="text-ink-1">{{ d.pullRequest.authorEmail }}</strong> wants to merge {{ d.commits?.length ?? 0 }} commit(s) into</span>
+                <code class="font-mono px-2 py-0.5 rounded-sm bg-surface-chip text-ink-1 border border-line-soft">{{ shortRef(d.pullRequest.targetBranch) }}</code>
                 <span>from</span>
-                <code class="code-font px-2 py-0.5 rounded bg-slate-100 text-slate-800 border border-slate-200">{{ shortRef(d.pullRequest.sourceBranch) }}</code>
+                <code class="font-mono px-2 py-0.5 rounded-sm bg-surface-chip text-ink-1 border border-line-soft">{{ shortRef(d.pullRequest.sourceBranch) }}</code>
               </div>
             </div>
 
             @if (d.pullRequest.status === 'open') {
               <button type="button" (click)="onClosePR()"
-                      class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-rose-50 hover:text-rose-700 text-slate-700 border border-slate-200 text-xs font-medium transition cursor-pointer self-start sm:self-auto shrink-0">
+                      class="e-btn e-btn-danger text-xs self-start sm:self-auto shrink-0">
                 Close Pull Request
               </button>
             }
           </div>
 
           @if (d.pullRequest.description) {
-            <div class="pt-3 border-t border-slate-100">
+            <div class="pt-3 border-t border-line-soft">
               <app-markdown data-testid="pr-description"
                             [source]="d.pullRequest.description"
                             [linkContext]="prLinkContext()"
@@ -72,36 +73,41 @@ import { MarkdownLinkContext } from '../../../shared/utils/markdown';
         </div>
 
         @if (actionError()) {
-          <div class="px-3 sm:px-6 lg:px-8 py-2 bg-rose-50 border-b border-rose-200 text-xs text-rose-700">
+          <div class="px-3 sm:px-6 lg:px-8 py-2 bg-[#FFF5F5] border-b border-[#FAD1D1] text-xs text-[#C92A2A]">
             {{ actionError() }}
           </div>
         }
 
         <!-- Merge Readiness, CODEOWNERS & Merge Execution Grid -->
-        <div class="grid grid-cols-1 lg:grid-cols-3 gap-px bg-slate-200 border-b border-slate-200">
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-px bg-line-soft border-b border-line-soft">
           <!-- Left 2 Columns: Merge Readiness & CODEOWNERS -->
-          <div class="lg:col-span-2 bg-white px-3 sm:px-6 lg:px-8 py-2 space-y-2">
-            <div class="flex items-center justify-between">
-              <h2 class="text-sm font-semibold text-slate-900">Merge Readiness &amp; Governance Checks</h2>
+          <div class="lg:col-span-2 bg-white px-3 sm:px-6 lg:px-8 py-3 space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <h2 class="text-sm font-semibold text-ink-1">Merge readiness &amp; governance checks</h2>
               @if (d.pullRequest.status === 'merged') {
-                <span class="px-2.5 py-0.5 text-xs rounded-full bg-purple-50 text-purple-700 border border-purple-200 font-semibold">
+                <span class="e-pill e-pill-merged">
                   Merged by {{ d.pullRequest.mergedByEmail }} ({{ d.pullRequest.mergeCommitSha?.slice(0, 8) }})
                 </span>
               } @else if (d.readiness.canMerge) {
-                <span class="px-2.5 py-0.5 text-xs rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold">
-                  Ready to Merge
+                <span class="e-pill e-pill-ok">
+                  <app-yoko-icon name="check" [size]="12"></app-yoko-icon>
+                  <span>Ready to merge</span>
                 </span>
               } @else {
-                <span class="px-2.5 py-0.5 text-xs rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-semibold">
-                  Merge Blocked
+                <span class="e-pill e-pill-warn">
+                  <app-yoko-icon name="warning" [size]="12"></app-yoko-icon>
+                  <span>Merge blocked</span>
                 </span>
               }
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-              <div class="p-3 rounded-lg border"
-                   [class]="(d.pullRequest.status === 'merged' || !d.readiness.hasConflicts) ? 'bg-emerald-50/50 border-emerald-200 text-emerald-900' : 'bg-rose-50 border-rose-200 text-rose-900'">
-                <div class="font-semibold">Three-Way Merge Tree</div>
+              <div class="p-3 rounded-md border"
+                   [class]="(d.pullRequest.status === 'merged' || !d.readiness.hasConflicts) ? 'bg-[#EBFBEE] border-[#C7EFCF] text-[#2B8A3E]' : 'bg-[#FFF5F5] border-[#FAD1D1] text-[#C92A2A]'">
+                <div class="font-semibold flex items-center gap-1.5">
+                  <app-yoko-icon [name]="(d.pullRequest.status === 'merged' || !d.readiness.hasConflicts) ? 'check' : 'warning'" [size]="13"></app-yoko-icon>
+                  <span>Three-way merge tree</span>
+                </div>
                 <div class="mt-0.5">
                   @if (d.pullRequest.status === 'merged') {
                     Merged cleanly into {{ shortRef(d.pullRequest.targetBranch) }}
@@ -110,20 +116,26 @@ import { MarkdownLinkContext } from '../../../shared/utils/markdown';
                   }
                 </div>
               </div>
-              <div class="p-3 rounded-lg border"
-                   [class]="d.readiness.approvalsSatisfied ? 'bg-emerald-50/50 border-emerald-200 text-emerald-900' : 'bg-amber-50 border-amber-200 text-amber-900'">
-                <div class="font-semibold">Peer Approvals</div>
+              <div class="p-3 rounded-md border"
+                   [class]="d.readiness.approvalsSatisfied ? 'bg-[#EBFBEE] border-[#C7EFCF] text-[#2B8A3E]' : 'bg-[#FFF9DB] border-[#F3DF99] text-[#8C5A00]'">
+                <div class="font-semibold flex items-center gap-1.5">
+                  <app-yoko-icon [name]="d.readiness.approvalsSatisfied ? 'check' : 'clock'" [size]="13"></app-yoko-icon>
+                  <span>Peer approvals</span>
+                </div>
                 <div class="mt-0.5">{{ d.readiness.currentApprovals }} / {{ d.readiness.requiredApprovals }} required</div>
               </div>
-              <div class="p-3 rounded-lg border"
-                   [class]="d.readiness.codeOwnersSatisfied ? 'bg-emerald-50/50 border-emerald-200 text-emerald-900' : 'bg-amber-50 border-amber-200 text-amber-900'">
-                <div class="font-semibold">CODEOWNERS</div>
+              <div class="p-3 rounded-md border"
+                   [class]="d.readiness.codeOwnersSatisfied ? 'bg-[#EBFBEE] border-[#C7EFCF] text-[#2B8A3E]' : 'bg-[#FFF9DB] border-[#F3DF99] text-[#8C5A00]'">
+                <div class="font-semibold flex items-center gap-1.5">
+                  <app-yoko-icon [name]="d.readiness.codeOwnersSatisfied ? 'check' : 'clock'" [size]="13"></app-yoko-icon>
+                  <span>CODEOWNERS</span>
+                </div>
                 <div class="mt-0.5">{{ d.readiness.codeOwnersSatisfied ? 'Satisfied' : 'Awaiting codeowner review' }}</div>
               </div>
             </div>
 
             @if (d.pullRequest.status === 'open' && d.readiness.blockedReasons?.length) {
-              <ul class="text-xs text-rose-700 bg-rose-50/70 border border-rose-200 rounded-lg p-3 space-y-1 list-disc list-inside">
+              <ul class="text-xs text-[#C92A2A] bg-[#FFF5F5] border border-[#FAD1D1] rounded-md p-3 space-y-1 list-disc list-inside">
                 @for (reason of d.readiness.blockedReasons; track reason) {
                   <li>{{ reason }}</li>
                 }
@@ -131,18 +143,18 @@ import { MarkdownLinkContext } from '../../../shared/utils/markdown';
             }
 
             @if (d.readiness.codeOwnersEval.groups?.length) {
-              <div class="space-y-1.5 pt-2 border-t border-slate-100">
-                <div class="text-xs font-semibold text-slate-700">Matched CODEOWNERS Rules</div>
+              <div class="space-y-1.5 pt-2 border-t border-line-soft">
+                <div class="text-xs font-semibold text-ink-1">Matched CODEOWNERS rules</div>
                 @for (grp of d.readiness.codeOwnersEval.groups; track grp.pattern) {
-                  <div class="flex items-center justify-between text-xs p-2 rounded bg-slate-50 border border-slate-200">
+                  <div class="flex items-center justify-between text-xs p-2 rounded-md bg-surface-sub border border-line-soft">
                     <div>
-                      <code class="code-font font-semibold text-slate-900">{{ grp.pattern }}</code>
-                      <span class="text-slate-500 ml-2">Owners: {{ grp.owners.join(', ') }}</span>
+                      <code class="font-mono font-semibold text-ink-1">{{ grp.pattern }}</code>
+                      <span class="text-ink-3 ml-2">Owners: {{ grp.owners.join(', ') }}</span>
                     </div>
                     @if (grp.satisfied) {
-                      <span class="text-emerald-700 font-semibold">Approved by {{ grp.approvedBy }}</span>
+                      <span class="text-[#2B8A3E] font-semibold">Approved by {{ grp.approvedBy }}</span>
                     } @else {
-                      <span class="text-amber-700 font-medium">Pending</span>
+                      <span class="text-[#8C5A00] font-medium">Pending</span>
                     }
                   </div>
                 }
@@ -151,15 +163,14 @@ import { MarkdownLinkContext } from '../../../shared/utils/markdown';
 
             <!-- Merge Controls -->
             @if (d.pullRequest.status === 'open') {
-              <div class="pt-3 border-t border-slate-200 flex flex-wrap items-center gap-3">
+              <div class="pt-3 border-t border-line-soft flex flex-wrap items-center gap-3">
                 <button type="button" [disabled]="!d.readiness.canMerge || merging()" (click)="onMergePR()"
-                        class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-semibold transition cursor-pointer shrink-0">
-                  {{ merging() ? 'Merging...' : 'Merge Pull Request' }}
+                        class="e-btn e-btn-primary text-xs shrink-0">
+                  {{ merging() ? 'Merging…' : 'Merge Pull Request' }}
                 </button>
 
                 <div class="flex items-center flex-wrap gap-3 text-xs">
-                  <select [(ngModel)]="mergeStrategy"
-                          class="px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-300 text-slate-900 font-medium">
+                  <select [(ngModel)]="mergeStrategy" class="e-select w-auto font-medium text-xs">
                     @if (d.repository.allowMergeCommit) {
                       <option value="merge">Create a merge commit (--no-ff)</option>
                     }
@@ -167,54 +178,53 @@ import { MarkdownLinkContext } from '../../../shared/utils/markdown';
                       <option value="squash">Squash and merge (single commit)</option>
                     }
                   </select>
-                  <label class="inline-flex items-center space-x-1.5 text-slate-700 cursor-pointer">
-                    <input type="checkbox" [(ngModel)]="deleteSourceBranch" class="rounded" />
-                    <span>Delete source branch (<code class="code-font">{{ shortRef(d.pullRequest.sourceBranch) }}</code>)</span>
+                  <label class="inline-flex items-center space-x-1.5 text-ink-2 cursor-pointer">
+                    <input type="checkbox" [(ngModel)]="deleteSourceBranch" />
+                    <span>Delete source branch (<code class="font-mono">{{ shortRef(d.pullRequest.sourceBranch) }}</code>)</span>
                   </label>
                 </div>
               </div>
             }
           </div>
 
-          <!-- Right Column: Submit Review Card -->
-          <div class="bg-white px-3 sm:px-6 lg:px-8 py-2 space-y-2">
-            <h2 class="text-sm font-semibold text-slate-900">Peer Reviews</h2>
+          <!-- Right Column: Submit Review -->
+          <div class="bg-white px-3 sm:px-6 lg:px-8 py-3 space-y-2.5">
+            <h2 class="text-sm font-semibold text-ink-1">Peer reviews</h2>
             @if (d.pullRequest.status === 'open') {
               <form (ngSubmit)="onSubmitReview()" class="space-y-3 text-xs">
                 <div>
-                  <label class="block font-medium text-slate-700 mb-1">Verdict</label>
-                  <select name="reviewState" [(ngModel)]="reviewState"
-                          class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900">
+                  <label class="block font-medium text-ink-1 mb-1">Verdict</label>
+                  <select name="reviewState" [(ngModel)]="reviewState" class="e-select text-xs">
                     <option value="APPROVED">Approve (APPROVED)</option>
-                    <option value="CHANGES_REQUESTED">Request Changes (CHANGES_REQUESTED)</option>
-                    <option value="COMMENTED">Comment Only (COMMENTED)</option>
+                    <option value="CHANGES_REQUESTED">Request changes (CHANGES_REQUESTED)</option>
+                    <option value="COMMENTED">Comment only (COMMENTED)</option>
                   </select>
                 </div>
                 <div>
-                  <label class="block font-medium text-slate-700 mb-1">Review Summary</label>
+                  <label class="block font-medium text-ink-1 mb-1">Review summary</label>
                   <textarea name="reviewBody" [(ngModel)]="reviewBody" rows="3" placeholder="LGTM! Clean implementation."
-                            class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900"></textarea>
+                            class="e-textarea text-xs"></textarea>
                 </div>
                 <button type="submit" [disabled]="submittingReview()"
-                        class="w-full py-2 px-4 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold transition cursor-pointer">
-                  {{ submittingReview() ? 'Submitting...' : 'Submit Review' }}
+                        class="w-full e-btn e-btn-primary text-xs">
+                  {{ submittingReview() ? 'Submitting…' : 'Submit review' }}
                 </button>
               </form>
             } @else {
-              <div class="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-600">
+              <div class="p-3 rounded-md bg-surface-sub border border-line-soft text-xs text-ink-2">
                 This pull request is <strong>{{ d.pullRequest.status }}</strong>. Formal review verdicts are locked.
               </div>
             }
 
             @if (d.reviews?.length) {
-              <div class="pt-3 border-t border-slate-200 space-y-2">
-                <div class="text-xs font-semibold text-slate-700">Latest Verdict by Reviewer</div>
+              <div class="pt-3 border-t border-line-soft space-y-2">
+                <div class="text-xs font-semibold text-ink-1">Latest verdict by reviewer</div>
                 @for (rev of d.reviews; track rev.reviewerEmail) {
-                  <div class="p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-xs">
-                    <div class="flex items-center justify-between">
-                      <span class="font-semibold text-slate-800">{{ rev.reviewerEmail }}</span>
-                      <span class="px-1.5 py-0.5 text-[10px] rounded font-semibold"
-                            [class]="rev.state === 'APPROVED' ? 'bg-emerald-100 text-emerald-800' : (rev.state === 'CHANGES_REQUESTED' ? 'bg-rose-100 text-rose-800' : 'bg-slate-200 text-slate-700')">
+                  <div class="p-2.5 rounded-md bg-surface-sub border border-line-soft text-xs">
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="font-semibold text-ink-1 truncate">{{ rev.reviewerEmail }}</span>
+                      <span class="e-pill text-[11px]"
+                            [class]="rev.state === 'APPROVED' ? 'e-pill-ok' : (rev.state === 'CHANGES_REQUESTED' ? 'e-pill-err' : 'e-pill-neutral')">
                         {{ rev.state }}
                       </span>
                     </div>
@@ -227,28 +237,26 @@ import { MarkdownLinkContext } from '../../../shared/utils/markdown';
 
         <!-- Unified Diff with Interactive Inline Commenting -->
         <div>
-          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs px-3 sm:px-6 lg:px-8 py-1.5 bg-slate-50 border-b border-slate-200">
-            <span class="font-semibold text-slate-800">
-              Files Changed ({{ d.diff.totalFiles }} files:
-              <span class="text-emerald-600">+{{ d.diff.totalAdditions }}</span> /
-              <span class="text-rose-600">-{{ d.diff.totalDeletions }}</span>)
-              — Select a line, then click <code class="px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200">+</code> to comment inline
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs px-3 sm:px-6 lg:px-8 py-2 bg-surface-sub border-b border-line-soft">
+            <span class="font-semibold text-ink-1">
+              Files changed ({{ d.diff.totalFiles }} files:
+              <span class="font-mono text-[#2B8A3E]">+{{ d.diff.totalAdditions }}</span> /
+              <span class="font-mono text-[#C92A2A]">-{{ d.diff.totalDeletions }}</span>)
+              — Select a line, then click <code class="font-mono px-1.5 py-0.5 rounded-sm bg-accent-wash text-accent-hover border border-accent-line">+</code> to comment inline
             </span>
             @if (d.diff.files.length) {
               <div class="flex items-center gap-2 shrink-0" data-testid="diff-review-toolbar">
-                <span class="flex items-center gap-1.5 text-slate-600" aria-live="polite">
-                  <span class="w-16 h-1.5 rounded-full bg-slate-200 overflow-hidden" aria-hidden="true">
-                    <span class="block h-full bg-emerald-500 transition-all"
+                <span class="flex items-center gap-1.5 text-ink-2" aria-live="polite">
+                  <span class="w-16 h-1.5 rounded-full bg-surface-chip overflow-hidden" aria-hidden="true">
+                    <span class="block h-full bg-[#2B8A3E] transition-all"
                           [style.width.%]="(viewedCount() / d.diff.files.length) * 100"></span>
                   </span>
                   <span data-testid="viewed-count">{{ viewedCount() }} / {{ d.diff.files.length }} viewed</span>
                 </span>
-                <button type="button" (click)="expandAllFiles()"
-                        class="px-2 py-1 rounded-md bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 font-medium cursor-pointer">
+                <button type="button" (click)="expandAllFiles()" class="e-btn-row">
                   Expand all
                 </button>
-                <button type="button" (click)="collapseAllFiles()"
-                        class="px-2 py-1 rounded-md bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 font-medium cursor-pointer">
+                <button type="button" (click)="collapseAllFiles()" class="e-btn-row">
                   Collapse all
                 </button>
               </div>
@@ -256,31 +264,29 @@ import { MarkdownLinkContext } from '../../../shared/utils/markdown';
           </div>
 
           @for (file of d.diff.files; track file.displayPath; let fileIdx = $index) {
-            <div class="bg-white border-b border-slate-200 overflow-hidden"
+            <div class="bg-white border-b border-line-soft overflow-hidden"
                  data-testid="diff-file"
                  [attr.data-viewed]="viewedPaths().has(file.displayPath)"
                  [attr.data-collapsed]="collapsedFiles().has(file.displayPath)">
-              <div class="px-3 sm:px-6 lg:px-8 py-1.5 flex items-center justify-between gap-2 text-xs"
-                   [class]="collapsedFiles().has(file.displayPath) ? 'bg-slate-50' : 'bg-slate-50 border-b border-slate-200'">
+              <div class="px-3 sm:px-6 lg:px-8 py-2 flex items-center justify-between gap-2 text-xs"
+                   [class]="collapsedFiles().has(file.displayPath) ? 'bg-surface-sub' : 'bg-surface-sub border-b border-line-soft'">
                 <button type="button" (click)="toggleFileCollapsed(file.displayPath)"
                         [attr.aria-expanded]="!collapsedFiles().has(file.displayPath)"
                         [attr.aria-controls]="'diff-file-body-' + fileIdx"
                         [title]="collapsedFiles().has(file.displayPath) ? 'Expand file diff' : 'Collapse file diff'"
                         data-testid="diff-file-toggle"
-                        class="flex items-center gap-2 min-w-0 text-left rounded px-1 -mx-1 py-0.5 hover:bg-slate-200/60 cursor-pointer">
-                  <span class="text-slate-500 shrink-0 transition-transform inline-block w-3 text-center"
-                        [class.-rotate-90]="collapsedFiles().has(file.displayPath)"
-                        aria-hidden="true">▾</span>
-                  <span class="code-font font-semibold break-all"
-                        [class]="viewedPaths().has(file.displayPath) ? 'text-slate-500' : 'text-slate-900'">{{ file.displayPath }}</span>
+                        class="flex items-center gap-2 min-w-0 text-left rounded-md px-1 -mx-1 py-0.5 hover:bg-surface-chip cursor-pointer">
+                  <app-yoko-icon name="chevronDown" [size]="14" class="text-ink-3 transition-transform" [class.-rotate-90]="collapsedFiles().has(file.displayPath)"></app-yoko-icon>
+                  <span class="font-mono font-semibold break-all"
+                        [class]="viewedPaths().has(file.displayPath) ? 'text-ink-3' : 'text-ink-1'">{{ file.displayPath }}</span>
                 </button>
                 <div class="flex items-center gap-2 sm:gap-3 shrink-0">
-                  <span class="code-font space-x-2">
-                    <span class="text-emerald-600 font-medium">+{{ file.additions }}</span>
-                    <span class="text-rose-600 font-medium">-{{ file.deletions }}</span>
+                  <span class="font-mono space-x-2">
+                    <span class="text-[#2B8A3E] font-medium">+{{ file.additions }}</span>
+                    <span class="text-[#C92A2A] font-medium">-{{ file.deletions }}</span>
                   </span>
                   <label class="flex items-center gap-1.5 px-2 py-1 rounded-md border cursor-pointer select-none font-medium transition"
-                         [class]="viewedPaths().has(file.displayPath) ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'">
+                         [class]="viewedPaths().has(file.displayPath) ? 'bg-accent-wash border-accent-line text-accent-hover' : 'bg-white border-line text-ink-2 hover:bg-surface-sub'">
                     <input type="checkbox"
                            data-testid="diff-file-viewed"
                            class="w-3.5 h-3.5 cursor-pointer"
@@ -292,37 +298,37 @@ import { MarkdownLinkContext } from '../../../shared/utils/markdown';
               </div>
               @if (!collapsedFiles().has(file.displayPath)) {
               <div class="overflow-x-auto" [id]="'diff-file-body-' + fileIdx">
-                <table class="w-full text-left border-collapse code-font text-xs">
+                <table class="w-full text-left border-collapse font-mono text-xs">
                   <tbody>
                     @for (hunk of file.hunks; track hunk.header) {
-                      <tr class="bg-sky-50/70 text-sky-800 border-y border-slate-200">
+                      <tr class="diff-line-hunk border-y border-line-soft">
                         <td colspan="4" class="py-1 px-3">{{ hunk.header }}</td>
                       </tr>
                       @for (line of hunk.lines; track line.anchorId) {
                         <tr (click)="selectLine(file.displayPath, line)"
                             [class.is-selected]="isLineSelected(file.displayPath, line)"
                             [attr.aria-selected]="isLineSelected(file.displayPath, line)"
-                            [class]="'diff-line-row group ' + (line.type === 'add' ? 'bg-emerald-50/70 text-emerald-950 hover:bg-emerald-100/70' : (line.type === 'del' ? 'bg-rose-50/70 text-rose-950 hover:bg-rose-100/70' : 'text-slate-800 hover:bg-slate-50'))">
-                          <td class="w-8 py-0.5 px-1 text-center select-none border-r border-slate-200">
+                            [class]="'diff-line-row group ' + (line.type === 'add' ? 'diff-line-add' : (line.type === 'del' ? 'diff-line-del' : 'diff-line-ctx hover:bg-surface-sub'))">
+                          <td class="w-8 py-0.5 px-1 text-center select-none border-r border-line-soft">
                             <button type="button" (click)="$event.stopPropagation(); openInlineCommentBox(file.displayPath, line)"
                                     title="Add inline comment"
-                                    class="inline-comment-btn w-5 h-5 rounded bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs cursor-pointer">
+                                    class="inline-comment-btn w-5 h-5 rounded-sm bg-accent hover:bg-accent-hover text-white font-bold text-xs cursor-pointer">
                               +
                             </button>
                           </td>
-                          <td class="w-10 py-0.5 px-2 text-right select-none text-slate-400 border-r border-slate-200">{{ line.oldLine || '' }}</td>
-                          <td class="w-10 py-0.5 px-2 text-right select-none text-slate-400 border-r border-slate-200">{{ line.newLine || '' }}</td>
-                          <td class="py-0.5 px-3 whitespace-pre"><span class="select-none text-slate-400 mr-2">{{ line.prefix }}</span>{{ line.content }}</td>
+                          <td class="w-10 py-0.5 px-2 text-right select-none text-ink-3 border-r border-line-soft">{{ line.oldLine || '' }}</td>
+                          <td class="w-10 py-0.5 px-2 text-right select-none text-ink-3 border-r border-line-soft">{{ line.newLine || '' }}</td>
+                          <td class="py-0.5 px-3 whitespace-pre"><span class="select-none text-ink-3 mr-2">{{ line.prefix }}</span>{{ line.content }}</td>
                         </tr>
 
                         <!-- Existing Inline Comments on this Line -->
                         @if (line.comments?.length) {
-                          <tr class="bg-slate-50 border-y border-slate-200 font-sans">
+                          <tr class="bg-surface-sub border-y border-line-soft font-sans">
                             <td colspan="4" class="p-3 space-y-2">
                               @for (c of line.comments; track c.id) {
-                                <div class="p-3 rounded-lg bg-white border border-slate-200 shadow-2xs max-w-2xl">
-                                  <div class="flex items-center justify-between text-[11px] text-slate-500 mb-1">
-                                    <strong class="text-slate-800">{{ c.authorEmail }}</strong>
+                                <div class="p-3 rounded-md bg-white border border-line max-w-2xl">
+                                  <div class="flex items-center justify-between text-[11px] text-ink-3 mb-1">
+                                    <strong class="text-ink-1">{{ c.authorEmail }}</strong>
                                     <span>Line {{ c.line }} ({{ c.side }}) • {{ c.createdAt | date:'short' }}</span>
                                   </div>
                                   <app-markdown data-testid="inline-comment-body"
@@ -338,22 +344,20 @@ import { MarkdownLinkContext } from '../../../shared/utils/markdown';
 
                         <!-- Interactive Inline Comment Composer -->
                         @if (activeInlineKey() === inlineKey(file.displayPath, line)) {
-                          <tr class="bg-sky-50/50 border-y border-sky-200 font-sans">
+                          <tr class="bg-accent-wash border-y border-accent-line font-sans">
                             <td colspan="4" class="p-3">
                               <form (ngSubmit)="submitInlineComment(file.displayPath, line)" class="max-w-2xl space-y-2">
-                                <div class="text-xs font-medium text-slate-700">
-                                  Comment on <code class="code-font">{{ file.displayPath }}</code> line {{ lineNumber(line) }} ({{ line.side }})
+                                <div class="text-xs font-medium text-ink-1">
+                                  Comment on <code class="font-mono">{{ file.displayPath }}</code> line {{ lineNumber(line) }} ({{ line.side }})
                                 </div>
                                 <textarea name="inlineBody" [(ngModel)]="inlineCommentBody" rows="2" required
-                                          placeholder="Write an inline code review comment..."
-                                          class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900 text-xs"></textarea>
+                                          placeholder="Write an inline code review comment…"
+                                          class="e-textarea text-xs"></textarea>
                                 <div class="flex items-center space-x-2">
-                                  <button type="submit"
-                                          class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold cursor-pointer">
-                                    Add Inline Comment
+                                  <button type="submit" class="e-btn e-btn-primary text-xs">
+                                    Add inline comment
                                   </button>
-                                  <button type="button" (click)="activeInlineKey.set('')"
-                                          class="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-600 border border-slate-200 text-xs cursor-pointer">
+                                  <button type="button" (click)="activeInlineKey.set('')" class="e-btn e-btn-outline text-xs">
                                     Cancel
                                   </button>
                                 </div>
@@ -372,19 +376,19 @@ import { MarkdownLinkContext } from '../../../shared/utils/markdown';
         </div>
 
         <!-- General Pull Request Discussion -->
-        <div class="bg-white border-b border-slate-200 px-3 sm:px-6 lg:px-8 py-2 space-y-2">
-          <h3 class="text-sm font-semibold text-slate-900">General Discussion ({{ d.generalComments?.length || 0 }})</h3>
+        <div class="bg-white border-b border-line-soft px-3 sm:px-6 lg:px-8 py-3 space-y-2.5">
+          <h3 class="text-sm font-semibold text-ink-1">General discussion ({{ d.generalComments?.length || 0 }})</h3>
 
           @if (d.generalComments?.length) {
             <div class="space-y-3">
               @for (cm of d.generalComments; track cm.id) {
-                <div class="p-3.5 rounded-lg bg-slate-50 border border-slate-200 text-xs">
-                  <div class="flex items-center justify-between text-slate-500 mb-1">
+                <div class="p-3.5 rounded-md bg-surface-sub border border-line-soft text-xs">
+                  <div class="flex items-center justify-between text-ink-3 mb-1">
                     <div class="flex items-center space-x-2">
-                      <strong class="text-slate-800">{{ cm.authorEmail }}</strong>
+                      <strong class="text-ink-1">{{ cm.authorEmail }}</strong>
                       @if (reviewBadge(cm.body); as badge) {
-                        <span class="px-1.5 py-0.5 text-[10px] rounded font-semibold"
-                              [class]="badge === 'APPROVED' ? 'bg-emerald-100 text-emerald-800' : (badge === 'CHANGES_REQUESTED' ? 'bg-rose-100 text-rose-800' : 'bg-slate-200 text-slate-700')">
+                        <span class="e-pill text-[11px]"
+                              [class]="badge === 'APPROVED' ? 'e-pill-ok' : (badge === 'CHANGES_REQUESTED' ? 'e-pill-err' : 'e-pill-neutral')">
                           Reviewed: {{ badge }}
                         </span>
                       }
@@ -403,11 +407,10 @@ import { MarkdownLinkContext } from '../../../shared/utils/markdown';
 
           <form (ngSubmit)="submitGeneralComment()" class="space-y-2.5">
             <textarea name="generalComment" [(ngModel)]="generalCommentBody" rows="3" required
-                      placeholder="Leave a general comment on this pull request..."
-                      class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900 text-sm"></textarea>
+                      placeholder="Leave a general comment on this pull request…"
+                      class="e-textarea text-sm"></textarea>
             <div class="flex justify-end">
-              <button type="submit"
-                      class="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition cursor-pointer">
+              <button type="submit" class="e-btn e-btn-primary text-xs">
                 Comment
               </button>
             </div>

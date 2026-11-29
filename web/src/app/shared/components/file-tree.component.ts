@@ -19,6 +19,7 @@ import {
   ancestorDirs,
   visibleTreeRows
 } from '../utils/file-tree';
+import { YokoIconComponent } from '../ui/yoko-icon.component';
 
 /**
  * Lazily-loaded repository file tree for the code page sidebar (GITS-11).
@@ -33,24 +34,25 @@ import {
 @Component({
   selector: 'app-file-tree',
   standalone: true,
+  imports: [YokoIconComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <nav aria-label="Repository files" class="text-[13px] select-none" data-testid="file-tree">
       @if (rootStatus() === 'loading' && rows().length === 0) {
-        <div class="px-3 py-2 text-xs text-slate-500">Loading files…</div>
+        <div class="px-3 py-2 text-xs text-ink-3">Loading files…</div>
       } @else if (rootStatus() === 'error') {
-        <div class="px-3 py-2 text-xs text-rose-700">
+        <div class="px-3 py-2 text-xs text-[#C92A2A]">
           Failed to load files.
           <button type="button" (click)="retry('')" class="underline cursor-pointer">Retry</button>
         </div>
       } @else if (rows().length === 0) {
-        <div class="px-3 py-2 text-xs text-slate-500">No files.</div>
+        <div class="px-3 py-2 text-xs text-ink-3">No files.</div>
       }
       <ul class="py-1">
         @for (row of rows(); track row.entry.path) {
           <li>
-            <div class="group flex items-center rounded-md pr-2 hover:bg-slate-100"
-                 [class.bg-sky-50]="row.entry.path === selectedPath()"
+            <div class="group flex items-center rounded-md pr-2 hover:bg-surface-sub"
+                 [class.bg-accent-wash]="row.entry.path === selectedPath()"
                  [style.padding-left.px]="4 + row.depth * 14">
               @if (row.entry.type === 'tree') {
                 <button type="button"
@@ -58,8 +60,8 @@ import {
                         [attr.aria-expanded]="row.expanded"
                         [attr.aria-label]="(row.expanded ? 'Collapse ' : 'Expand ') + row.entry.name"
                         data-testid="file-tree-toggle"
-                        class="w-5 h-6 shrink-0 flex items-center justify-center text-slate-400 hover:text-slate-700 cursor-pointer">
-                  <span class="inline-block text-[10px] transition-transform" [class.rotate-90]="row.expanded" aria-hidden="true">▶</span>
+                        class="w-5 h-6 shrink-0 flex items-center justify-center text-ink-3 hover:text-ink-1 cursor-pointer">
+                  <app-yoko-icon name="chevronRight" [size]="12" class="transition-transform" [class.rotate-90]="row.expanded"></app-yoko-icon>
                 </button>
               } @else {
                 <span class="w-5 shrink-0" aria-hidden="true"></span>
@@ -71,15 +73,19 @@ import {
                       [attr.data-path]="row.entry.path"
                       data-testid="file-tree-item"
                       class="flex-1 min-w-0 flex items-center gap-1.5 py-1 text-left cursor-pointer">
-                <span class="shrink-0" aria-hidden="true">{{ row.entry.type === 'tree' ? (row.expanded ? '📂' : '📁') : '📄' }}</span>
+                <app-yoko-icon
+                  [name]="row.entry.type === 'tree' ? (row.expanded ? 'folderOpen' : 'folder') : 'file'"
+                  [size]="14"
+                  [class]="row.entry.path === selectedPath() ? 'text-accent-hover' : (row.entry.type === 'tree' ? 'text-accent-hover' : 'text-ink-3')"
+                ></app-yoko-icon>
                 <span class="truncate"
-                      [class]="row.entry.path === selectedPath() ? 'text-sky-800 font-semibold' : (row.entry.type === 'tree' ? 'text-slate-800' : 'text-slate-700')">{{ row.entry.name }}</span>
+                      [class]="row.entry.path === selectedPath() ? 'text-accent-hover font-semibold' : (row.entry.type === 'tree' ? 'text-ink-1 font-medium' : 'text-ink-2')">{{ row.entry.name }}</span>
               </button>
             </div>
             @if (row.expanded && row.status === 'loading') {
-              <div class="py-1 text-xs text-slate-400" [style.padding-left.px]="28 + (row.depth + 1) * 14">Loading…</div>
+              <div class="py-1 text-xs text-ink-3" [style.padding-left.px]="28 + (row.depth + 1) * 14">Loading…</div>
             } @else if (row.expanded && row.status === 'error') {
-              <div class="py-1 text-xs text-rose-700" [style.padding-left.px]="28 + (row.depth + 1) * 14">
+              <div class="py-1 text-xs text-[#C92A2A]" [style.padding-left.px]="28 + (row.depth + 1) * 14">
                 Failed to load.
                 <button type="button" (click)="retry(row.entry.path)" class="underline cursor-pointer">Retry</button>
               </div>

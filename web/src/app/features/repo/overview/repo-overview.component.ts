@@ -8,6 +8,7 @@ import { MarkdownComponent } from '../../../shared/components/markdown.component
 import { MarkdownLinkContext, isMarkdownPath } from '../../../shared/utils/markdown';
 import { repoCodeCommands } from '../../../shared/utils/repo-routes';
 import { RepoQuickstartComponent } from '../repo-quickstart.component';
+import { YokoIconComponent } from '../../../shared/ui/yoko-icon.component';
 
 /**
  * Repository Overview tab (GITS-12): renders only the repository README.
@@ -16,15 +17,15 @@ import { RepoQuickstartComponent } from '../repo-quickstart.component';
 @Component({
   selector: 'app-repo-overview',
   standalone: true,
-  imports: [RouterLink, MarkdownComponent, RepoQuickstartComponent],
+  imports: [RouterLink, MarkdownComponent, RepoQuickstartComponent, YokoIconComponent],
   host: { class: 'block' },
   template: `
     @if (loading()) {
-      <div class="bg-white border-b border-slate-200 px-3 sm:px-6 lg:px-8 py-2 text-xs text-slate-500">
-        Loading overview...
+      <div class="bg-white border-b border-line-soft px-3 sm:px-6 lg:px-8 py-2.5 text-xs text-ink-3">
+        Loading overview…
       </div>
     } @else if (error()) {
-      <div role="alert" class="px-3 sm:px-6 lg:px-8 py-2 bg-rose-50 border-b border-rose-200 text-xs text-rose-700">
+      <div role="alert" class="px-3 sm:px-6 lg:px-8 py-2.5 bg-[#FFF5F5] border-b border-[#FAD1D1] text-xs text-[#C92A2A]">
         Failed to load the repository overview.
         <button type="button" (click)="reload()" class="underline cursor-pointer">Retry</button>
       </div>
@@ -35,11 +36,14 @@ import { RepoQuickstartComponent } from '../repo-quickstart.component';
       <section class="bg-white"
                aria-labelledby="readme-heading"
                data-testid="overview-readme">
-        <div class="px-3 sm:px-6 lg:px-8 py-1.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-3 text-xs">
-          <h2 id="readme-heading" class="font-semibold text-slate-700 code-font truncate">{{ readmeName() }}</h2>
+        <div class="px-3 sm:px-6 lg:px-8 py-2 bg-surface-sub border-b border-line-soft flex items-center justify-between gap-3 text-xs">
+          <div class="flex items-center gap-2 min-w-0">
+            <app-yoko-icon name="document" [size]="15" class="text-ink-3"></app-yoko-icon>
+            <h2 id="readme-heading" class="font-semibold text-ink-1 font-mono truncate">{{ readmeName() }}</h2>
+          </div>
           <a [routerLink]="codeCommands()"
              [queryParams]="readmeFileQuery()"
-             class="shrink-0 text-sky-600 hover:text-sky-500 font-medium">
+             class="shrink-0 text-accent-hover hover:underline font-medium">
             View file
           </a>
         </div>
@@ -50,15 +54,15 @@ import { RepoQuickstartComponent } from '../repo-quickstart.component';
                         [source]="readmeContent()"
                         [linkContext]="readmeLinkContext()"></app-markdown>
         } @else {
-          <pre class="px-3 sm:px-6 lg:px-8 py-2 m-0 text-sm text-slate-800 whitespace-pre-wrap font-sans leading-relaxed">{{ readmeContent() }}</pre>
+          <pre class="px-3 sm:px-6 lg:px-8 py-2 m-0 text-sm text-ink-1 whitespace-pre-wrap font-sans leading-relaxed">{{ readmeContent() }}</pre>
         }
       </section>
     } @else {
-      <div class="bg-white border-b border-slate-200 px-3 sm:px-6 lg:px-8 py-2 space-y-1" data-testid="overview-no-readme">
-        <p class="text-sm text-slate-600">This repository does not have a README yet.</p>
-        <p class="text-xs text-slate-500">Add a <code class="code-font px-1 py-0.5 rounded bg-slate-100">README.md</code> to the repository root to describe the project here.</p>
+      <div class="bg-white border-b border-line-soft px-3 sm:px-6 lg:px-8 py-4 space-y-2" data-testid="overview-no-readme">
+        <p class="text-sm text-ink-2">This repository does not have a README yet.</p>
+        <p class="text-xs text-ink-3">Add a <code class="font-mono px-1.5 py-0.5 rounded-sm bg-surface-chip border border-line-soft text-ink-1">README.md</code> to the repository root to describe the project here.</p>
         <a [routerLink]="codeCommands()" [queryParams]="refQuery()"
-           class="inline-block px-3.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold transition">
+           class="e-btn e-btn-primary text-xs">
           Browse code
         </a>
       </div>
