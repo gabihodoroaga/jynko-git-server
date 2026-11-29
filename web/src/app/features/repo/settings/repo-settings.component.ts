@@ -321,7 +321,7 @@ import { YokoIconComponent } from '../../../shared/ui/yoko-icon.component';
               </button>
               @if (r.csrProject && r.csrRepoName) {
                 <button type="button" (click)="syncCSRNow()" class="e-btn e-btn-outline text-xs">
-                  <app-yoko-icon name="repeat" [size]="14"></app-yoko-icon>
+                  <app-yoko-icon name="repeat" [size]="16"></app-yoko-icon>
                   <span>Sync Now</span>
                 </button>
               }

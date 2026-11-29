@@ -60,11 +60,11 @@ import { YokoIconComponent } from '../ui/yoko-icon.component';
                         [attr.aria-expanded]="row.expanded"
                         [attr.aria-label]="(row.expanded ? 'Collapse ' : 'Expand ') + row.entry.name"
                         data-testid="file-tree-toggle"
-                        class="w-5 h-6 shrink-0 flex items-center justify-center text-ink-3 hover:text-ink-1 cursor-pointer">
-                  <app-yoko-icon name="chevronRight" [size]="12" class="transition-transform" [class.rotate-90]="row.expanded"></app-yoko-icon>
+                        class="w-5 h-6 mr-0.5 shrink-0 flex items-center justify-center rounded-sm text-ink-2 hover:text-ink-1 focus-visible:-outline-offset-2 cursor-pointer">
+                  <app-yoko-icon name="chevronRight" [size]="14" class="transition-transform" [class.rotate-90]="row.expanded"></app-yoko-icon>
                 </button>
               } @else {
-                <span class="w-5 shrink-0" aria-hidden="true"></span>
+                <span class="w-5 mr-0.5 shrink-0" aria-hidden="true"></span>
               }
               <button type="button"
                       (click)="open(row)"
@@ -74,9 +74,9 @@ import { YokoIconComponent } from '../ui/yoko-icon.component';
                       data-testid="file-tree-item"
                       class="flex-1 min-w-0 flex items-center gap-1.5 py-1 text-left cursor-pointer">
                 <app-yoko-icon
-                  [name]="row.entry.type === 'tree' ? (row.expanded ? 'folderOpen' : 'folder') : 'file'"
-                  [size]="14"
-                  [class]="row.entry.path === selectedPath() ? 'text-accent-hover' : (row.entry.type === 'tree' ? 'text-accent-hover' : 'text-ink-3')"
+                  [name]="row.entry.type === 'tree' ? 'folder' : 'file'"
+                  [size]="16"
+                  [class]="row.entry.path === selectedPath() ? 'text-accent-hover' : (row.entry.type === 'tree' ? 'text-accent-hover' : 'text-ink-2')"
                 ></app-yoko-icon>
                 <span class="truncate"
                       [class]="row.entry.path === selectedPath() ? 'text-accent-hover font-semibold' : (row.entry.type === 'tree' ? 'text-ink-1 font-medium' : 'text-ink-2')">{{ row.entry.name }}</span>

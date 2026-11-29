@@ -90,12 +90,12 @@ import { YokoIconComponent } from '../../../shared/ui/yoko-icon.component';
                 </span>
               } @else if (d.readiness.canMerge) {
                 <span class="e-pill e-pill-ok">
-                  <app-yoko-icon name="check" [size]="12"></app-yoko-icon>
+                  <app-yoko-icon name="check" [size]="14"></app-yoko-icon>
                   <span>Ready to merge</span>
                 </span>
               } @else {
                 <span class="e-pill e-pill-warn">
-                  <app-yoko-icon name="warning" [size]="12"></app-yoko-icon>
+                  <app-yoko-icon name="warning" [size]="14"></app-yoko-icon>
                   <span>Merge blocked</span>
                 </span>
               }
@@ -105,7 +105,7 @@ import { YokoIconComponent } from '../../../shared/ui/yoko-icon.component';
               <div class="p-3 rounded-md border"
                    [class]="(d.pullRequest.status === 'merged' || !d.readiness.hasConflicts) ? 'bg-[#EBFBEE] border-[#C7EFCF] text-[#2B8A3E]' : 'bg-[#FFF5F5] border-[#FAD1D1] text-[#C92A2A]'">
                 <div class="font-semibold flex items-center gap-1.5">
-                  <app-yoko-icon [name]="(d.pullRequest.status === 'merged' || !d.readiness.hasConflicts) ? 'check' : 'warning'" [size]="13"></app-yoko-icon>
+                  <app-yoko-icon [name]="(d.pullRequest.status === 'merged' || !d.readiness.hasConflicts) ? 'check' : 'warning'" [size]="15"></app-yoko-icon>
                   <span>Three-way merge tree</span>
                 </div>
                 <div class="mt-0.5">
@@ -119,7 +119,7 @@ import { YokoIconComponent } from '../../../shared/ui/yoko-icon.component';
               <div class="p-3 rounded-md border"
                    [class]="d.readiness.approvalsSatisfied ? 'bg-[#EBFBEE] border-[#C7EFCF] text-[#2B8A3E]' : 'bg-[#FFF9DB] border-[#F3DF99] text-[#8C5A00]'">
                 <div class="font-semibold flex items-center gap-1.5">
-                  <app-yoko-icon [name]="d.readiness.approvalsSatisfied ? 'check' : 'clock'" [size]="13"></app-yoko-icon>
+                  <app-yoko-icon [name]="d.readiness.approvalsSatisfied ? 'check' : 'clock'" [size]="15"></app-yoko-icon>
                   <span>Peer approvals</span>
                 </div>
                 <div class="mt-0.5">{{ d.readiness.currentApprovals }} / {{ d.readiness.requiredApprovals }} required</div>
@@ -127,7 +127,7 @@ import { YokoIconComponent } from '../../../shared/ui/yoko-icon.component';
               <div class="p-3 rounded-md border"
                    [class]="d.readiness.codeOwnersSatisfied ? 'bg-[#EBFBEE] border-[#C7EFCF] text-[#2B8A3E]' : 'bg-[#FFF9DB] border-[#F3DF99] text-[#8C5A00]'">
                 <div class="font-semibold flex items-center gap-1.5">
-                  <app-yoko-icon [name]="d.readiness.codeOwnersSatisfied ? 'check' : 'clock'" [size]="13"></app-yoko-icon>
+                  <app-yoko-icon [name]="d.readiness.codeOwnersSatisfied ? 'check' : 'clock'" [size]="15"></app-yoko-icon>
                   <span>CODEOWNERS</span>
                 </div>
                 <div class="mt-0.5">{{ d.readiness.codeOwnersSatisfied ? 'Satisfied' : 'Awaiting codeowner review' }}</div>
@@ -276,7 +276,7 @@ import { YokoIconComponent } from '../../../shared/ui/yoko-icon.component';
                         [title]="collapsedFiles().has(file.displayPath) ? 'Expand file diff' : 'Collapse file diff'"
                         data-testid="diff-file-toggle"
                         class="flex items-center gap-2 min-w-0 text-left rounded-md px-1 -mx-1 py-0.5 hover:bg-surface-chip cursor-pointer">
-                  <app-yoko-icon name="chevronDown" [size]="14" class="text-ink-3 transition-transform" [class.-rotate-90]="collapsedFiles().has(file.displayPath)"></app-yoko-icon>
+                  <app-yoko-icon name="chevronDown" [size]="15" class="text-ink-2 transition-transform" [class.-rotate-90]="collapsedFiles().has(file.displayPath)"></app-yoko-icon>
                   <span class="font-mono font-semibold break-all"
                         [class]="viewedPaths().has(file.displayPath) ? 'text-ink-3' : 'text-ink-1'">{{ file.displayPath }}</span>
                 </button>

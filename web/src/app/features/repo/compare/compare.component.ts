@@ -36,7 +36,7 @@ import { YokoIconComponent } from '../../../shared/ui/yoko-icon.component';
               (valueChange)="onChangeBranches($event, headBranch())">
             </app-branch-select>
           </div>
-          <app-yoko-icon name="arrowLeft" [size]="14" class="text-ink-3"></app-yoko-icon>
+          <app-yoko-icon name="arrowLeft" [size]="16" class="text-ink-2"></app-yoko-icon>
           <div class="flex items-center space-x-1.5">
             <label id="compare-head-label" for="compare-head-branch" class="text-ink-2 font-medium">Head:</label>
             <app-branch-select

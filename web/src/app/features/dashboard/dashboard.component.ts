@@ -17,7 +17,7 @@ import { YokoIconComponent } from '../../shared/ui/yoko-icon.component';
       <div class="flex flex-wrap items-center gap-2 px-3 sm:px-6 lg:px-8 py-2.5 border-b border-line-soft bg-white" data-testid="dashboard-toolbar">
         <label for="repo-filter-input" class="sr-only">Filter repositories</label>
         <div class="relative flex-1 min-w-0 sm:flex-none sm:w-64">
-          <app-yoko-icon name="search" [size]="14" class="text-ink-3 pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2"></app-yoko-icon>
+          <app-yoko-icon name="search" [size]="16" class="text-ink-2 pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2"></app-yoko-icon>
           <input id="repo-filter-input"
                  type="search"
                  [ngModel]="searchQuery()"
@@ -47,9 +47,9 @@ import { YokoIconComponent } from '../../shared/ui/yoko-icon.component';
                   (click)="toggleNewMenu()"
                   data-testid="new-repo-button"
                   class="e-btn e-btn-primary text-xs">
-            <app-yoko-icon name="plus" [size]="14"></app-yoko-icon>
+            <app-yoko-icon name="plus" [size]="16"></app-yoko-icon>
             <span>New</span>
-            <app-yoko-icon name="chevronDown" [size]="12" class="opacity-85 transition-transform" [class.rotate-180]="newMenuOpen()"></app-yoko-icon>
+            <app-yoko-icon name="chevronDown" [size]="14" class="opacity-85 transition-transform" [class.rotate-180]="newMenuOpen()"></app-yoko-icon>
           </button>
           @if (newMenuOpen()) {
             <div id="new-repo-menu-list"
@@ -59,7 +59,7 @@ import { YokoIconComponent } from '../../shared/ui/yoko-icon.component';
               <a routerLink="/new" role="menuitem" (click)="closeNewMenu()"
                  data-testid="new-repo-menu-create"
                  class="flex items-start gap-2.5 rounded-md px-3 py-2.5 hover:bg-surface-sub focus:bg-surface-sub outline-none transition">
-                <app-yoko-icon name="plus" [size]="15" class="mt-0.5 text-accent-hover"></app-yoko-icon>
+                <app-yoko-icon name="plus" [size]="16" class="mt-0.5 text-accent-hover"></app-yoko-icon>
                 <span class="min-w-0">
                   <span class="block text-sm font-semibold text-ink-1">New repository</span>
                   <span class="block text-xs text-ink-3">Create an empty repository</span>
@@ -68,7 +68,7 @@ import { YokoIconComponent } from '../../shared/ui/yoko-icon.component';
               <a routerLink="/csr/import" role="menuitem" (click)="closeNewMenu()"
                  data-testid="new-repo-menu-csr"
                  class="flex items-start gap-2.5 rounded-md px-3 py-2.5 hover:bg-surface-sub focus:bg-surface-sub outline-none transition">
-                <app-yoko-icon name="cloudAccept" [size]="15" class="mt-0.5 text-[#8C5A00]"></app-yoko-icon>
+                <app-yoko-icon name="cloudAccept" [size]="16" class="mt-0.5 text-[#8C5A00]"></app-yoko-icon>
                 <span class="min-w-0">
                   <span class="flex items-center gap-1.5 text-sm font-semibold text-ink-1">
                     CSR Migration Hub

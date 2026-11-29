@@ -19,7 +19,7 @@ import { YokoIconComponent } from '../../shared/ui/yoko-icon.component';
                 data-testid="repo-clone-url">{{ cloneUrl(owner(), repo()) }}</code>
           <button type="button" (click)="copyCloneUrl(owner(), repo())"
                   class="e-btn-row min-h-6 px-2 py-0.5 text-[11px] shrink-0">
-            <app-yoko-icon [name]="copied() ? 'check' : 'copy'" [size]="12"></app-yoko-icon>
+            <app-yoko-icon [name]="copied() ? 'check' : 'copy'" [size]="14"></app-yoko-icon>
             <span>{{ copied() ? 'Copied' : 'Copy' }}</span>
           </button>
         </div>
@@ -27,7 +27,7 @@ import { YokoIconComponent } from '../../shared/ui/yoko-icon.component';
         <button type="button" (click)="openIapModal()"
                 data-testid="git-auth-button"
                 class="e-btn e-btn-primary min-h-8 px-2.5 py-1 text-xs shrink-0 whitespace-nowrap">
-          <app-yoko-icon name="user" [size]="13"></app-yoko-icon>
+          <app-yoko-icon name="user" [size]="15"></app-yoko-icon>
           <span>Git Auth (IAP)</span>
         </button>
       </div>
@@ -40,7 +40,7 @@ import { YokoIconComponent } from '../../shared/ui/yoko-icon.component';
       <div class="px-5 py-3.5 bg-surface-sub border-b border-line-soft flex items-start justify-between gap-3">
         <div class="space-y-0.5">
           <div class="flex items-center space-x-2">
-            <app-yoko-icon name="user" [size]="16" class="text-accent-hover"></app-yoko-icon>
+            <app-yoko-icon name="user" [size]="18" class="text-accent-hover"></app-yoko-icon>
             <h2 id="iap-auth-dialog-title" class="text-sm sm:text-base font-semibold text-ink-1">
               Git authentication with Identity-Aware Proxy (IAP)
             </h2>
@@ -74,7 +74,7 @@ import { YokoIconComponent } from '../../shared/ui/yoko-icon.component';
               @for (dl of downloads; track dl.file) {
                 <a [href]="downloadUrl(dl.url)" [download]="dl.file"
                    class="flex flex-col items-center justify-center p-2.5 rounded-md bg-white hover:bg-surface-sub border border-line text-center transition group">
-                  <app-yoko-icon name="desktop" [size]="16" class="text-ink-3 group-hover:text-accent-hover mb-1"></app-yoko-icon>
+                  <app-yoko-icon name="desktop" [size]="18" class="text-ink-2 group-hover:text-accent-hover mb-1"></app-yoko-icon>
                   <span class="text-xs font-semibold text-ink-1 group-hover:text-accent-hover">{{ dl.name }}</span>
                   <span class="text-[10px] text-ink-3 font-mono">{{ dl.arch }}</span>
                 </a>
@@ -140,7 +140,7 @@ import { YokoIconComponent } from '../../shared/ui/yoko-icon.component';
           </div>
 
           <div class="text-xs text-ink-2 bg-accent-wash border border-accent-line rounded-md p-3 flex items-start gap-2">
-            <app-yoko-icon name="info" [size]="15" class="text-accent-hover mt-0.5"></app-yoko-icon>
+            <app-yoko-icon name="info" [size]="16" class="text-accent-hover mt-0.5"></app-yoko-icon>
             <span><strong class="font-semibold text-ink-1">Silent auto-refresh:</strong> The 1-hour ID token is refreshed automatically in the background (~150ms). You will never be interrupted by browser login popups during daily Git pushes and pulls.</span>
           </div>
 

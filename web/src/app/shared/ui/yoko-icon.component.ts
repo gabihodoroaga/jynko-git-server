@@ -23,7 +23,7 @@ import { YOKO_ICONS, YokoIconName } from './yoko-icons';
         <path
           [attr.d]="p.d"
           stroke="currentColor"
-          stroke-width="1.5"
+          [attr.stroke-width]="strokeWidth()"
           [attr.stroke-linecap]="p.linecap ?? null"
           [attr.stroke-linejoin]="p.linejoin ?? null"
         />
@@ -33,7 +33,8 @@ import { YOKO_ICONS, YokoIconName } from './yoko-icons';
 })
 export class YokoIconComponent {
   readonly name = input.required<YokoIconName>();
-  readonly size = input<number>(15);
+  readonly size = input<number>(16);
+  readonly strokeWidth = input<number>(2);
   readonly svgClass = input<string>('');
 
   protected readonly paths = computed(() => YOKO_ICONS[this.name()] ?? YOKO_ICONS.file);

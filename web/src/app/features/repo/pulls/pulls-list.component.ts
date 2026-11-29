@@ -42,7 +42,7 @@ import { YokoIconComponent } from '../../../shared/ui/yoko-icon.component';
 
         <a [routerLink]="['/r', owner(), repoName(), 'compare']"
            class="e-btn e-btn-primary text-xs">
-          <app-yoko-icon name="plus" [size]="14"></app-yoko-icon>
+          <app-yoko-icon name="plus" [size]="16"></app-yoko-icon>
           <span>New Pull Request</span>
         </a>
       </div>

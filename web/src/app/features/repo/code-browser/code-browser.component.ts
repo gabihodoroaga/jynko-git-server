@@ -52,7 +52,7 @@ const COMMIT_LIST_LIMIT = 100;
                     [attr.data-testid]="'code-tab-' + t.id"
                     class="e-seg-btn"
                     [class.is-active]="codeTab() === t.id">
-              <app-yoko-icon [name]="t.id === 'commits' ? 'clock' : 'folder'" [size]="14"></app-yoko-icon>
+              <app-yoko-icon [name]="t.id === 'commits' ? 'clock' : 'folder'" [size]="16"></app-yoko-icon>
               <span>{{ t.label }}</span>
             </button>
           }
@@ -120,10 +120,10 @@ const COMMIT_LIST_LIMIT = 100;
                     aria-controls="file-tree-body"
                     class="lg:hidden w-full px-3 sm:px-6 lg:px-8 py-2.5 flex items-center justify-between text-xs font-semibold text-ink-1 bg-surface-sub cursor-pointer">
               <span class="inline-flex items-center gap-1.5">
-                <app-yoko-icon name="folder" [size]="14" class="text-ink-3"></app-yoko-icon>
+                <app-yoko-icon name="folder" [size]="16" class="text-ink-2"></app-yoko-icon>
                 <span>Browse files</span>
               </span>
-              <app-yoko-icon name="chevronDown" [size]="14" class="text-ink-3 transition-transform" [class.rotate-180]="treeOpenOnMobile()"></app-yoko-icon>
+              <app-yoko-icon name="chevronDown" [size]="15" class="text-ink-2 transition-transform" [class.rotate-180]="treeOpenOnMobile()"></app-yoko-icon>
             </button>
             <div class="hidden lg:block shrink-0 px-3 sm:px-6 lg:px-8 py-2.5 bg-surface-sub border-b border-line-soft text-xs font-semibold text-ink-1">
               Files
@@ -245,10 +245,10 @@ const COMMIT_LIST_LIMIT = 100;
                         <td data-label="Name" class="py-2.5 pl-3 sm:pl-6 lg:pl-8 pr-4 font-medium">
                           <div class="flex items-center space-x-2">
                             @if (entry.type === 'tree') {
-                              <app-yoko-icon name="folder" [size]="15" class="text-accent-hover"></app-yoko-icon>
+                              <app-yoko-icon name="folder" [size]="16" class="text-accent-hover"></app-yoko-icon>
                               <span class="text-accent-hover font-semibold hover:underline">{{ entry.name }}/</span>
                             } @else {
-                              <app-yoko-icon name="file" [size]="15" class="text-ink-3"></app-yoko-icon>
+                              <app-yoko-icon name="file" [size]="16" class="text-ink-2"></app-yoko-icon>
                               <span class="text-ink-1 hover:text-accent-hover hover:underline">{{ entry.name }}</span>
                             }
                           </div>

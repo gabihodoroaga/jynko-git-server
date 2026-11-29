@@ -40,7 +40,7 @@ import { YokoIconComponent } from './shared/ui/yoko-icon.component';
            class="bg-[#FFF5F5] border-b border-[#FAD1D1] px-3 sm:px-6 lg:px-8 py-2.5 text-xs text-[#C92A2A]">
         <div class="w-full flex flex-wrap items-center justify-between gap-2.5">
           <div class="flex items-center space-x-2 min-w-0">
-            <app-yoko-icon name="warning" [size]="15" class="text-[#C92A2A]"></app-yoko-icon>
+            <app-yoko-icon name="warning" [size]="16" class="text-[#C92A2A]"></app-yoko-icon>
             <span class="font-medium">
               Your authentication session has expired or is no longer valid. Sign in again to continue.
             </span>
@@ -118,7 +118,7 @@ import { YokoIconComponent } from './shared/ui/yoko-icon.component';
     @if (pwa.isOffline()) {
       <div role="status"
            class="bg-[#FFF9DB] border-b border-[#F3DF99] px-4 py-1.5 text-xs text-[#8C5A00] flex items-center justify-center space-x-2">
-        <app-yoko-icon name="warning" [size]="15" class="text-[#8C5A00]"></app-yoko-icon>
+        <app-yoko-icon name="warning" [size]="16" class="text-[#8C5A00]"></app-yoko-icon>
         <span class="font-medium text-center">You are offline. Cached shell and local assets are active.</span>
       </div>
     }
@@ -133,8 +133,8 @@ import { YokoIconComponent } from './shared/ui/yoko-icon.component';
              data-testid="app-home-icon"
              class="flex items-center text-ink-1 hover:text-accent-hover transition shrink-0">
             <span class="inline-flex items-center justify-center w-8 h-8 rounded-md bg-accent-wash border border-accent-line text-accent-hover shrink-0">
-              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none">
-                <path d="M9 18.5C9 20.433 7.433 22 5.5 22C3.567 22 2 20.433 2 18.5C2 16.567 3.567 15 5.5 15C7.433 15 9 16.567 9 18.5ZM9 18.5H11.5C12.6046 18.5 13.5 17.6046 13.5 16.5V8C13.5 6.89543 14.3954 6 15.5 6H21M21 6L18 3M21 6L18 9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+              <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none">
+                <path d="M9 18.5C9 20.433 7.433 22 5.5 22C3.567 22 2 20.433 2 18.5C2 16.567 3.567 15 5.5 15C7.433 15 9 16.567 9 18.5ZM9 18.5H11.5C12.6046 18.5 13.5 17.6046 13.5 16.5V8C13.5 6.89543 14.3954 6 15.5 6H21M21 6L18 3M21 6L18 9" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
               </svg>
             </span>
           </a>
@@ -180,7 +180,7 @@ import { YokoIconComponent } from './shared/ui/yoko-icon.component';
                     [attr.aria-label]="pwa.reloading() ? 'Refreshing…' : 'Refresh page'"
                     title="Refresh (or pull down from the top of the page)"
                     class="e-btn e-btn-outline min-h-8 min-w-8 px-2">
-              <app-yoko-icon name="repeat" [size]="15" [class.animate-spin]="pwa.reloading()"></app-yoko-icon>
+              <app-yoko-icon name="repeat" [size]="16" [class.animate-spin]="pwa.reloading()"></app-yoko-icon>
             </button>
           }
 
@@ -189,7 +189,7 @@ import { YokoIconComponent } from './shared/ui/yoko-icon.component';
             <button type="button"
                     (click)="installApp()"
                     class="hidden sm:inline-flex items-center space-x-1.5 min-h-8 px-3 py-1 rounded-md bg-accent-wash hover:bg-[#DFE7FF] text-accent-hover border border-accent-line font-medium transition cursor-pointer">
-              <app-yoko-icon name="download" [size]="14"></app-yoko-icon>
+              <app-yoko-icon name="download" [size]="16"></app-yoko-icon>
               <span>Install app</span>
             </button>
           }
@@ -215,7 +215,7 @@ import { YokoIconComponent } from './shared/ui/yoko-icon.component';
               @if (me.allowDevAuth) {
                 <span class="e-pill e-pill-warn text-[11px]">Dev</span>
               }
-              <app-yoko-icon name="chevronDown" [size]="13" class="text-ink-3"></app-yoko-icon>
+              <app-yoko-icon name="chevronDown" [size]="14" class="text-ink-2"></app-yoko-icon>
             </button>
             <!-- Immediately after trigger so browsers add no implicit aria-details -->
             <div #accountMenuPopover
@@ -246,7 +246,7 @@ import { YokoIconComponent } from './shared/ui/yoko-icon.component';
                   <button type="button"
                           (click)="openSwitchUserModal($event)"
                           class="w-full min-h-9 px-3 py-2 rounded-md text-left text-xs font-medium text-ink-2 hover:text-ink-1 hover:bg-surface-sub flex items-center space-x-2.5 transition cursor-pointer">
-                    <app-yoko-icon name="user" [size]="15" class="text-ink-3"></app-yoko-icon>
+                    <app-yoko-icon name="user" [size]="16" class="text-ink-2"></app-yoko-icon>
                     <span>Switch Dev user…</span>
                   </button>
 
@@ -254,7 +254,7 @@ import { YokoIconComponent } from './shared/ui/yoko-icon.component';
                     <button type="button"
                             (click)="resetToDefaultDevUser($event)"
                             class="w-full min-h-9 px-3 py-2 rounded-md text-left text-xs font-medium text-ink-2 hover:text-ink-1 hover:bg-surface-sub flex items-center space-x-2.5 transition cursor-pointer">
-                      <app-yoko-icon name="repeat" [size]="15" class="text-ink-3"></app-yoko-icon>
+                      <app-yoko-icon name="repeat" [size]="16" class="text-ink-2"></app-yoko-icon>
                       <span class="truncate">Reset to {{ auth.defaultDevEmail() }}</span>
                     </button>
                   }
@@ -265,7 +265,7 @@ import { YokoIconComponent } from './shared/ui/yoko-icon.component';
                           (click)="handleSignOut($event)"
                           [disabled]="auth.actionInProgress()"
                           class="w-full min-h-9 px-3 py-2 rounded-md text-left text-xs font-medium text-[#C92A2A] hover:bg-[#FFF5F5] disabled:opacity-60 flex items-center space-x-2.5 transition cursor-pointer">
-                    <app-yoko-icon name="arrowRight" [size]="15" class="text-[#C92A2A]"></app-yoko-icon>
+                    <app-yoko-icon name="arrowRight" [size]="16" class="text-[#C92A2A]"></app-yoko-icon>
                     <span>Sign out</span>
                   </button>
                 } @else {
@@ -273,7 +273,7 @@ import { YokoIconComponent } from './shared/ui/yoko-icon.component';
                           (click)="handleSwitchGoogleAccount($event)"
                           [disabled]="auth.actionInProgress()"
                           class="w-full min-h-9 px-3 py-2 rounded-md text-left text-xs font-medium text-ink-2 hover:text-ink-1 hover:bg-surface-sub disabled:opacity-60 flex items-center space-x-2.5 transition cursor-pointer">
-                    <app-yoko-icon name="repeat" [size]="15" class="text-ink-3"></app-yoko-icon>
+                    <app-yoko-icon name="repeat" [size]="16" class="text-ink-2"></app-yoko-icon>
                     <span>Switch Google account</span>
                   </button>
 
@@ -283,7 +283,7 @@ import { YokoIconComponent } from './shared/ui/yoko-icon.component';
                           (click)="handleSignOut($event)"
                           [disabled]="auth.actionInProgress()"
                           class="w-full min-h-9 px-3 py-2 rounded-md text-left text-xs font-medium text-[#C92A2A] hover:bg-[#FFF5F5] disabled:opacity-60 flex items-center space-x-2.5 transition cursor-pointer">
-                    <app-yoko-icon name="arrowRight" [size]="15" class="text-[#C92A2A]"></app-yoko-icon>
+                    <app-yoko-icon name="arrowRight" [size]="16" class="text-[#C92A2A]"></app-yoko-icon>
                     <span>Sign out (clear IAP session)</span>
                   </button>
 
@@ -291,7 +291,7 @@ import { YokoIconComponent } from './shared/ui/yoko-icon.component';
                           (click)="handleSignOutGoogleCompletely($event)"
                           [disabled]="auth.actionInProgress()"
                           class="w-full min-h-9 px-3 py-2 rounded-md text-left text-xs font-medium text-ink-2 hover:text-ink-1 hover:bg-surface-sub disabled:opacity-60 flex items-center space-x-2.5 transition cursor-pointer">
-                    <app-yoko-icon name="externalLink" [size]="15" class="text-ink-3"></app-yoko-icon>
+                    <app-yoko-icon name="externalLink" [size]="16" class="text-ink-2"></app-yoko-icon>
                     <span>Sign out of Google browser</span>
                   </button>
                 }
@@ -309,14 +309,14 @@ import { YokoIconComponent } from './shared/ui/yoko-icon.component';
           <button type="button"
                   (click)="openPwaModal()"
                   aria-label="Application and version details"
-                  class="min-h-8 min-w-8 px-2 py-1 rounded-md text-ink-3 hover:text-ink-1 hover:bg-surface-sub bg-white border border-line transition cursor-pointer relative inline-flex items-center justify-center">
+                  class="min-h-8 min-w-8 px-2 py-1 rounded-md text-ink-2 hover:text-ink-1 hover:bg-surface-sub bg-white border border-line transition cursor-pointer relative inline-flex items-center justify-center">
             @if (pwa.isStandalone()) {
               <span class="inline-flex items-center space-x-1 text-[11px] font-medium text-[#2B8A3E] px-0.5">
                 <span class="w-1.5 h-1.5 rounded-full bg-[#2B8A3E]" aria-hidden="true"></span>
                 <span class="hidden sm:inline">PWA</span>
               </span>
             } @else {
-              <app-yoko-icon name="desktop" [size]="15"></app-yoko-icon>
+              <app-yoko-icon name="desktop" [size]="16"></app-yoko-icon>
             }
             @if (pwa.hasPendingUpdate()) {
               <span class="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-accent ring-2 ring-white" aria-hidden="true"></span>
@@ -346,14 +346,14 @@ import { YokoIconComponent } from './shared/ui/yoko-icon.component';
               <a routerLink="/" [routerLinkActiveOptions]="{ exact: true }" routerLinkActive="bg-accent-wash text-accent-hover font-semibold"
                  (click)="mobileMenuOpen.set(false)"
                  class="flex items-center space-x-2.5 px-3 py-2.5 rounded-md text-ink-2 hover:bg-surface-sub transition text-sm">
-                <app-yoko-icon name="folder" [size]="15" class="text-ink-3"></app-yoko-icon>
+                <app-yoko-icon name="folder" [size]="16" class="text-ink-2"></app-yoko-icon>
                 <span>Repositories</span>
               </a>
               <a routerLink="/csr/import" routerLinkActive="bg-accent-wash text-accent-hover font-semibold"
                  (click)="mobileMenuOpen.set(false)"
                  class="flex items-center justify-between px-3 py-2.5 rounded-md text-ink-2 hover:bg-surface-sub transition text-sm">
                 <div class="flex items-center space-x-2.5">
-                  <app-yoko-icon name="cloudAccept" [size]="15" class="text-ink-3"></app-yoko-icon>
+                  <app-yoko-icon name="cloudAccept" [size]="16" class="text-ink-2"></app-yoko-icon>
                   <span>CSR Migration Hub</span>
                 </div>
                 <span class="e-pill e-pill-warn text-[11px]">Mirror</span>
@@ -366,7 +366,7 @@ import { YokoIconComponent } from './shared/ui/yoko-icon.component';
               <button type="button"
                       (click)="installApp()"
                       class="w-full min-h-10 py-2.5 px-3 rounded-md bg-accent-wash hover:bg-[#DFE7FF] text-accent-hover border border-accent-line text-xs font-semibold flex items-center justify-center space-x-1.5 transition cursor-pointer">
-                <app-yoko-icon name="download" [size]="15"></app-yoko-icon>
+                <app-yoko-icon name="download" [size]="16"></app-yoko-icon>
                 <span>Install jynko application</span>
               </button>
             </div>
@@ -676,7 +676,7 @@ import { YokoIconComponent } from './shared/ui/yoko-icon.component';
             <button type="button"
                     (click)="installApp()"
                     class="w-full e-btn e-btn-primary text-xs">
-              <app-yoko-icon name="download" [size]="14"></app-yoko-icon>
+              <app-yoko-icon name="download" [size]="16"></app-yoko-icon>
               <span>Install application</span>
             </button>
           </div>

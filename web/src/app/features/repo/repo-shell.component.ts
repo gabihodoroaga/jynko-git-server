@@ -33,7 +33,7 @@ import { YokoIconComponent } from '../../shared/ui/yoko-icon.component';
              routerLinkActive="e-nav-tab-active"
              data-testid="repo-tab-overview"
              class="e-nav-tab">
-            <app-yoko-icon name="book" [size]="14"></app-yoko-icon>
+            <app-yoko-icon name="book"></app-yoko-icon>
             <span>Overview</span>
           </a>
           <a [routerLink]="['/r', repo.owner, repo.name, 'code']"
@@ -41,25 +41,25 @@ import { YokoIconComponent } from '../../shared/ui/yoko-icon.component';
              routerLinkActive="e-nav-tab-active"
              data-testid="repo-tab-code"
              class="e-nav-tab">
-            <app-yoko-icon name="folder" [size]="14"></app-yoko-icon>
+            <app-yoko-icon name="folder"></app-yoko-icon>
             <span>Code</span>
           </a>
           <a [routerLink]="['/r', repo.owner, repo.name, 'pulls']"
              routerLinkActive="e-nav-tab-active"
              class="e-nav-tab">
-            <app-yoko-icon name="path" [size]="14"></app-yoko-icon>
+            <app-yoko-icon name="path"></app-yoko-icon>
             <span>Pull Requests</span>
           </a>
           <a [routerLink]="['/r', repo.owner, repo.name, 'compare']"
              routerLinkActive="e-nav-tab-active"
              class="e-nav-tab">
-            <app-yoko-icon name="arrowLeft" [size]="14"></app-yoko-icon>
+            <app-yoko-icon name="arrowLeft"></app-yoko-icon>
             <span>Compare Branches</span>
           </a>
           <a [routerLink]="['/r', repo.owner, repo.name, 'settings']"
              routerLinkActive="e-nav-tab-active"
              class="e-nav-tab">
-            <app-yoko-icon name="setting" [size]="14"></app-yoko-icon>
+            <app-yoko-icon name="setting"></app-yoko-icon>
             <span>Settings &amp; Governance</span>
           </a>
         </nav>

@@ -233,4 +233,11 @@ test('Editorial Swiss tokens, zero drop shadows, and Yoko Stroke icon registry a
   for (const key of ['search', 'plus', 'cross', 'check', 'clock', 'cloudAccept', 'copy', 'setting', 'user', 'warning', 'book', 'folder', 'file', 'document', 'arrowLeft', 'chevronDown', 'path', 'repeat', 'desktop']) {
     assert.ok(icons.includes(`${key}:`), `YOKO_ICONS missing ${key}`);
   }
+
+  const iconCmp = read('./shared/ui/yoko-icon.component.ts');
+  assert.match(iconCmp, /size = input<number>\(16\);/);
+  assert.match(iconCmp, /strokeWidth = input<number>\(2\);/);
+
+  const fileTree = read('./shared/components/file-tree.component.ts');
+  assert.equal(fileTree.includes('folderOpen'), false, 'file-tree should use single-contour folder icon');
 });

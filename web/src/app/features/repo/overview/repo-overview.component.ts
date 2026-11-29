@@ -38,7 +38,7 @@ import { YokoIconComponent } from '../../../shared/ui/yoko-icon.component';
                data-testid="overview-readme">
         <div class="px-3 sm:px-6 lg:px-8 py-2 bg-surface-sub border-b border-line-soft flex items-center justify-between gap-3 text-xs">
           <div class="flex items-center gap-2 min-w-0">
-            <app-yoko-icon name="document" [size]="15" class="text-ink-3"></app-yoko-icon>
+            <app-yoko-icon name="document" [size]="16" class="text-ink-2"></app-yoko-icon>
             <h2 id="readme-heading" class="font-semibold text-ink-1 font-mono truncate">{{ readmeName() }}</h2>
           </div>
           <a [routerLink]="codeCommands()"

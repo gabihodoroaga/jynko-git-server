@@ -14,7 +14,7 @@ import { YokoIconComponent } from '../../shared/ui/yoko-icon.component';
       <!-- Breadcrumb / Back Link -->
       <div>
         <a routerLink="/" class="inline-flex items-center space-x-1.5 text-xs font-medium text-ink-3 hover:text-ink-1 transition">
-          <app-yoko-icon name="arrowLeft" [size]="14"></app-yoko-icon>
+          <app-yoko-icon name="arrowLeft" [size]="16"></app-yoko-icon>
           <span>Back to repositories</span>
         </a>
       </div>
@@ -30,7 +30,7 @@ import { YokoIconComponent } from '../../shared/ui/yoko-icon.component';
 
         @if (createError()) {
           <div class="p-3 rounded-md bg-[#FFF5F5] border border-[#FAD1D1] text-xs text-[#C92A2A] flex items-start space-x-2">
-            <app-yoko-icon name="cross" [size]="14" class="mt-0.5 text-[#C92A2A]"></app-yoko-icon>
+            <app-yoko-icon name="cross" [size]="16" class="mt-0.5 text-[#C92A2A]"></app-yoko-icon>
             <div class="flex-1">{{ createError() }}</div>
           </div>
         }
@@ -139,7 +139,7 @@ import { YokoIconComponent } from '../../shared/ui/yoko-icon.component';
                 </svg>
                 <span>Creating repository…</span>
               } @else {
-                <app-yoko-icon name="plus" [size]="14"></app-yoko-icon>
+                <app-yoko-icon name="plus" [size]="16"></app-yoko-icon>
                 <span>Create repository</span>
               }
             </button>

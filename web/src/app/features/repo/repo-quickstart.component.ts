@@ -21,7 +21,7 @@ import { YokoIconComponent } from '../../shared/ui/yoko-icon.component';
                   (click)="setupMode.set('iap')"
                   [class.is-active]="setupMode() === 'iap'"
                   class="e-seg-btn">
-            <app-yoko-icon name="user" [size]="14"></app-yoko-icon>
+            <app-yoko-icon name="user" [size]="15"></app-yoko-icon>
             <span>GCP IAP Auth</span>
           </button>
           <button type="button"
@@ -39,7 +39,7 @@ import { YokoIconComponent } from '../../shared/ui/yoko-icon.component';
             <div class="flex items-center justify-between text-xs">
               <span class="font-semibold text-ink-1">1. Authenticate &amp; configure Git once</span>
               <button type="button" (click)="copySnippet(jynkoAuthCmd(), 'helper')" class="e-btn-row">
-                <app-yoko-icon [name]="copiedHelper() ? 'check' : 'copy'" [size]="13"></app-yoko-icon>
+                <app-yoko-icon [name]="copiedHelper() ? 'check' : 'copy'" [size]="14"></app-yoko-icon>
                 <span>{{ copiedHelper() ? 'Copied' : 'Copy commands' }}</span>
               </button>
             </div>
@@ -53,7 +53,7 @@ import { YokoIconComponent } from '../../shared/ui/yoko-icon.component';
             <div class="flex items-center justify-between text-xs">
               <span class="font-semibold text-ink-1">2. Create or clone a new repository</span>
               <button type="button" (click)="copySnippet(pushCommands(), 'push')" class="e-btn-row">
-                <app-yoko-icon [name]="copiedPush() ? 'check' : 'copy'" [size]="13"></app-yoko-icon>
+                <app-yoko-icon [name]="copiedPush() ? 'check' : 'copy'" [size]="14"></app-yoko-icon>
                 <span>{{ copiedPush() ? 'Copied' : 'Copy commands' }}</span>
               </button>
             </div>
@@ -64,7 +64,7 @@ import { YokoIconComponent } from '../../shared/ui/yoko-icon.component';
             <div class="flex items-center justify-between text-xs">
               <span class="font-semibold text-ink-1">3. Push an existing repository from the command line (add remote)</span>
               <button type="button" (click)="copySnippet(existingRepoCommands(), 'existing')" class="e-btn-row">
-                <app-yoko-icon [name]="copiedExisting() ? 'check' : 'copy'" [size]="13"></app-yoko-icon>
+                <app-yoko-icon [name]="copiedExisting() ? 'check' : 'copy'" [size]="14"></app-yoko-icon>
                 <span>{{ copiedExisting() ? 'Copied' : 'Copy commands' }}</span>
               </button>
             </div>
@@ -77,11 +77,11 @@ import { YokoIconComponent } from '../../shared/ui/yoko-icon.component';
           <div class="text-xs text-ink-2 bg-accent-wash border border-accent-line rounded-md p-3 space-y-1.5">
             <div class="flex items-center justify-between gap-2">
               <span class="font-medium text-ink-1 inline-flex items-center gap-1.5">
-                <app-yoko-icon name="info" [size]="14" class="text-accent-hover"></app-yoko-icon>
+                <app-yoko-icon name="info" [size]="16" class="text-accent-hover"></app-yoko-icon>
                 <span>One-off clone without global ~/.gitconfig setup:</span>
               </span>
               <button type="button" (click)="copySnippet(singleCloneCmd(), 'single')" class="e-btn-row shrink-0">
-                <app-yoko-icon [name]="copiedSingle() ? 'check' : 'copy'" [size]="13"></app-yoko-icon>
+                <app-yoko-icon [name]="copiedSingle() ? 'check' : 'copy'" [size]="14"></app-yoko-icon>
                 <span>{{ copiedSingle() ? 'Copied' : 'Copy command' }}</span>
               </button>
             </div>
@@ -94,7 +94,7 @@ import { YokoIconComponent } from '../../shared/ui/yoko-icon.component';
             <div class="flex items-center justify-between text-xs">
               <span class="font-semibold text-ink-1">1. Clone and push initial commit</span>
               <button type="button" (click)="copySnippet(standardPushCommands(), 'push')" class="e-btn-row">
-                <app-yoko-icon [name]="copiedPush() ? 'check' : 'copy'" [size]="13"></app-yoko-icon>
+                <app-yoko-icon [name]="copiedPush() ? 'check' : 'copy'" [size]="14"></app-yoko-icon>
                 <span>{{ copiedPush() ? 'Copied' : 'Copy commands' }}</span>
               </button>
             </div>
@@ -105,7 +105,7 @@ import { YokoIconComponent } from '../../shared/ui/yoko-icon.component';
             <div class="flex items-center justify-between text-xs">
               <span class="font-semibold text-ink-1">2. Or push an existing repository (add remote)</span>
               <button type="button" (click)="copySnippet(existingRepoCommands(), 'existing')" class="e-btn-row">
-                <app-yoko-icon [name]="copiedExisting() ? 'check' : 'copy'" [size]="13"></app-yoko-icon>
+                <app-yoko-icon [name]="copiedExisting() ? 'check' : 'copy'" [size]="14"></app-yoko-icon>
                 <span>{{ copiedExisting() ? 'Copied' : 'Copy commands' }}</span>
               </button>
             </div>

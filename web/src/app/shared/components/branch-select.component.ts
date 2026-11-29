@@ -53,7 +53,7 @@ export function sortBranchesDefaultFirst(branches: readonly BranchItem[]): Branc
             [class.max-w-[14.5rem]]="!fullWidth()"
             [class.sm:max-w-[18rem]]="!fullWidth()">
       <span class="inline-flex items-center gap-1.5 min-w-0">
-        <app-yoko-icon name="path" [size]="14" class="text-ink-3"></app-yoko-icon>
+        <app-yoko-icon name="path" [size]="16" class="text-ink-2"></app-yoko-icon>
         <span class="font-mono font-semibold text-ink-1 truncate">
           {{ selectedBranch()?.name || fallbackDisplayName() }}
         </span>
@@ -63,14 +63,14 @@ export function sortBranchesDefaultFirst(branches: readonly BranchItem[]): Branc
           </span>
         }
         @if (selectedBranch()?.isProtected) {
-          <app-yoko-icon name="warning" [size]="13" class="text-[#8C5A00]" title="Protected branch"></app-yoko-icon>
+          <app-yoko-icon name="warning" [size]="14" class="text-[#8C5A00]" title="Protected branch"></app-yoko-icon>
         }
       </span>
 
       <app-yoko-icon
         name="chevronDown"
         [size]="14"
-        class="text-ink-3 transition-transform duration-150"
+        class="text-ink-2 transition-transform duration-150"
         [class.rotate-180]="isOpen()"
       ></app-yoko-icon>
     </button>
@@ -135,7 +135,7 @@ export function sortBranchesDefaultFirst(branches: readonly BranchItem[]): Branc
                 <!-- Leading checkmark slot keeps all branch names aligned -->
                 <span class="w-4 h-4 inline-flex items-center justify-center shrink-0" aria-hidden="true">
                   @if (isSelected(b)) {
-                    <app-yoko-icon name="check" [size]="14" class="text-accent"></app-yoko-icon>
+                    <app-yoko-icon name="check" [size]="16" class="text-accent"></app-yoko-icon>
                   }
                 </span>
 
@@ -151,7 +151,7 @@ export function sortBranchesDefaultFirst(branches: readonly BranchItem[]): Branc
                   </span>
                 }
                 @if (b.isProtected) {
-                  <app-yoko-icon name="warning" [size]="12" class="text-[#8C5A00]" title="Protected branch"></app-yoko-icon>
+                  <app-yoko-icon name="warning" [size]="14" class="text-[#8C5A00]" title="Protected branch"></app-yoko-icon>
                 }
               </span>
 
