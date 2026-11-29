@@ -85,18 +85,19 @@ self.addEventListener('fetch', (event) => {
               <meta name="viewport" content="width=device-width, initial-scale=1">
               <title>Offline | jynko Git Server</title>
               <style>
-                body { font-family: ui-sans-serif, system-ui, -apple-system, sans-serif; display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; background-color: #f8fafc; color: #0f172a; text-align: center; padding: 1.5rem; }
-                .card { background: white; padding: 2rem; border-radius: 1rem; border: 1px solid #e2e8f0; max-width: 420px; box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.05); }
-                h1 { font-size: 1.25rem; font-weight: 700; margin-bottom: 0.5rem; }
-                p { color: #64748b; font-size: 0.875rem; line-height: 1.5; margin-bottom: 1.5rem; }
-                button { background: #0284c7; color: white; border: none; padding: 0.5rem 1.25rem; border-radius: 0.5rem; font-weight: 600; cursor: pointer; }
+                body { font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; background-color: #FFFFFF; color: #111827; text-align: center; padding: 1.5rem; font-size: 0.875rem; line-height: 1.5; }
+                .card { background: #FFFFFF; padding: 2rem; border-radius: 6px; border: 1px solid #D1D5DB; max-width: 420px; }
+                h1 { font-size: 1.25rem; font-weight: 600; letter-spacing: -0.025em; margin-bottom: 0.5rem; color: #111827; }
+                p { color: #4B5563; font-size: 0.875rem; line-height: 1.5; margin-bottom: 1.5rem; }
+                button { background: #3B5BDB; color: #FFFFFF; border: 1px solid #3B5BDB; padding: 0.5rem 1rem; min-block-size: 2.25rem; border-radius: 4px; font-weight: 600; font-size: 0.875rem; cursor: pointer; }
+                button:hover { background: #2B4EC7; border-color: #2B4EC7; }
               </style>
             </head>
             <body>
               <div class="card">
                 <h1>You're currently offline</h1>
                 <p>jynko Git Server requires a network connection to communicate with repositories. Check your connection and try again.</p>
-                <button onclick="window.location.reload()">Retry Connection</button>
+                <button onclick="window.location.reload()">Retry connection</button>
               </div>
             </body>
             </html>`,

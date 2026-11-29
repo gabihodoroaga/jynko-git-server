@@ -81,6 +81,7 @@ steps:
 
         IMAGE_URI="eu.gcr.io/${PROJECT_ID}/$${CLOUD_RUN_SERVICE}:$${IMAGE_SHA}"
         IMAGE_LATEST_URI="eu.gcr.io/${PROJECT_ID}/$${CLOUD_RUN_SERVICE}:latest"
+        IMAGE_CACHE_URI="eu.gcr.io/${PROJECT_ID}/$${CLOUD_RUN_SERVICE}:buildcache"
         RAW_BRANCH="${BRANCH_NAME}"
 
         cat > /workspace/.env.cloudbuild <<EOF
@@ -92,6 +93,7 @@ steps:
         IMAGE_SHA='$${IMAGE_SHA}'
         IMAGE_URI='$${IMAGE_URI}'
         IMAGE_LATEST_URI='$${IMAGE_LATEST_URI}'
+        IMAGE_CACHE_URI='$${IMAGE_CACHE_URI}'
         EOF
 
         echo "==> Resolved deployment configuration:"
@@ -103,24 +105,30 @@ steps:
         echo "    IAP Audience      : $${IAP_AUD}"
         echo "    Container Image   : $${IMAGE_URI}"
 
-  # 1. Run Go unit & integration tests
+  # 1. Run Go unit & integration tests (in parallel with docker-build)
   - name: 'golang:1.27-alpine'
     id: 'go-test'
+    waitFor: ['resolve-env']
     entrypoint: 'sh'
     args:
       - '-c'
       - 'apk add --no-cache git && go test ./...'
 
-  # 2. Build multi-stage container image (Angular SPA + Go Gin Server + native git + cross-platform jynko CLI downloads)
+  # 2. Build multi-stage container image with Buildx registry cache (Angular SPA + Go Gin Server + native git + cross-platform jynko CLI downloads)
   - name: 'gcr.io/cloud-builders/docker'
     id: 'docker-build'
+    waitFor: ['resolve-env']
     entrypoint: 'sh'
     args:
       - '-c'
       - |
         set -eu
         . /workspace/.env.cloudbuild
-        docker build \
+        docker buildx create --use --driver docker-container --name cb-builder || docker buildx use cb-builder
+        docker buildx build \
+          --load \
+          --cache-from="type=registry,ref=$${IMAGE_CACHE_URI}" \
+          --cache-to="type=registry,ref=$${IMAGE_CACHE_URI},mode=max" \
           --build-arg "COMMIT_SHA=$${IMAGE_SHA}" \
           --build-arg "DESKTOP_CLIENT_ID=${_DESKTOP_CLIENT_ID}" \
           --build-arg "DESKTOP_CLIENT_SECRET=${_DESKTOP_CLIENT_SECRET}" \
@@ -128,9 +136,10 @@ steps:
           -t "$${IMAGE_LATEST_URI}" \
           .
 
-  # 3. Push container image tags to Artifact Registry / Container Registry
+  # 3. Push container image tags to Artifact Registry / Container Registry (only after go-test and docker-build both pass)
   - name: 'gcr.io/cloud-builders/docker'
     id: 'docker-push'
+    waitFor: ['go-test', 'docker-build']
     entrypoint: 'sh'
     args:
       - '-c'
@@ -142,8 +151,9 @@ steps:
 
   # 4. Deploy to Google Cloud Run (Gen2 execution environment with 2Gi RAM for /tmp bare-repo cache)
   # Note: `--iap` on Cloud Run requires `gcloud beta`, and `--update-env-vars` preserves any out-of-band Cloud Run env vars.
-  - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk'
+  - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk:slim'
     id: 'cloud-run-deploy'
+    waitFor: ['docker-push']
     entrypoint: 'sh'
     args:
       - '-c'
@@ -187,3 +197,4 @@ substitutions:
 
 options:
   logging: CLOUD_LOGGING_ONLY
+  machineType: 'E2_HIGHCPU_8'

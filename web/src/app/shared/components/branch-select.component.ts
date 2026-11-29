@@ -10,6 +10,7 @@ import {
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { BranchItem } from '../../core/models/api.models';
+import { YokoIconComponent } from '../ui/yoko-icon.component';
 
 let nextBranchSelectInstanceId = 0;
 
@@ -29,7 +30,7 @@ export function sortBranchesDefaultFirst(branches: readonly BranchItem[]): Branc
 @Component({
   selector: 'app-branch-select',
   standalone: true,
-  imports: [CommonModule],
+  imports: [CommonModule, YokoIconComponent],
   host: {
     '[class.block]': 'fullWidth()',
     '[class.w-full]': 'fullWidth()',
@@ -46,36 +47,32 @@ export function sortBranchesDefaultFirst(branches: readonly BranchItem[]): Branc
             [disabled]="disabled() || orderedBranches().length === 0"
             (click)="toggleDropdown($event)"
             (keydown)="onTriggerKeydown($event)"
-            class="branch-select-trigger min-h-8 px-2.5 sm:px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 disabled:opacity-60 border border-slate-300 text-slate-900 text-xs shadow-2xs transition cursor-pointer inline-flex items-center justify-between gap-2"
+            class="branch-select-trigger min-h-9 px-2.5 sm:px-3 py-1.5 rounded-md bg-white hover:bg-surface-sub disabled:opacity-60 border border-line text-ink-1 text-xs transition cursor-pointer inline-flex items-center justify-between gap-2"
             [class.w-full]="fullWidth()"
             [class.min-w-[9.25rem]]="!fullWidth()"
             [class.max-w-[14.5rem]]="!fullWidth()"
             [class.sm:max-w-[18rem]]="!fullWidth()">
       <span class="inline-flex items-center gap-1.5 min-w-0">
-        <!-- Git Branch Icon -->
-        <svg aria-hidden="true" class="w-3.5 h-3.5 text-slate-500 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                d="M7 7a2 2 0 100-4 2 2 0 000 4zm0 0v10m0 0a2 2 0 100 4 2 2 0 000-4zm10-6a2 2 0 100-4 2 2 0 000 4zm0 0v1a4 4 0 01-4 4H7"></path>
-        </svg>
-        <span class="code-font font-semibold text-slate-900 truncate">
+        <app-yoko-icon name="path" [size]="16" class="text-ink-2"></app-yoko-icon>
+        <span class="font-mono font-semibold text-ink-1 truncate">
           {{ selectedBranch()?.name || fallbackDisplayName() }}
         </span>
         @if (selectedBranch()?.isDefault) {
-          <span class="px-1.5 py-0.2 text-[10px] rounded-full bg-sky-50 text-sky-700 border border-sky-200 font-sans font-semibold shrink-0">
+          <span class="e-pill e-pill-accent text-[11px] shrink-0">
             default
           </span>
         }
         @if (selectedBranch()?.isProtected) {
-          <svg aria-label="protected" role="img" class="w-3 h-3 text-amber-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><title>Protected branch</title><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path></svg>
+          <app-yoko-icon name="warning" [size]="14" class="text-[#8C5A00]" title="Protected branch"></app-yoko-icon>
         }
       </span>
 
-      <svg aria-hidden="true"
-           class="w-3.5 h-3.5 text-slate-400 shrink-0 transition-transform duration-150"
-           [class.rotate-180]="isOpen()"
-           fill="none" stroke="currentColor" viewBox="0 0 24 24">
-        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path>
-      </svg>
+      <app-yoko-icon
+        name="chevronDown"
+        [size]="14"
+        class="text-ink-2 transition-transform duration-150"
+        [class.rotate-180]="isOpen()"
+      ></app-yoko-icon>
     </button>
 
     <!-- Immediately follows trigger; rendered in browser top-layer via Popover API -->
@@ -84,18 +81,18 @@ export function sortBranchesDefaultFirst(branches: readonly BranchItem[]): Branc
          [attr.popover]="'auto'"
          (toggle)="onPopoverToggle($event)"
          (keydown)="onPopoverKeydown($event)"
-         class="branch-select-popover w-72 sm:w-80 max-w-[calc(100vw-1rem)] rounded-xl border border-slate-200 bg-white shadow-xl p-0 text-slate-900 z-50 overflow-hidden">
+         class="branch-select-popover w-72 sm:w-80 max-w-[calc(100vw-1rem)] rounded-lg border border-line bg-white p-0 text-ink-1 z-50 overflow-hidden">
       <!-- Dropdown Header -->
-      <div class="px-3 py-2 bg-slate-50/90 border-b border-slate-200 flex items-center justify-between gap-2">
-        <span class="text-[11px] font-semibold text-slate-700">{{ headerLabel() }}</span>
-        <span class="text-[10px] font-medium text-slate-500">
+      <div class="px-3 py-2 bg-surface-sub border-b border-line-soft flex items-center justify-between gap-2">
+        <span class="text-xs font-semibold text-ink-1">{{ headerLabel() }}</span>
+        <span class="text-[11px] font-medium text-ink-3">
           {{ orderedBranches().length }} {{ orderedBranches().length === 1 ? 'branch' : 'branches' }}
         </span>
       </div>
 
       <!-- Search Filter (shown automatically when repository has > 5 branches) -->
       @if (showFilter()) {
-        <search class="p-2 border-b border-slate-100 bg-white">
+        <search class="p-2 border-b border-line-soft bg-white">
           <label [for]="filterInputId" class="sr-only">Filter branches</label>
           <input #filterInput
                  [id]="filterInputId"
@@ -108,7 +105,7 @@ export function sortBranchesDefaultFirst(branches: readonly BranchItem[]): Branc
                  [value]="filterQuery()"
                  (input)="onFilterInput($event)"
                  (keydown)="onFilterKeydown($event)"
-                 class="branch-select-filter w-full min-h-8 px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-900 code-font" />
+                 class="branch-select-filter e-input text-xs font-mono" />
         </search>
       }
 
@@ -117,10 +114,10 @@ export function sortBranchesDefaultFirst(branches: readonly BranchItem[]): Branc
            [id]="listboxId"
            role="listbox"
            [attr.aria-labelledby]="ariaLabelledBy() || resolvedButtonId()"
-           class="max-h-68 overflow-y-auto p-1 divide-y divide-slate-100/70">
+           class="max-h-68 overflow-y-auto p-1 divide-y divide-line-soft">
         @if (filteredBranches().length === 0) {
-          <div class="px-3 py-4 text-center text-xs text-slate-500">
-            No branches matching <code class="code-font text-slate-700">{{ filterQuery() }}</code>
+          <div class="px-3 py-4 text-center text-xs text-ink-3">
+            No branches matching <code class="font-mono text-ink-1">{{ filterQuery() }}</code>
           </div>
         } @else {
           @for (b of filteredBranches(); track b.refName) {
@@ -129,40 +126,37 @@ export function sortBranchesDefaultFirst(branches: readonly BranchItem[]): Branc
                     [attr.data-branch-option]="optionValue(b)"
                     [attr.aria-selected]="isSelected(b)"
                     (click)="selectBranch(b, $event)"
-                    class="branch-select-option w-full min-h-9 px-2.5 py-2 rounded-lg text-left text-xs flex items-center justify-between gap-2 transition cursor-pointer"
-                    [class.bg-sky-50]="isSelected(b)"
-                    [class.text-sky-950]="isSelected(b)"
-                    [class.hover:bg-sky-100]="isSelected(b)"
-                    [class.text-slate-700]="!isSelected(b)"
-                    [class.hover:bg-slate-100]="!isSelected(b)">
+                    class="branch-select-option w-full min-h-9 px-2.5 py-2 rounded-md text-left text-xs flex items-center justify-between gap-2 transition cursor-pointer"
+                    [class.bg-accent-wash]="isSelected(b)"
+                    [class.text-accent-hover]="isSelected(b)"
+                    [class.text-ink-2]="!isSelected(b)"
+                    [class.hover:bg-surface-sub]="!isSelected(b)">
               <span class="inline-flex items-center gap-2 min-w-0">
                 <!-- Leading checkmark slot keeps all branch names aligned -->
                 <span class="w-4 h-4 inline-flex items-center justify-center shrink-0" aria-hidden="true">
                   @if (isSelected(b)) {
-                    <svg class="w-3.5 h-3.5 text-sky-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"></path>
-                    </svg>
+                    <app-yoko-icon name="check" [size]="16" class="text-accent"></app-yoko-icon>
                   }
                 </span>
 
-                <span class="code-font truncate"
+                <span class="font-mono truncate"
                       [class.font-semibold]="isSelected(b) || b.isDefault"
                       [class.font-medium]="!isSelected(b) && !b.isDefault">
                   {{ b.name }}
                 </span>
 
                 @if (b.isDefault) {
-                  <span class="px-1.5 py-0.2 text-[10px] rounded-full bg-sky-100/80 text-sky-800 border border-sky-200 font-sans font-semibold shrink-0">
+                  <span class="e-pill e-pill-accent text-[11px] shrink-0">
                     default
                   </span>
                 }
                 @if (b.isProtected) {
-                  <svg aria-label="protected" role="img" class="w-3 h-3 text-amber-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><title>Protected branch</title><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path></svg>
+                  <app-yoko-icon name="warning" [size]="14" class="text-[#8C5A00]" title="Protected branch"></app-yoko-icon>
                 }
               </span>
 
               @if (b.sha) {
-                <span class="code-font text-[11px] text-slate-400 shrink-0">
+                <span class="font-mono text-[11px] text-ink-3 shrink-0">
                   {{ b.sha.slice(0, 7) }}
                 </span>
               }

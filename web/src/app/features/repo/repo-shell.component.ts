@@ -4,6 +4,7 @@ import { ActivatedRoute, IsActiveMatchOptions, NavigationEnd, Router, RouterLink
 import { filter, map } from 'rxjs';
 import { RepoContextService } from '../../core/services/repo-context.service';
 import { isFlushRepoSection, parseRepoRoute } from '../../shared/utils/app-breadcrumbs';
+import { YokoIconComponent } from '../../shared/ui/yoko-icon.component';
 
 /**
  * Repository page shell (GITS-14).
@@ -15,46 +16,51 @@ import { isFlushRepoSection, parseRepoRoute } from '../../shared/utils/app-bread
 @Component({
   selector: 'app-repo-shell',
   standalone: true,
-  imports: [RouterOutlet, RouterLink, RouterLinkActive],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, YokoIconComponent],
   host: { class: 'block' },
   template: `
     @if (ctx.error()) {
-      <div class="px-3 sm:px-6 lg:px-8 py-2 bg-rose-50 border-b border-rose-200 text-xs text-rose-700">
+      <div class="px-3 sm:px-6 lg:px-8 py-2 bg-[#FFF5F5] border-b border-[#FAD1D1] text-xs text-[#C92A2A]">
         {{ ctx.error() }}
       </div>
     } @else {
       @if (ctx.repository(); as repo) {
         <!-- Instant Sub-Navigation Tabs (Horizontal swipeable on mobile) -->
         <nav aria-label="Repository" data-testid="repo-tabs"
-             class="bg-white border-b border-slate-200 px-3 sm:px-6 lg:px-8 h-11 flex items-center space-x-1 overflow-x-auto scrollbar-none text-xs sm:text-sm">
+             class="bg-white border-b border-line-soft px-3 sm:px-6 lg:px-8 h-11 flex items-center space-x-1 overflow-x-auto scrollbar-none text-xs sm:text-sm">
           <a [routerLink]="['/r', repo.owner, repo.name]"
              [routerLinkActiveOptions]="overviewTabActiveOptions"
-             routerLinkActive="bg-sky-50 text-sky-700 border-sky-200 font-semibold"
+             routerLinkActive="e-nav-tab-active"
              data-testid="repo-tab-overview"
-             class="whitespace-nowrap px-3 sm:px-3.5 py-1 rounded-md border border-transparent text-slate-600 hover:text-slate-900 hover:bg-slate-50 transition">
-            Overview
+             class="e-nav-tab">
+            <app-yoko-icon name="book"></app-yoko-icon>
+            <span>Overview</span>
           </a>
           <a [routerLink]="['/r', repo.owner, repo.name, 'code']"
              [routerLinkActiveOptions]="codeTabActiveOptions"
-             routerLinkActive="bg-sky-50 text-sky-700 border-sky-200 font-semibold"
+             routerLinkActive="e-nav-tab-active"
              data-testid="repo-tab-code"
-             class="whitespace-nowrap px-3 sm:px-3.5 py-1 rounded-md border border-transparent text-slate-600 hover:text-slate-900 hover:bg-slate-50 transition">
-            Code
+             class="e-nav-tab">
+            <app-yoko-icon name="folder"></app-yoko-icon>
+            <span>Code</span>
           </a>
           <a [routerLink]="['/r', repo.owner, repo.name, 'pulls']"
-             routerLinkActive="bg-sky-50 text-sky-700 border-sky-200 font-semibold"
-             class="whitespace-nowrap px-3 sm:px-3.5 py-1 rounded-md border border-transparent text-slate-600 hover:text-slate-900 hover:bg-slate-50 transition">
-            Pull Requests
+             routerLinkActive="e-nav-tab-active"
+             class="e-nav-tab">
+            <app-yoko-icon name="path"></app-yoko-icon>
+            <span>Pull Requests</span>
           </a>
           <a [routerLink]="['/r', repo.owner, repo.name, 'compare']"
-             routerLinkActive="bg-sky-50 text-sky-700 border-sky-200 font-semibold"
-             class="whitespace-nowrap px-3 sm:px-3.5 py-1 rounded-md border border-transparent text-slate-600 hover:text-slate-900 hover:bg-slate-50 transition">
-            Compare Branches
+             routerLinkActive="e-nav-tab-active"
+             class="e-nav-tab">
+            <app-yoko-icon name="arrowLeft"></app-yoko-icon>
+            <span>Compare Branches</span>
           </a>
           <a [routerLink]="['/r', repo.owner, repo.name, 'settings']"
-             routerLinkActive="bg-sky-50 text-sky-700 border-sky-200 font-semibold"
-             class="whitespace-nowrap px-3 sm:px-3.5 py-1 rounded-md border border-transparent text-slate-600 hover:text-slate-900 hover:bg-slate-50 transition">
-            Settings &amp; Governance
+             routerLinkActive="e-nav-tab-active"
+             class="e-nav-tab">
+            <app-yoko-icon name="setting"></app-yoko-icon>
+            <span>Settings &amp; Governance</span>
           </a>
         </nav>
 
@@ -62,8 +68,8 @@ import { isFlushRepoSection, parseRepoRoute } from '../../shared/utils/app-bread
           <router-outlet></router-outlet>
         </div>
       } @else {
-        <div class="px-3 sm:px-6 lg:px-8 py-2 bg-white border-b border-slate-200 text-xs text-slate-500">
-          Loading repository...
+        <div class="px-3 sm:px-6 lg:px-8 py-2 bg-white border-b border-line-soft text-xs text-ink-3">
+          Loading repository…
         </div>
       }
     }
