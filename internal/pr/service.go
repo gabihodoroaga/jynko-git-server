@@ -36,6 +36,10 @@ type MergeReadiness struct {
 	CodeOwnersSatisfied bool                            `json:"codeOwnersSatisfied"`
 	CanMerge            bool                            `json:"canMerge"`
 	BlockedReasons      []string                        `json:"blockedReasons,omitempty"`
+
+	// mergeTree is the live merge-tree result (open PRs only), kept to build conflict details.
+	mergeTree       *gitserver.MergeTreeResult
+	mergeTreeSource string
 }
 
 // PRDetails bundles a PullRequest with its commits, structured diff, reviews, comments, and merge readiness.
@@ -48,6 +52,8 @@ type PRDetails struct {
 	AllComments     []*store.PRComment     `json:"allComments"`
 	GeneralComments []*store.PRComment     `json:"generalComments"`
 	Readiness       MergeReadiness         `json:"readiness"`
+	// Conflicts lists the conflicted files with their conflict regions (GITS-26); empty when mergeable.
+	Conflicts []ConflictFile `json:"conflicts"`
 }
 
 // CreatePRInput holds the parameters for opening a new Pull Request.
@@ -224,6 +230,13 @@ func (s *Service) GetPullRequestDetails(ctx context.Context, repoID string, numb
 		readiness.CodeOwnersEval.Groups = []governance.CodeOwnerGroupStatus{}
 	}
 
+	conflicts := []ConflictFile{}
+	if pr.Status == store.PRStatusOpen && readiness.HasConflicts && readiness.mergeTree != nil {
+		conflicts = BuildConflictFiles(ctx, repoDir, readiness.mergeTree,
+			pr.TargetBranch, readiness.mergeTreeSource,
+			strings.TrimPrefix(pr.TargetBranch, "refs/heads/"), strings.TrimPrefix(pr.SourceBranch, "refs/heads/"))
+	}
+
 	return &PRDetails{
 		PullRequest:     pr,
 		Repository:      repo,
@@ -233,6 +246,7 @@ func (s *Service) GetPullRequestDetails(ctx context.Context, repoID string, numb
 		AllComments:     comments,
 		GeneralComments: generalComments,
 		Readiness:       readiness,
+		Conflicts:       conflicts,
 	}, nil
 }
 
@@ -645,6 +659,8 @@ func (s *Service) evaluateMergeReadiness(ctx context.Context, repoID, repoDir st
 		if err == nil {
 			readiness.HasConflicts = mergeRes.HasConflicts
 			readiness.ConflictFiles = mergeRes.ConflictFiles
+			readiness.mergeTree = mergeRes
+			readiness.mergeTreeSource = sourceTarget
 		} else {
 			readiness.HasConflicts = pr.HasConflicts
 		}
