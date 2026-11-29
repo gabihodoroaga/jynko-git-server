@@ -12,7 +12,7 @@ import { YokoIconComponent } from '../../../shared/ui/yoko-icon.component';
   template: `
     <div>
       <!-- Status Tabs & New PR Button -->
-      <div class="bg-white border-b border-line-soft px-3 sm:px-6 lg:px-8 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+      <div class="bg-white border-b border-line-soft px-3 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
         <div class="e-seg overflow-x-auto">
           <button type="button" (click)="setStatus('open')"
                   [attr.aria-pressed]="statusFilter() === 'open'"
@@ -48,18 +48,18 @@ import { YokoIconComponent } from '../../../shared/ui/yoko-icon.component';
       </div>
 
       @if (loading()) {
-        <div class="bg-white border-b border-line-soft px-3 sm:px-6 lg:px-8 py-3 text-xs text-ink-3">
+        <div class="bg-white border-b border-line-soft px-3 py-3 text-xs text-ink-3">
           Loading pull requests…
         </div>
       } @else if (pulls().length === 0) {
-        <div class="bg-white border-b border-line-soft px-3 sm:px-6 lg:px-8 py-3 space-y-0.5">
+        <div class="bg-white border-b border-line-soft px-3 py-3 space-y-0.5">
           <div class="text-ink-1 font-medium text-sm">No {{ statusFilter() }} pull requests</div>
           <p class="text-xs text-ink-3">Compare two branches to open a new pull request.</p>
         </div>
       } @else {
         <div class="bg-white border-b border-line-soft divide-y divide-line-soft">
           @for (pr of pulls(); track pr.number) {
-            <div class="px-3 sm:px-6 lg:px-8 py-2.5 hover:bg-surface-sub transition flex flex-col sm:flex-row sm:items-start justify-between gap-1.5 sm:gap-4">
+            <div class="px-3 py-2.5 hover:bg-surface-sub transition flex flex-col sm:flex-row sm:items-start justify-between gap-1.5 sm:gap-4">
               <div class="space-y-1 min-w-0">
                 <div class="flex items-center flex-wrap gap-2">
                   <span class="e-pill text-[11px] shrink-0"

@@ -70,29 +70,6 @@ ALLOW_DEV_AUTH=true DEV_USER_EMAIL=admin@company.com go run ./cmd/server
 
 ---
 
-## Firestore Collection Migration Tool
-
-To recursively copy documents and all nested subcollections (`refs`, `collaborators`, `branch_protections`, `settings`, `webhooks`, `pull_requests`, `reviews`, `comments`) from an existing collection to a prefixed collection:
-
-```bash
-# Dry run preview
-go run ./cmd/migrate-collection \
-  -project=YOUR_GCP_PROJECT_ID \
-  -database="(default)" \
-  -from=repositories \
-  -to=jg-dev-repositories \
-  -dry-run
-
-# Execute recursive copy
-go run ./cmd/migrate-collection \
-  -project=YOUR_GCP_PROJECT_ID \
-  -database="(default)" \
-  -from=repositories \
-  -to=jg-dev-repositories
-```
-
----
-
 ## Deploying to Google Cloud Run
 
 ### Using the Deployment Script (`scripts/deploy-cloudrun.sh`)

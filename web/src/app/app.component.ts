@@ -37,7 +37,7 @@ import { YokoIconComponent } from './shared/ui/yoko-icon.component';
     <!-- Session Expired Alert Banner (IAP / OIDC 401 Detection) -->
     @if (auth.sessionExpired()) {
       <div role="alert"
-           class="bg-[#FFF5F5] border-b border-[#FAD1D1] px-3 sm:px-6 lg:px-8 py-2.5 text-xs text-[#C92A2A]">
+           class="bg-[#FFF5F5] border-b border-[#FAD1D1] px-3 py-2.5 text-xs text-[#C92A2A]">
         <div class="w-full flex flex-wrap items-center justify-between gap-2.5">
           <div class="flex items-center space-x-2 min-w-0">
             <app-yoko-icon name="warning" [size]="16" class="text-[#C92A2A]"></app-yoko-icon>
@@ -78,7 +78,7 @@ import { YokoIconComponent } from './shared/ui/yoko-icon.component';
     <!-- Top Inline Update Notification Banner -->
     @if (pwa.updateAvailable()) {
       <div role="region" aria-label="Application update notification"
-           class="bg-accent-wash border-b border-accent-line px-3 sm:px-6 lg:px-8 py-2 text-xs text-ink-1">
+           class="bg-accent-wash border-b border-accent-line px-3 py-2 text-xs text-ink-1">
         <div class="w-full flex flex-wrap items-center justify-between gap-2.5">
           <div class="flex items-center space-x-2 min-w-0">
             <span class="inline-flex h-2 w-2 rounded-full bg-accent shrink-0" aria-hidden="true"></span>
@@ -125,7 +125,7 @@ import { YokoIconComponent } from './shared/ui/yoko-icon.component';
 
     <!-- Sticky Mobile & Desktop Responsive Header -->
     <header class="border-b border-line bg-surface-bar sticky top-0 z-30 pt-[env(safe-area-inset-top)]">
-      <div class="w-full px-3 sm:px-6 lg:px-8 h-14 flex items-center justify-between gap-3">
+      <div class="w-full px-3 h-14 flex items-center justify-between gap-3">
         <!-- Logo, Title & Version Badge -->
         <div class="flex items-center space-x-2.5 sm:space-x-3.5 min-w-0">
           <a routerLink="/" (click)="mobileMenuOpen.set(false)"
@@ -426,7 +426,7 @@ import { YokoIconComponent } from './shared/ui/yoko-icon.component';
     <!-- GITS-14: repository pages render edge-to-edge so top bar, tabs, toolbar and panes stack without gaps -->
     <main class="flex-1 w-full min-w-0"
           data-testid="app-main"
-          [class]="activeRepo() || isHome() ? 'pb-[env(safe-area-inset-bottom)]' : 'px-3 sm:px-6 lg:px-8 py-4 sm:py-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))]'">
+          [class]="activeRepo() || isHome() ? 'pb-[env(safe-area-inset-bottom)]' : 'px-3 py-4 sm:py-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))]'">
       @if (auth.devSignedOut()) {
         <div class="max-w-md mx-auto my-10 bg-white rounded-lg border border-line p-6 sm:p-8 text-center space-y-5">
           <div class="w-12 h-12 mx-auto rounded-md bg-[#FFF9DB] border border-[#F3DF99] flex items-center justify-center text-[#8C5A00]">
