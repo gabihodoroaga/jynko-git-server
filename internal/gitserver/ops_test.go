@@ -142,6 +142,14 @@ func TestBareRepoPlumbingAndMergeTree(t *testing.T) {
 	if !conflictRes.HasConflicts {
 		t.Fatalf("expected HasConflicts == true, got %+v", conflictRes)
 	}
+	if len(conflictRes.Conflicts) != 1 || conflictRes.Conflicts[0].Path != "internal/app.go" ||
+		!conflictRes.Conflicts[0].InTarget || !conflictRes.Conflicts[0].InSource || conflictRes.Conflicts[0].Types[0] != "contents" {
+		t.Fatalf("expected structured conflict for internal/app.go, got %+v", conflictRes.Conflicts)
+	}
+	conflicted, err := ReadBlob(ctx, bareDir, conflictRes.TreeSHA, "internal/app.go")
+	if err != nil || !strings.Contains(string(conflicted), "<<<<<<< refs/heads/main") || !strings.Contains(string(conflicted), "conflict-v99") {
+		t.Fatalf("conflicted tree should hold the file with markers, err=%v content=%s", err, conflicted)
+	}
 }
 
 func runCmd(t *testing.T, dir string, name string, args ...string) {
@@ -292,5 +300,51 @@ func TestGitFlagInjectionAndInputValidation(t *testing.T) {
 		if _, err := ListTree(ctx, bareDir, "refs/heads/main", badPath); !errors.Is(err, ErrInvalidGitPath) {
 			t.Fatalf("ListTree(%q) expected ErrInvalidGitPath, got %v", badPath, err)
 		}
+	}
+}
+
+func TestParseMergeTreeZStructuredConflicts(t *testing.T) {
+	out := strings.Join([]string{
+		"af8e63bff45b7e6fd4f21c0e28aae3d4b23ed69e",
+		"100644 bdc955b7b2e610ad5a72302b139a2e6cb325519a 1\tbin.dat",
+		"100644 a903574af00b573ad9bdb2bccf8d93ed00c675de 2\tbin.dat",
+		"100644 8835708590a9afa236e1bbad18df9d23de82ccd3 3\tbin.dat",
+		"100644 2fa992c0b8b5c6acd2bdd4fa31de29d29799bdd5 1\tdir/del me.txt",
+		"100644 5ea2ed416fbd4a4cbe227b75fe255dd7fa6bd4d6 2\tdir/del me.txt",
+		"",
+		"1", "bin.dat", "CONFLICT (binary)", "warning: Cannot merge binary files: bin.dat (main vs. feat)\n",
+		"1", "bin.dat", "Auto-merging", "Auto-merging bin.dat\n",
+		"1", "bin.dat", "CONFLICT (contents)", "CONFLICT (content): Merge conflict in bin.dat\n",
+		"1", "dir/del me.txt", "CONFLICT (modify/delete)", "CONFLICT (modify/delete): dir/del me.txt deleted in feat and modified in main.\n",
+		"",
+	}, "\x00")
+	res := parseMergeTreeZ(out)
+	if res.TreeSHA != "af8e63bff45b7e6fd4f21c0e28aae3d4b23ed69e" {
+		t.Fatalf("tree = %q", res.TreeSHA)
+	}
+	if len(res.Conflicts) != 2 {
+		t.Fatalf("expected 2 conflicted paths, got %+v", res.Conflicts)
+	}
+	bin, del := res.Conflicts[0], res.Conflicts[1]
+	if bin.Path != "bin.dat" || !bin.InBase || !bin.InTarget || !bin.InSource {
+		t.Fatalf("bad bin entry: %+v", bin)
+	}
+	if strings.Join(bin.Types, ",") != "binary,contents" || len(bin.Messages) != 2 {
+		t.Fatalf("bad bin types/messages (Auto-merging must be skipped): %+v", bin)
+	}
+	if del.Path != "dir/del me.txt" || !del.InBase || !del.InTarget || del.InSource || del.Types[0] != "modify/delete" {
+		t.Fatalf("bad modify/delete entry: %+v", del)
+	}
+	// Backwards-compatible CONFLICT message list (the binary warning is not a CONFLICT line).
+	if len(res.ConflictFiles) != 2 || !strings.HasPrefix(res.ConflictFiles[0], "CONFLICT (content)") {
+		t.Fatalf("ConflictFiles = %v", res.ConflictFiles)
+	}
+	if strings.HasSuffix(res.ConflictFiles[0], "\n") {
+		t.Fatalf("messages must be trimmed")
+	}
+
+	clean := parseMergeTreeZ("a5b89b48b15ba7371f67a0bde65eb5cf54020f6f\x00")
+	if clean.TreeSHA != "a5b89b48b15ba7371f67a0bde65eb5cf54020f6f" || len(clean.Conflicts) != 0 || len(clean.ConflictFiles) != 0 {
+		t.Fatalf("clean parse = %+v", clean)
 	}
 }

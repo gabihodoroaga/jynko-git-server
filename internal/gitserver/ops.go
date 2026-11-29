@@ -39,10 +39,27 @@ type CommitInfo struct {
 
 // MergeTreeResult holds the outcome of `git merge-tree --write-tree`.
 type MergeTreeResult struct {
-	TreeSHA         string   `json:"treeSha"`
-	HasConflicts    bool     `json:"hasConflicts"`
-	ConflictFiles   []string `json:"conflictFiles,omitempty"`
-	ConflictDetails string   `json:"conflictDetails,omitempty"`
+	TreeSHA      string `json:"treeSha"`
+	HasConflicts bool   `json:"hasConflicts"`
+	// ConflictFiles holds the human-readable `CONFLICT (...)` messages (one per conflict).
+	ConflictFiles []string `json:"conflictFiles,omitempty"`
+	// ConflictDetails is the newline-joined list of all informational messages.
+	ConflictDetails string `json:"conflictDetails,omitempty"`
+	// Conflicts lists each conflicted path with the index stages present and its conflict messages (GITS-26).
+	Conflicts []MergeConflictEntry `json:"conflicts,omitempty"`
+}
+
+// MergeConflictEntry describes one conflicted path from `git merge-tree --write-tree -z`.
+// Stage 1 is the merge base, stage 2 the target ("ours") and stage 3 the source ("theirs").
+// The conflicted version of the file (with conflict markers for content conflicts) is stored
+// at Path inside MergeTreeResult.TreeSHA.
+type MergeConflictEntry struct {
+	Path     string   `json:"path"`
+	InBase   bool     `json:"inBase"`
+	InTarget bool     `json:"inTarget"`
+	InSource bool     `json:"inSource"`
+	Types    []string `json:"types,omitempty"`
+	Messages []string `json:"messages,omitempty"`
 }
 
 // ObjectSizeInfo holds size metadata for a Git object inspected during pre-receive checks.
@@ -783,7 +800,7 @@ func IsAncestor(ctx context.Context, repoDir, ancestorSHA, descendantSHA string)
 	return true, nil
 }
 
-// MergeTree runs a 3-way merge in a bare repository using `git merge-tree --write-tree`.
+// MergeTree runs a 3-way merge in a bare repository using `git merge-tree --write-tree -z`.
 func MergeTree(ctx context.Context, repoDir, targetRef, sourceRef string) (*MergeTreeResult, error) {
 	if err := ValidateGitRef(targetRef); err != nil {
 		return nil, err
@@ -791,7 +808,7 @@ func MergeTree(ctx context.Context, repoDir, targetRef, sourceRef string) (*Merg
 	if err := ValidateGitRef(sourceRef); err != nil {
 		return nil, err
 	}
-	cmd := exec.CommandContext(ctx, "git", "-C", repoDir, "merge-tree", "--write-tree", "--end-of-options", targetRef, sourceRef)
+	cmd := exec.CommandContext(ctx, "git", "-C", repoDir, "merge-tree", "--write-tree", "-z", "--end-of-options", targetRef, sourceRef)
 	if ctxEnv := GitEnvFromContext(ctx); len(ctxEnv) > 0 {
 		cmd.Env = append(os.Environ(), ctxEnv...)
 	}
@@ -800,39 +817,121 @@ func MergeTree(ctx context.Context, repoDir, targetRef, sourceRef string) (*Merg
 	cmd.Stderr = &stderr
 	err := cmd.Run()
 
-	outStr := strings.TrimSpace(stdout.String())
-	lines := strings.Split(outStr, "\n")
-
 	if err == nil {
-		treeSHA := ""
-		if len(lines) > 0 {
-			treeSHA = strings.TrimSpace(lines[0])
-		}
-		return &MergeTreeResult{
-			TreeSHA:      treeSHA,
-			HasConflicts: false,
-		}, nil
+		res := parseMergeTreeZ(stdout.String())
+		res.HasConflicts = false
+		return res, nil
 	}
 
 	var exitErr *exec.ExitError
 	if errors.As(err, &exitErr) && exitErr.ExitCode() == 1 {
 		// Exit code 1 indicates merge conflicts.
-		var conflictFiles []string
-		for _, line := range lines[1:] {
-			line = strings.TrimSpace(line)
-			if strings.HasPrefix(line, "CONFLICT ") {
-				conflictFiles = append(conflictFiles, line)
-			}
-		}
-		return &MergeTreeResult{
-			TreeSHA:         strings.TrimSpace(lines[0]),
-			HasConflicts:    true,
-			ConflictFiles:   conflictFiles,
-			ConflictDetails: outStr,
-		}, nil
+		res := parseMergeTreeZ(stdout.String())
+		res.HasConflicts = true
+		return res, nil
 	}
 
 	return nil, fmt.Errorf("git merge-tree --write-tree %s %s: %w (%s)", targetRef, sourceRef, err, strings.TrimSpace(stderr.String()))
+}
+
+// parseMergeTreeZ parses NUL-separated `git merge-tree --write-tree -z` output:
+//
+//	<tree>NUL
+//	(<mode> SP <oid> SP <stage> TAB <path>NUL)*  NUL
+//	(<n>NUL <path>NUL{n} <type>NUL <message>NUL)*
+func parseMergeTreeZ(out string) *MergeTreeResult {
+	tokens := strings.Split(out, "\x00")
+	res := &MergeTreeResult{}
+	if len(tokens) == 0 {
+		return res
+	}
+	res.TreeSHA = strings.TrimSpace(tokens[0])
+	i := 1
+
+	byPath := map[string]*MergeConflictEntry{}
+	var order []string
+	entry := func(p string) *MergeConflictEntry {
+		if e, ok := byPath[p]; ok {
+			return e
+		}
+		e := &MergeConflictEntry{Path: p}
+		byPath[p] = e
+		order = append(order, p)
+		return e
+	}
+
+	// Conflicted file info section, terminated by an empty token.
+	for ; i < len(tokens); i++ {
+		tok := tokens[i]
+		if tok == "" {
+			i++
+			break
+		}
+		tab := strings.IndexByte(tok, '\t')
+		if tab < 0 {
+			continue
+		}
+		fields := strings.Fields(tok[:tab])
+		if len(fields) != 3 {
+			continue
+		}
+		e := entry(tok[tab+1:])
+		switch fields[2] {
+		case "1":
+			e.InBase = true
+		case "2":
+			e.InTarget = true
+		case "3":
+			e.InSource = true
+		}
+	}
+
+	// Informational messages section.
+	var details []string
+	for i < len(tokens) {
+		n, convErr := strconv.Atoi(strings.TrimSpace(tokens[i]))
+		if convErr != nil || n < 0 || i+1+n+1 >= len(tokens) {
+			break
+		}
+		paths := tokens[i+1 : i+1+n]
+		msgType := tokens[i+1+n]
+		msg := strings.TrimRight(tokens[i+2+n], "\n")
+		i += n + 3
+
+		details = append(details, msg)
+		if !strings.HasPrefix(msgType, "CONFLICT") {
+			continue
+		}
+		if strings.HasPrefix(msg, "CONFLICT ") {
+			res.ConflictFiles = append(res.ConflictFiles, msg)
+		}
+		for _, p := range paths {
+			e := entry(p)
+			e.Types = appendUnique(e.Types, conflictTypeLabel(msgType))
+			e.Messages = appendUnique(e.Messages, msg)
+		}
+	}
+	res.ConflictDetails = strings.Join(details, "\n")
+	for _, p := range order {
+		res.Conflicts = append(res.Conflicts, *byPath[p])
+	}
+	return res
+}
+
+// conflictTypeLabel turns "CONFLICT (modify/delete)" into "modify/delete".
+func conflictTypeLabel(t string) string {
+	t = strings.TrimSpace(strings.TrimPrefix(t, "CONFLICT"))
+	t = strings.TrimSuffix(strings.TrimPrefix(t, "("), ")")
+	return strings.TrimSpace(t)
+}
+
+func appendUnique(list []string, v string) []string {
+	for _, x := range list {
+		if x == v {
+			return list
+		}
+	}
+	return append(list, v)
 }
 
 // CommitTree creates a new commit object from `treeSHA` and `parentSHAs` in a bare repository.

@@ -122,6 +122,7 @@ Because `web/src/index.html` loads Tailwind Play CDN (which injects unlayered pr
 - **Dialogs, Diffs & Markdown:**
   - `dialog`: `6px` radius, `1px solid #D1D5DB`, `box-shadow: none`, `rgba(17, 24, 39, 0.38)` backdrop.
   - `.diff-line-add` (`--ok-bg`), `.diff-line-del` (`--err-bg`), `.diff-line-hunk` (`--accent-wash`), `.diff-line-ctx` (`--bg`).
+  - Merge conflicts (GITS-26): `.conflict-line-target` (`--accent-wash`, base branch side), `.conflict-line-source` (`--ok-bg`, PR branch side), `.conflict-line-base` (`--bg-chip`, common ancestor), `.conflict-line-marker` (`--err-bg` / `--err-fg`, labelled side headers instead of raw `<<<<<<<` markers), `.conflict-line-context` (`--bg`).
   - `.markdown-body`: `-0.025em` headings, `#F3F4F6` inline code chips (`3px` radius), `#181C24` fenced code blocks (`6px` radius).
 
 ---
