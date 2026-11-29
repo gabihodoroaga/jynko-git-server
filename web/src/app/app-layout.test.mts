@@ -17,6 +17,13 @@ function classOf(source: string, tagRe: RegExp): string {
   return cls[1];
 }
 
+/**
+ * GITS-22: shared horizontal page gutter. It equals the top bar logo's top inset
+ * ((h-14 - h-8) / 2 = 12px = px-3) at every breakpoint, so the left margin matches the top margin.
+ */
+const GUTTER = 'px-3';
+const hasGutter = (cls: string) => new RegExp(`(^|\\s)${GUTTER}(\\s|$)`).test(cls);
+
 const WIDTH_CAP = /(^|\s)(max-w-(?!full\b|none\b)[\w-]+|container)(\s|$)/;
 
 test('app <main> spans the full page width', () => {
@@ -142,8 +149,8 @@ test('overview README renders edge-to-edge without card chrome or large padding'
   const ov = read('./features/repo/overview/repo-overview.component.ts');
   const section = ov.match(/<section class="([^"]*)"\s*aria-labelledby="readme-heading"/)![1];
   assert.doesNotMatch(section, /(^|\s)(rounded|shadow|border|m[xytblr]?-|p[xytblr]?-)/, `README section is a card: "${section}"`);
-  // GITS-17: the shared page gutter (px-3 sm:px-6 lg:px-8) is allowed; anything else stays compact.
-  const md = ov.match(/<app-markdown class="([^"]*)"/)![1].replace('px-3 sm:px-6 lg:px-8', '');
+  // GITS-17/GITS-22: the shared page gutter (px-3) is allowed; anything else stays compact.
+  const md = ov.match(/<app-markdown class="([^"]*)"/)![1].replace(GUTTER, '');
   assert.doesNotMatch(md, /(^|\s)(sm:)?p[xytblr]?-([4-9]|\d\d)/, `README markdown has large padding: "${md}"`);
   assert.doesNotMatch(ov, /rounded-xl|p-8|p-5/, 'no padded cards on the overview page');
 });
@@ -162,12 +169,11 @@ test('pull request, compare and settings pages have no card chrome, margins or l
 
 // GITS-17: main page polish.
 test('top bar, home toolbar and repo rows share the same horizontal gutter (left edges aligned)', () => {
-  const GUTTER = 'px-3 sm:px-6 lg:px-8';
   const header = headerOf(read('./app.component.ts'));
-  assert.ok(classOf(header, /<div\b[^>]*h-14[^>]*>/).includes(GUTTER), 'top bar gutter');
+  assert.ok(hasGutter(classOf(header, /<div\b[^>]*h-14[^>]*>/)), 'top bar gutter');
   const dash = read('./features/dashboard/dashboard.component.ts');
-  assert.ok(classOf(dash, /<div\b[^>]*data-testid="dashboard-toolbar"[^>]*>/).includes(GUTTER), 'toolbar gutter');
-  assert.ok(classOf(dash, /<li\b[^>]*data-testid="repo-row"[^>]*>/).includes(GUTTER), 'repo row gutter');
+  assert.ok(hasGutter(classOf(dash, /<div\b[^>]*data-testid="dashboard-toolbar"[^>]*>/)), 'toolbar gutter');
+  assert.ok(hasGutter(classOf(dash, /<li\b[^>]*data-testid="repo-row"[^>]*>/)), 'repo row gutter');
 });
 
 test('repo rows are full-width, taller, two-line, with visible dividers', () => {
@@ -193,7 +199,6 @@ test('repo action links are styled as buttons', () => {
 });
 
 test('every repository page uses the same left/right gutter as the top bar and home page (GITS-17)', () => {
-  const GUTTER = 'px-3 sm:px-6 lg:px-8';
   const files = {
     shell: './features/repo/repo-shell.component.ts',
     overview: './features/repo/overview/repo-overview.component.ts',
@@ -204,19 +209,19 @@ test('every repository page uses the same left/right gutter as the top bar and h
     settings: './features/repo/settings/repo-settings.component.ts'
   };
   const src = Object.fromEntries(Object.entries(files).map(([k, f]) => [k, read(f)]));
-  assert.ok(classOf(src.shell, /<nav\b[^>]*data-testid="repo-tabs"[^>]*>/).includes(GUTTER), 'tabs');
-  assert.ok(classOf(src.code, /<div\b[^>]*data-testid="code-toolbar"[^>]*>|<div class="[^"]*"\s*data-testid="code-toolbar"/).includes(GUTTER), 'code toolbar');
-  assert.ok(src.overview.match(/<app-markdown class="([^"]*)"/)![1].includes(GUTTER), 'README');
+  assert.ok(hasGutter(classOf(src.shell, /<nav\b[^>]*data-testid="repo-tabs"[^>]*>/)), 'tabs');
+  assert.ok(hasGutter(classOf(src.code, /<div\b[^>]*data-testid="code-toolbar"[^>]*>|<div class="[^"]*"\s*data-testid="code-toolbar"/)), 'code toolbar');
+  assert.ok(hasGutter(src.overview.match(/<app-markdown class="([^"]*)"/)![1]), 'README');
   const firstBar = (s: string) => s.match(/class="(bg-white border-b border-line-soft [^"]*)"/)![1];
-  assert.ok(firstBar(src.pulls).includes(GUTTER), 'PR list toolbar');
-  assert.ok(firstBar(src.pull).includes(GUTTER), 'PR detail header');
-  assert.ok(firstBar(src.compare).includes(GUTTER), 'compare toolbar');
+  assert.ok(hasGutter(firstBar(src.pulls)), 'PR list toolbar');
+  assert.ok(hasGutter(firstBar(src.pull)), 'PR detail header');
+  assert.ok(hasGutter(firstBar(src.compare)), 'compare toolbar');
   for (const m of src.settings.matchAll(/<div class="bg-white ([^"]*space-y-2)">/g)) {
-    assert.ok(m[1].includes(GUTTER), `settings section: ${m[1]}`);
+    assert.ok(hasGutter(m[1]), `settings section: ${m[1]}`);
   }
   for (const [k, s] of Object.entries(src)) {
-    // Section/bar containers must not fall back to the old narrow px-3/px-4 gutter.
-    const bad = s.match(/class="(?:bg-white border-b border-line-soft|bg-white) px-[34] py-[^"]*"/);
+    // Section/bar containers must not use a gutter other than the shared one.
+    const bad = s.match(/class="(?:bg-white border-b border-line-soft|bg-white) px-(?!3 )[\d.]+ py-[^"]*"/);
     assert.equal(bad, null, `${k}: ${bad?.[0]}`);
   }
 });
@@ -240,4 +245,57 @@ test('Editorial Swiss tokens, zero drop shadows, and Yoko Stroke icon registry a
 
   const fileTree = read('./shared/components/file-tree.component.ts');
   assert.equal(fileTree.includes('folderOpen'), false, 'file-tree should use single-contour folder icon');
+});
+
+// GITS-22: consistent margins.
+test('the page gutter is the same at every breakpoint and equals the top bar logo top inset', () => {
+  const header = headerOf(read('./app.component.ts'));
+  const bar = classOf(header, /<div\b[^>]*h-14[^>]*>/);
+  assert.ok(hasGutter(bar), `top bar gutter: "${bar}"`);
+  assert.match(header, /class="inline-flex items-center justify-center w-8 h-8 /, 'logo is h-8 inside the h-14 bar (12px top inset = px-3)');
+  const files = ['./app.component.ts', './features/dashboard/dashboard.component.ts',
+    './features/repo/repo-shell.component.ts', './features/repo/repo-quickstart.component.ts',
+    './features/repo/overview/repo-overview.component.ts', './features/repo/code-browser/code-browser.component.ts',
+    './features/repo/pulls/pulls-list.component.ts', './features/repo/pulls/pull-detail.component.ts',
+    './features/repo/compare/compare.component.ts', './features/repo/settings/repo-settings.component.ts'];
+  for (const f of files) {
+    const m = read(f).match(/(?:sm|md|lg|xl):p[lrx]-(?:6|8|\[[^\]]*rem\])/);
+    assert.equal(m, null, `${f}: breakpoint gutter override ${m?.[0]}`);
+  }
+});
+
+test('code browser directory listing keeps the page gutter on mobile', () => {
+  const code = read('./features/repo/code-browser/code-browser.component.ts');
+  assert.match(code, /<table class="[^"]*\bresponsive-data-table table-gutter\b[^"]*">/);
+  const styles = read('../styles.css');
+  const mobile = styles.slice(styles.indexOf('@media (max-width: 639px)'));
+  assert.match(mobile, /\.responsive-data-table\.table-gutter td\s*\{\s*padding-left:\s*0\.75rem !important;\s*padding-right:\s*0\.75rem !important;/);
+  const tree = classOf(code, /<div id="file-tree-body"[\s\S]*?>/);
+  assert.match(tree, /(^|\s)px-1\.5(\s|$)/, 'file tree keeps a left inset on mobile');
+});
+
+test('PR diff add-comment button is shown only on line hover (desktop) or selection (mobile)', () => {
+  const css = read('../styles.css').replace(/\/\*[\s\S]*?\*\//g, '');
+  const pull = read('./features/repo/pulls/pull-detail.component.ts');
+
+  // Template: rows carry the selection state and the button carries the hook class.
+  assert.match(pull, /class="inline-comment-btn\b/, 'add-comment button must use .inline-comment-btn');
+  assert.match(pull, /\[class\.is-selected\]="isLineSelected\(/, 'diff rows must toggle .is-selected');
+  assert.match(pull, /\(click\)="selectLine\(/, 'tapping a diff row must select the line');
+
+  // Hidden (and not tappable) by default.
+  const base = css.match(/(^|\n)\.inline-comment-btn\s*\{([^}]*)\}/);
+  assert.ok(base, '.inline-comment-btn base rule missing');
+  assert.match(base[2], /opacity:\s*0\s*;/);
+  assert.match(base[2], /pointer-events:\s*none\s*;/);
+
+  // Revealed on hover, only for devices with a real hover pointer.
+  assert.match(css,
+    /@media\s*\(hover:\s*hover\)\s*and\s*\(pointer:\s*fine\)\s*\{\s*\.diff-line-row:hover \.inline-comment-btn\s*\{[^}]*opacity:\s*1/,
+    'button must appear on row hover inside a (hover: hover) media query');
+
+  // Revealed when the line is selected (mobile tap) or keyboard-focused.
+  assert.match(css,
+    /\.diff-line-row\.is-selected \.inline-comment-btn,\s*\.inline-comment-btn:focus-visible\s*\{[^}]*opacity:\s*1[^}]*pointer-events:\s*auto/,
+    'button must appear for the selected line and on keyboard focus');
 });

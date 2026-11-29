@@ -14,7 +14,7 @@ import { YokoIconComponent } from '../../shared/ui/yoko-icon.component';
     <div class="w-full bg-white">
       <!-- GITS-15: toolbar holds only the search box, the visibility filter and the New menu -->
       <!-- GITS-17: same horizontal gutter as the top bar and repo rows, so their left edges line up -->
-      <div class="flex flex-wrap items-center gap-2 px-3 sm:px-6 lg:px-8 py-2.5 border-b border-line-soft bg-white" data-testid="dashboard-toolbar">
+      <div class="flex flex-wrap items-center gap-2 px-3 py-2.5 border-b border-line-soft bg-white" data-testid="dashboard-toolbar">
         <label for="repo-filter-input" class="sr-only">Filter repositories</label>
         <div class="relative flex-1 min-w-0 sm:flex-none sm:w-64">
           <app-yoko-icon name="search" [size]="16" class="text-ink-2 pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2"></app-yoko-icon>
@@ -84,9 +84,9 @@ import { YokoIconComponent } from '../../shared/ui/yoko-icon.component';
 
       <!-- GITS-15: repository list as edge-to-edge rows (no header), with all details and links per repo -->
       @if (loading()) {
-        <div class="px-3 sm:px-6 lg:px-8 py-4 text-xs text-ink-3 border-b border-line-soft">Loading repositories…</div>
+        <div class="px-3 py-4 text-xs text-ink-3 border-b border-line-soft">Loading repositories…</div>
       } @else if (filteredRepos().length === 0) {
-        <div class="px-3 sm:px-6 lg:px-8 py-4 text-xs text-ink-3 border-b border-line-soft" data-testid="dashboard-empty">
+        <div class="px-3 py-4 text-xs text-ink-3 border-b border-line-soft" data-testid="dashboard-empty">
           No matching repositories found.
           <a routerLink="/new" class="text-accent-hover hover:underline font-medium">Create one</a>
           or
@@ -96,7 +96,7 @@ import { YokoIconComponent } from '../../shared/ui/yoko-icon.component';
         <!-- GITS-17: full-width rows with visible dividers, two lines per repo and real buttons -->
         <ul class="w-full divide-y divide-line-soft border-b border-line-soft" data-testid="repo-list">
           @for (repo of filteredRepos(); track repo.id) {
-            <li class="w-full flex flex-col md:flex-row md:items-center gap-x-4 gap-y-2 px-3 sm:px-6 lg:px-8 py-3 text-xs hover:bg-surface-sub transition" data-testid="repo-row">
+            <li class="w-full flex flex-col md:flex-row md:items-center gap-x-4 gap-y-2 px-3 py-3 text-xs hover:bg-surface-sub transition" data-testid="repo-row">
               <div class="flex-1 min-w-0 space-y-1.5">
                 <!-- Line 1: name, badges and description -->
                 <div class="flex items-center flex-wrap gap-x-2 gap-y-1 min-w-0" data-testid="repo-line-1">

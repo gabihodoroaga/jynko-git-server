@@ -21,11 +21,11 @@ import { YokoIconComponent } from '../../../shared/ui/yoko-icon.component';
   host: { class: 'block' },
   template: `
     @if (loading()) {
-      <div class="bg-white border-b border-line-soft px-3 sm:px-6 lg:px-8 py-2.5 text-xs text-ink-3">
+      <div class="bg-white border-b border-line-soft px-3 py-2.5 text-xs text-ink-3">
         Loading overview…
       </div>
     } @else if (error()) {
-      <div role="alert" class="px-3 sm:px-6 lg:px-8 py-2.5 bg-[#FFF5F5] border-b border-[#FAD1D1] text-xs text-[#C92A2A]">
+      <div role="alert" class="px-3 py-2.5 bg-[#FFF5F5] border-b border-[#FAD1D1] text-xs text-[#C92A2A]">
         Failed to load the repository overview.
         <button type="button" (click)="reload()" class="underline cursor-pointer">Retry</button>
       </div>
@@ -36,7 +36,7 @@ import { YokoIconComponent } from '../../../shared/ui/yoko-icon.component';
       <section class="bg-white"
                aria-labelledby="readme-heading"
                data-testid="overview-readme">
-        <div class="px-3 sm:px-6 lg:px-8 py-2 bg-surface-sub border-b border-line-soft flex items-center justify-between gap-3 text-xs">
+        <div class="px-3 py-2 bg-surface-sub border-b border-line-soft flex items-center justify-between gap-3 text-xs">
           <div class="flex items-center gap-2 min-w-0">
             <app-yoko-icon name="document" [size]="16" class="text-ink-2"></app-yoko-icon>
             <h2 id="readme-heading" class="font-semibold text-ink-1 font-mono truncate">{{ readmeName() }}</h2>
@@ -49,16 +49,16 @@ import { YokoIconComponent } from '../../../shared/ui/yoko-icon.component';
         </div>
         @if (readmeIsMarkdown()) {
           <!-- Rendered Markdown (sanitized; see MarkdownComponent) -->
-          <app-markdown class="block px-3 sm:px-6 lg:px-8 py-2"
+          <app-markdown class="block px-3 py-2"
                         data-testid="readme-markdown"
                         [source]="readmeContent()"
                         [linkContext]="readmeLinkContext()"></app-markdown>
         } @else {
-          <pre class="px-3 sm:px-6 lg:px-8 py-2 m-0 text-sm text-ink-1 whitespace-pre-wrap font-sans leading-relaxed">{{ readmeContent() }}</pre>
+          <pre class="px-3 py-2 m-0 text-sm text-ink-1 whitespace-pre-wrap font-sans leading-relaxed">{{ readmeContent() }}</pre>
         }
       </section>
     } @else {
-      <div class="bg-white border-b border-line-soft px-3 sm:px-6 lg:px-8 py-4 space-y-2" data-testid="overview-no-readme">
+      <div class="bg-white border-b border-line-soft px-3 py-4 space-y-2" data-testid="overview-no-readme">
         <p class="text-sm text-ink-2">This repository does not have a README yet.</p>
         <p class="text-xs text-ink-3">Add a <code class="font-mono px-1.5 py-0.5 rounded-sm bg-surface-chip border border-line-soft text-ink-1">README.md</code> to the repository root to describe the project here.</p>
         <a [routerLink]="codeCommands()" [queryParams]="refQuery()"

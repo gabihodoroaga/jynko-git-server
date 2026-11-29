@@ -24,12 +24,12 @@ import { YokoIconComponent } from '../../../shared/ui/yoko-icon.component';
   imports: [CommonModule, FormsModule, BranchSelectComponent, YokoIconComponent],
   template: `
     @if (statusBanner()) {
-      <div class="px-3 sm:px-6 lg:px-8 py-2 bg-[#EBFBEE] border-b border-[#C7EFCF] text-xs text-[#2B8A3E] font-medium">
+      <div class="px-3 py-2 bg-[#EBFBEE] border-b border-[#C7EFCF] text-xs text-[#2B8A3E] font-medium">
         {{ statusBanner() }}
       </div>
     }
     @if (errorBanner()) {
-      <div class="px-3 sm:px-6 lg:px-8 py-2 bg-[#FFF5F5] border-b border-[#FAD1D1] text-xs text-[#C92A2A] font-medium">
+      <div class="px-3 py-2 bg-[#FFF5F5] border-b border-[#FAD1D1] text-xs text-[#C92A2A] font-medium">
         {{ errorBanner() }}
       </div>
     }
@@ -37,7 +37,7 @@ import { YokoIconComponent } from '../../../shared/ui/yoko-icon.component';
     @if (repo(); as r) {
       <div class="grid grid-cols-1 lg:grid-cols-2 gap-px bg-line-soft border-b border-line-soft">
         <!-- 1. General & Merge Strategy Settings -->
-        <div class="bg-white px-3 sm:px-6 lg:px-8 py-2 space-y-2">
+        <div class="bg-white px-3 py-2 space-y-2">
           <h2 class="text-sm font-semibold text-ink-1">1. General &amp; merge options</h2>
           <form (ngSubmit)="saveGeneral()" class="space-y-3 text-xs">
             <div>
@@ -94,7 +94,7 @@ import { YokoIconComponent } from '../../../shared/ui/yoko-icon.component';
         </div>
 
         <!-- 2. Collaborators & Fine-Grained RBAC -->
-        <div class="bg-white px-3 sm:px-6 lg:px-8 py-2 space-y-2">
+        <div class="bg-white px-3 py-2 space-y-2">
           <h2 class="text-sm font-semibold text-ink-1">2. Collaborators &amp; IAP RBAC</h2>
           <form (ngSubmit)="addCollaborator()" class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 text-xs">
             <input type="email" name="collabEmail" [(ngModel)]="newCollabEmail" required placeholder="engineer@company.com"
@@ -126,7 +126,7 @@ import { YokoIconComponent } from '../../../shared/ui/yoko-icon.component';
         </div>
 
         <!-- 3. Protected Branches & CODEOWNERS -->
-        <div class="bg-white px-3 sm:px-6 lg:px-8 py-2 space-y-2">
+        <div class="bg-white px-3 py-2 space-y-2">
           <h2 class="text-sm font-semibold text-ink-1">3. Protected branches &amp; CODEOWNERS</h2>
 
           <!-- Per-branch quick toggle (GITS-8): protected = no force-push, no deletion -->
@@ -233,7 +233,7 @@ import { YokoIconComponent } from '../../../shared/ui/yoko-icon.component';
         </div>
 
         <!-- 4. Built-in Pre-Receive Policy Hooks -->
-        <div class="bg-white px-3 sm:px-6 lg:px-8 py-2 space-y-2">
+        <div class="bg-white px-3 py-2 space-y-2">
           <h2 class="text-sm font-semibold text-ink-1">4. Pre-receive policy hooks</h2>
           <form (ngSubmit)="saveHooks()" class="space-y-3 text-xs">
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -264,7 +264,7 @@ import { YokoIconComponent } from '../../../shared/ui/yoko-icon.component';
         </div>
 
         <!-- 5. Outbound Async Webhooks -->
-        <div class="bg-white px-3 sm:px-6 lg:px-8 py-2 space-y-2">
+        <div class="bg-white px-3 py-2 space-y-2">
           <h2 class="text-sm font-semibold text-ink-1">5. Outbound webhooks (HMAC-SHA256)</h2>
           <form (ngSubmit)="createWebhook()" class="space-y-2.5 text-xs">
             <input type="url" name="whUrl" [(ngModel)]="newWebhookUrl" required placeholder="https://ci.example.com/webhook"
@@ -289,7 +289,7 @@ import { YokoIconComponent } from '../../../shared/ui/yoko-icon.component';
         </div>
 
         <!-- 6. CSR Pattern A Write-Through Mirror -->
-        <div class="bg-white px-3 sm:px-6 lg:px-8 py-2 space-y-2">
+        <div class="bg-white px-3 py-2 space-y-2">
           <div class="flex items-center justify-between">
             <h2 class="text-sm font-semibold text-ink-1">6. CSR write-through mirror</h2>
             @if (r.csrLastSyncStatus) {

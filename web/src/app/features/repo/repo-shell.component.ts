@@ -20,14 +20,14 @@ import { YokoIconComponent } from '../../shared/ui/yoko-icon.component';
   host: { class: 'block' },
   template: `
     @if (ctx.error()) {
-      <div class="px-3 sm:px-6 lg:px-8 py-2 bg-[#FFF5F5] border-b border-[#FAD1D1] text-xs text-[#C92A2A]">
+      <div class="px-3 py-2 bg-[#FFF5F5] border-b border-[#FAD1D1] text-xs text-[#C92A2A]">
         {{ ctx.error() }}
       </div>
     } @else {
       @if (ctx.repository(); as repo) {
         <!-- Instant Sub-Navigation Tabs (Horizontal swipeable on mobile) -->
         <nav aria-label="Repository" data-testid="repo-tabs"
-             class="bg-white border-b border-line-soft px-3 sm:px-6 lg:px-8 h-11 flex items-center space-x-1 overflow-x-auto scrollbar-none text-xs sm:text-sm">
+             class="bg-white border-b border-line-soft px-3 h-11 flex items-center space-x-1 overflow-x-auto scrollbar-none text-xs sm:text-sm">
           <a [routerLink]="['/r', repo.owner, repo.name]"
              [routerLinkActiveOptions]="overviewTabActiveOptions"
              routerLinkActive="e-nav-tab-active"
@@ -64,11 +64,11 @@ import { YokoIconComponent } from '../../shared/ui/yoko-icon.component';
           </a>
         </nav>
 
-        <div [class]="flush() ? '' : 'px-3 sm:px-6 lg:px-8 py-4 sm:py-6'" data-testid="repo-content">
+        <div [class]="flush() ? '' : 'px-3 py-4 sm:py-6'" data-testid="repo-content">
           <router-outlet></router-outlet>
         </div>
       } @else {
-        <div class="px-3 sm:px-6 lg:px-8 py-2 bg-white border-b border-line-soft text-xs text-ink-3">
+        <div class="px-3 py-2 bg-white border-b border-line-soft text-xs text-ink-3">
           Loading repository…
         </div>
       }

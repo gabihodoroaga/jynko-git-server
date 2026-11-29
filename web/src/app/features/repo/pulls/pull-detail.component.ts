@@ -27,14 +27,14 @@ import { YokoIconComponent } from '../../../shared/ui/yoko-icon.component';
   imports: [CommonModule, FormsModule, MarkdownComponent, YokoIconComponent],
   template: `
     @if (loading()) {
-      <div class="bg-white border-b border-line-soft px-3 sm:px-6 lg:px-8 py-2.5 text-xs text-ink-3">
+      <div class="bg-white border-b border-line-soft px-3 py-2.5 text-xs text-ink-3">
         Loading pull request details…
       </div>
     } @else {
       @if (details(); as d) {
       <div>
         <!-- PR Title & Status Header -->
-        <div class="bg-white border-b border-line-soft px-3 sm:px-6 lg:px-8 py-3 space-y-2">
+        <div class="bg-white border-b border-line-soft px-3 py-3 space-y-2">
           <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-2 sm:gap-4">
             <div class="space-y-1 min-w-0">
               <div class="flex items-center flex-wrap gap-2">
@@ -73,7 +73,7 @@ import { YokoIconComponent } from '../../../shared/ui/yoko-icon.component';
         </div>
 
         @if (actionError()) {
-          <div class="px-3 sm:px-6 lg:px-8 py-2 bg-[#FFF5F5] border-b border-[#FAD1D1] text-xs text-[#C92A2A]">
+          <div class="px-3 py-2 bg-[#FFF5F5] border-b border-[#FAD1D1] text-xs text-[#C92A2A]">
             {{ actionError() }}
           </div>
         }
@@ -81,7 +81,7 @@ import { YokoIconComponent } from '../../../shared/ui/yoko-icon.component';
         <!-- Merge Readiness, CODEOWNERS & Merge Execution Grid -->
         <div class="grid grid-cols-1 lg:grid-cols-3 gap-px bg-line-soft border-b border-line-soft">
           <!-- Left 2 Columns: Merge Readiness & CODEOWNERS -->
-          <div class="lg:col-span-2 bg-white px-3 sm:px-6 lg:px-8 py-3 space-y-2.5">
+          <div class="lg:col-span-2 bg-white px-3 py-3 space-y-2.5">
             <div class="flex items-center justify-between gap-2">
               <h2 class="text-sm font-semibold text-ink-1">Merge readiness &amp; governance checks</h2>
               @if (d.pullRequest.status === 'merged') {
@@ -188,7 +188,7 @@ import { YokoIconComponent } from '../../../shared/ui/yoko-icon.component';
           </div>
 
           <!-- Right Column: Submit Review -->
-          <div class="bg-white px-3 sm:px-6 lg:px-8 py-3 space-y-2.5">
+          <div class="bg-white px-3 py-3 space-y-2.5">
             <h2 class="text-sm font-semibold text-ink-1">Peer reviews</h2>
             @if (d.pullRequest.status === 'open') {
               <form (ngSubmit)="onSubmitReview()" class="space-y-3 text-xs">
@@ -237,7 +237,7 @@ import { YokoIconComponent } from '../../../shared/ui/yoko-icon.component';
 
         <!-- Unified Diff with Interactive Inline Commenting -->
         <div>
-          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs px-3 sm:px-6 lg:px-8 py-2 bg-surface-sub border-b border-line-soft">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs px-3 py-2 bg-surface-sub border-b border-line-soft">
             <span class="font-semibold text-ink-1">
               Files changed ({{ d.diff.totalFiles }} files:
               <span class="font-mono text-[#2B8A3E]">+{{ d.diff.totalAdditions }}</span> /
@@ -268,7 +268,7 @@ import { YokoIconComponent } from '../../../shared/ui/yoko-icon.component';
                  data-testid="diff-file"
                  [attr.data-viewed]="viewedPaths().has(file.displayPath)"
                  [attr.data-collapsed]="collapsedFiles().has(file.displayPath)">
-              <div class="px-3 sm:px-6 lg:px-8 py-2 flex items-center justify-between gap-2 text-xs"
+              <div class="px-3 py-2 flex items-center justify-between gap-2 text-xs"
                    [class]="collapsedFiles().has(file.displayPath) ? 'bg-surface-sub' : 'bg-surface-sub border-b border-line-soft'">
                 <button type="button" (click)="toggleFileCollapsed(file.displayPath)"
                         [attr.aria-expanded]="!collapsedFiles().has(file.displayPath)"
@@ -376,7 +376,7 @@ import { YokoIconComponent } from '../../../shared/ui/yoko-icon.component';
         </div>
 
         <!-- General Pull Request Discussion -->
-        <div class="bg-white border-b border-line-soft px-3 sm:px-6 lg:px-8 py-3 space-y-2.5">
+        <div class="bg-white border-b border-line-soft px-3 py-3 space-y-2.5">
           <h3 class="text-sm font-semibold text-ink-1">General discussion ({{ d.generalComments?.length || 0 }})</h3>
 
           @if (d.generalComments?.length) {

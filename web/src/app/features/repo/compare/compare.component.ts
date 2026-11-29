@@ -19,7 +19,7 @@ import { YokoIconComponent } from '../../../shared/ui/yoko-icon.component';
   template: `
     <div>
       <!-- Base & Head Branch Selector -->
-      <div class="bg-white border-b border-line-soft px-3 sm:px-6 lg:px-8 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-4">
+      <div class="bg-white border-b border-line-soft px-3 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-4">
         <div>
           <h2 class="text-base font-semibold text-ink-1">Compare branches &amp; open Pull Request</h2>
           <p class="text-xs text-ink-3">Select target (base) and source (head) branches to inspect commits and unified diffs</p>
@@ -52,22 +52,22 @@ import { YokoIconComponent } from '../../../shared/ui/yoko-icon.component';
       </div>
 
       @if (compareError()) {
-        <div role="alert" class="px-3 sm:px-6 lg:px-8 py-2 bg-[#FFF5F5] border-b border-[#FAD1D1] text-xs text-[#C92A2A]">
+        <div role="alert" class="px-3 py-2 bg-[#FFF5F5] border-b border-[#FAD1D1] text-xs text-[#C92A2A]">
           {{ compareError() }}
         </div>
       }
 
       @if (loading()) {
-        <div class="bg-white border-b border-line-soft px-3 sm:px-6 lg:px-8 py-2.5 text-xs text-ink-3">
+        <div class="bg-white border-b border-line-soft px-3 py-2.5 text-xs text-ink-3">
           Loading branch comparison…
         </div>
       } @else if (!baseBranch() || baseBranch() === headBranch()) {
-        <div class="bg-white border-b border-line-soft px-3 sm:px-6 lg:px-8 py-2.5 text-xs text-ink-3">
+        <div class="bg-white border-b border-line-soft px-3 py-2.5 text-xs text-ink-3">
           Choose two different branches above to compare commits and file diffs.
         </div>
       } @else {
         <!-- Create Pull Request Form -->
-        <div class="bg-white border-b border-line-soft px-3 sm:px-6 lg:px-8 py-3 space-y-2.5">
+        <div class="bg-white border-b border-line-soft px-3 py-3 space-y-2.5">
           <div class="flex items-center justify-between gap-2">
             <h3 id="open-pr-heading" class="text-sm font-semibold text-ink-1">
               Open Pull Request: <code class="font-mono text-accent-hover">{{ headBranch() }}</code> → <code class="font-mono text-accent-hover">{{ baseBranch() }}</code>
@@ -109,12 +109,12 @@ import { YokoIconComponent } from '../../../shared/ui/yoko-icon.component';
 
         <!-- Commits Included -->
         <div class="bg-white border-b border-line-soft overflow-hidden">
-          <div class="px-3 sm:px-6 lg:px-8 py-2 bg-surface-sub border-b border-line-soft text-xs font-semibold text-ink-1">
+          <div class="px-3 py-2 bg-surface-sub border-b border-line-soft text-xs font-semibold text-ink-1">
             Commits ({{ commits().length }})
           </div>
           <div class="divide-y divide-line-soft">
             @for (c of commits(); track c.sha) {
-              <div class="px-3 sm:px-6 lg:px-8 py-1.5 flex items-center justify-between text-xs">
+              <div class="px-3 py-1.5 flex items-center justify-between text-xs">
                 <div>
                   <span class="font-medium text-ink-1">{{ c.subject }}</span>
                   <span class="text-ink-3 ml-2">by {{ c.authorName }}</span>
@@ -128,7 +128,7 @@ import { YokoIconComponent } from '../../../shared/ui/yoko-icon.component';
         <!-- Unified Diff Viewer -->
         @if (diff(); as d) {
           <div>
-            <div class="flex items-center justify-between text-xs text-ink-2 px-3 sm:px-6 lg:px-8 py-2 bg-surface-sub border-b border-line-soft">
+            <div class="flex items-center justify-between text-xs text-ink-2 px-3 py-2 bg-surface-sub border-b border-line-soft">
               <span class="font-semibold text-ink-1">
                 Files changed ({{ d.totalFiles }} files:
                 <span class="font-mono text-[#2B8A3E]">+{{ d.totalAdditions }}</span> /
@@ -138,7 +138,7 @@ import { YokoIconComponent } from '../../../shared/ui/yoko-icon.component';
 
             @for (file of d.files; track file.displayPath) {
               <div class="bg-white border-b border-line-soft overflow-hidden">
-                <div class="px-3 sm:px-6 lg:px-8 py-2 bg-surface-sub border-b border-line-soft flex items-center justify-between text-xs">
+                <div class="px-3 py-2 bg-surface-sub border-b border-line-soft flex items-center justify-between text-xs">
                   <span class="font-mono font-semibold text-ink-1">{{ file.displayPath }}</span>
                   <div class="space-x-2 font-mono">
                     <span class="text-[#2B8A3E] font-medium">+{{ file.additions }}</span>
