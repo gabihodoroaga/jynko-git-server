@@ -23,6 +23,19 @@ var (
 	ErrStaleReviewHead = errors.New("pull request head commit changed; refresh before submitting review")
 )
 
+// MergeConflictMessage explains why a conflicting pull request cannot be merged and how to fix it (GITS-28):
+// the target branch must be pulled and merged into the source branch locally, the conflicts resolved,
+// and the result committed and pushed to the source branch again.
+func MergeConflictMessage(targetBranch, sourceBranch string) string {
+	target := strings.TrimPrefix(targetBranch, "refs/heads/")
+	source := strings.TrimPrefix(sourceBranch, "refs/heads/")
+	return fmt.Sprintf(
+		"Merge conflicts with %[1]s must be resolved manually: pull the latest %[1]s, merge it into %[2]s, "+
+			"fix the conflicts, then commit and push %[2]s again (git fetch origin && git switch %[2]s && "+
+			"git merge origin/%[1]s, resolve, git add -A && git commit, git push origin %[2]s)",
+		target, source)
+}
+
 // MergeReadiness captures the live evaluation of whether a Pull Request can be merged.
 type MergeReadiness struct {
 	HasConflicts        bool                            `json:"hasConflicts"`
@@ -453,7 +466,7 @@ func (s *Service) MergePullRequest(ctx context.Context, in MergePRInput) (*store
 			return err
 		}
 		if mergeRes.HasConflicts {
-			return fmt.Errorf("%w: merge conflict detected", ErrMergeBlocked)
+			return fmt.Errorf("%w: %s", ErrMergeBlocked, MergeConflictMessage(pr.TargetBranch, pr.SourceBranch))
 		}
 
 		var parents []string
@@ -719,7 +732,7 @@ func (s *Service) evaluateMergeReadiness(ctx context.Context, repoID, repoDir st
 
 	if pr.Status == store.PRStatusOpen {
 		if readiness.HasConflicts {
-			readiness.BlockedReasons = append(readiness.BlockedReasons, "Merge conflicts must be resolved")
+			readiness.BlockedReasons = append(readiness.BlockedReasons, MergeConflictMessage(pr.TargetBranch, pr.SourceBranch))
 		}
 		if len(readiness.ChangesRequestedBy) > 0 {
 			readiness.BlockedReasons = append(readiness.BlockedReasons, fmt.Sprintf("Changes requested by %s", strings.Join(readiness.ChangesRequestedBy, ", ")))

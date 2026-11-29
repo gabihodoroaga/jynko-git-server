@@ -2,6 +2,7 @@ package pr
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -151,6 +152,23 @@ func TestGetPullRequestDetailsReportsConflictFiles(t *testing.T) {
 	if !details.Readiness.HasConflicts || len(details.Readiness.ConflictFiles) != 1 {
 		t.Fatalf("readiness should keep CONFLICT messages: %+v", details.Readiness)
 	}
+	wantReason := MergeConflictMessage("main", "feature/x")
+	foundReason := false
+	for _, r := range details.Readiness.BlockedReasons {
+		foundReason = foundReason || r == wantReason
+	}
+	if !foundReason {
+		t.Fatalf("blocked reasons should explain how to resolve conflicts, got %v", details.Readiness.BlockedReasons)
+	}
+
+	// Merging is refused with the same actionable explanation (GITS-28).
+	_, mergeErr := prSvc.MergePullRequest(ctx, MergePRInput{RepoID: repoID, Number: pr.Number, MergerEmail: "owner@company.com", Strategy: "merge"})
+	if !errors.Is(mergeErr, ErrMergeBlocked) {
+		t.Fatalf("expected ErrMergeBlocked, got %v", mergeErr)
+	}
+	if !strings.Contains(mergeErr.Error(), "merge it into feature/x, fix the conflicts, then commit and push feature/x again") {
+		t.Fatalf("merge error should instruct the user, got %v", mergeErr)
+	}
 	if len(details.Conflicts) != 1 {
 		t.Fatalf("expected exactly 1 conflicted file (README.md merges cleanly), got %+v", details.Conflicts)
 	}
@@ -183,5 +201,25 @@ func TestGetPullRequestDetailsReportsConflictFiles(t *testing.T) {
 	}
 	if strings.Contains(strings.Join(f.Messages, " "), pr.HeadSHA) {
 		t.Fatalf("messages must not leak the raw head SHA: %v", f.Messages)
+	}
+}
+
+func TestMergeConflictMessageInstructsManualResolution(t *testing.T) {
+	msg := MergeConflictMessage("refs/heads/dev", "refs/heads/feat/x")
+	for _, want := range []string{
+		"Merge conflicts with dev must be resolved manually",
+		"pull the latest dev",
+		"merge it into feat/x",
+		"fix the conflicts",
+		"commit and push feat/x again",
+		"git merge origin/dev",
+		"git push origin feat/x",
+	} {
+		if !strings.Contains(msg, want) {
+			t.Fatalf("message %q missing %q", msg, want)
+		}
+	}
+	if strings.Contains(msg, "refs/heads/") {
+		t.Fatalf("message must use short branch names: %q", msg)
 	}
 }
