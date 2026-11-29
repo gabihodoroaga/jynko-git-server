@@ -139,7 +139,7 @@ import { YokoIconComponent } from './shared/ui/yoko-icon.component';
             </span>
           </a>
 
-          <!-- Breadcrumb navigation: "Repositories" on top-level pages, only owner/repo (+ badges) on repository pages (GITS-15) -->
+          <!-- Breadcrumb navigation: "Repos" (GITS-24) on top-level pages, only owner/repo (+ badges) on repository pages (GITS-15) -->
           @if (!auth.devSignedOut()) {
             <nav aria-label="Breadcrumb" class="min-w-0" data-testid="app-breadcrumb">
               <ol class="flex items-center gap-1.5 sm:gap-2 text-sm min-w-0">
@@ -161,7 +161,7 @@ import { YokoIconComponent } from './shared/ui/yoko-icon.component';
                        aria-current="page"
                        data-testid="breadcrumb-home"
                        class="px-1.5 py-1 rounded-md transition text-ink-1 font-semibold tracking-[-0.025em]">
-                      Repositories
+                      Repos
                     </a>
                   </li>
                 }
@@ -347,7 +347,7 @@ import { YokoIconComponent } from './shared/ui/yoko-icon.component';
                  (click)="mobileMenuOpen.set(false)"
                  class="flex items-center space-x-2.5 px-3 py-2.5 rounded-md text-ink-2 hover:bg-surface-sub transition text-sm">
                 <app-yoko-icon name="folder" [size]="16" class="text-ink-2"></app-yoko-icon>
-                <span>Repositories</span>
+                <span>Repos</span>
               </a>
               <a routerLink="/csr/import" routerLinkActive="bg-accent-wash text-accent-hover font-semibold"
                  (click)="mobileMenuOpen.set(false)"
