@@ -3,122 +3,121 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { ApiService } from '../../core/services/api.service';
+import { YokoIconComponent } from '../../shared/ui/yoko-icon.component';
 
 @Component({
   selector: 'app-repo-create',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink],
+  imports: [CommonModule, FormsModule, RouterLink, YokoIconComponent],
   template: `
-    <div class="max-w-2xl mx-auto space-y-6">
+    <div class="max-w-2xl mx-auto space-y-5">
       <!-- Breadcrumb / Back Link -->
       <div>
-        <a routerLink="/" class="inline-flex items-center space-x-1.5 text-xs font-medium text-slate-500 hover:text-slate-800 transition">
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"></path>
-          </svg>
+        <a routerLink="/" class="inline-flex items-center space-x-1.5 text-xs font-medium text-ink-3 hover:text-ink-1 transition">
+          <app-yoko-icon name="arrowLeft" [size]="16"></app-yoko-icon>
           <span>Back to repositories</span>
         </a>
       </div>
 
-      <!-- Main Creation Card -->
-      <div class="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-xs space-y-6">
-        <div class="border-b border-slate-200 pb-4">
-          <h1 class="text-xl font-bold text-slate-900">Create a new repository</h1>
-          <p class="text-xs text-slate-500 mt-1">
+      <!-- Main Creation Container -->
+      <div class="bg-white border border-line rounded-lg p-6 sm:p-8 space-y-6">
+        <div class="border-b border-line-soft pb-4">
+          <h1 class="text-xl font-semibold text-ink-1">Create a new repository</h1>
+          <p class="text-xs text-ink-2 mt-1">
             A repository contains all project files, revisions, commit history, and branches. Backed atomically by Google Cloud Storage and Firestore.
           </p>
         </div>
 
         @if (createError()) {
-          <div class="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 flex items-start space-x-2">
-            <span class="text-rose-500 font-bold">✕</span>
+          <div class="p-3 rounded-md bg-[#FFF5F5] border border-[#FAD1D1] text-xs text-[#C92A2A] flex items-start space-x-2">
+            <app-yoko-icon name="cross" [size]="16" class="mt-0.5 text-[#C92A2A]"></app-yoko-icon>
             <div class="flex-1">{{ createError() }}</div>
           </div>
         }
 
         <form (ngSubmit)="onSubmit()" class="space-y-5 text-sm">
-          <!-- Owner & Repo Name (GitHub-style paired inputs) -->
+          <!-- Owner & Repo Name -->
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
             <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-1.5">Owner / Namespace</label>
+              <label class="block text-xs font-semibold text-ink-1 mb-1.5">Owner / namespace</label>
               <input type="text"
                      name="owner"
                      [(ngModel)]="owner"
                      required
                      placeholder="owner"
-                     class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900 text-sm focus:outline-none focus:border-sky-500 font-medium" />
+                     class="e-input font-medium" />
             </div>
 
             <div class="sm:col-span-2">
-              <label class="block text-xs font-semibold text-slate-700 mb-1.5">
-                Repository name <span class="text-rose-500">*</span>
+              <label class="block text-xs font-semibold text-ink-1 mb-1.5">
+                Repository name <span class="text-[#C92A2A]">*</span>
               </label>
               <input type="text"
                      name="name"
                      [(ngModel)]="name"
                      required
                      placeholder="e.g. backend-api"
-                     class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900 text-sm focus:outline-none focus:border-sky-500 font-medium" />
+                     class="e-input font-medium" />
             </div>
           </div>
 
           <!-- Live Preview URL -->
           @if (name.trim()) {
-            <div class="text-[11px] text-slate-500 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 flex items-center space-x-1.5 overflow-x-auto">
-              <span class="text-slate-400 font-medium">Clone URL will be:</span>
-              <code class="code-font text-sky-700 font-medium select-all">{{ previewUrl() }}</code>
+            <div class="text-xs text-ink-2 bg-surface-sub border border-line-soft rounded-md px-3 py-2 flex items-center space-x-1.5 overflow-x-auto">
+              <span class="text-ink-3 font-medium">Clone URL will be:</span>
+              <code class="font-mono text-accent-hover font-medium select-all">{{ previewUrl() }}</code>
             </div>
           }
 
           <!-- Description -->
           <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1.5">
-              Description <span class="text-slate-400 font-normal">(optional)</span>
+            <label class="block text-xs font-semibold text-ink-1 mb-1.5">
+              Description <span class="text-ink-3 font-normal">(optional)</span>
             </label>
             <input type="text"
                    name="description"
                    [(ngModel)]="description"
                    placeholder="Short summary of this repository's purpose"
-                   class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900 text-sm focus:outline-none focus:border-sky-500" />
+                   class="e-input" />
           </div>
 
           <!-- Visibility Radio Cards -->
-          <div class="space-y-2 pt-2 border-t border-slate-100">
-            <label class="block text-xs font-semibold text-slate-700">Visibility</label>
+          <div class="space-y-2 pt-2 border-t border-line-soft">
+            <label class="block text-xs font-semibold text-ink-1">Visibility</label>
 
             <!-- Private Option -->
-            <label class="flex items-start p-3.5 rounded-xl border cursor-pointer transition"
-                   [class]="visibility === 'private' ? 'bg-sky-50/50 border-sky-300 shadow-2xs' : 'bg-white border-slate-200 hover:bg-slate-50'">
+            <label class="flex items-start p-3.5 rounded-md border cursor-pointer transition"
+                   [class]="visibility === 'private' ? 'bg-accent-wash border-accent-line' : 'bg-white border-line hover:bg-surface-sub'">
               <input type="radio"
                      name="visibility"
                      value="private"
                      [(ngModel)]="visibility"
-                     class="mt-1 text-sky-600 focus:ring-sky-500" />
+                     class="mt-1" />
               <div class="ml-3 space-y-0.5">
                 <div class="flex items-center space-x-2">
-                  <span class="text-sm font-semibold text-slate-900">Private</span>
-                  <span class="px-2 py-0.5 text-[10px] rounded-full bg-slate-100 text-slate-700 font-medium">Default</span>
+                  <span class="text-sm font-semibold text-ink-1">Private</span>
+                  <span class="e-pill e-pill-neutral text-[11px]">Default</span>
                 </div>
-                <p class="text-xs text-slate-500">
+                <p class="text-xs text-ink-2">
                   You choose who can see and commit to this repository. Collaborators can be managed in repository settings.
                 </p>
               </div>
             </label>
 
             <!-- Internal Option -->
-            <label class="flex items-start p-3.5 rounded-xl border cursor-pointer transition"
-                   [class]="visibility === 'internal' ? 'bg-sky-50/50 border-sky-300 shadow-2xs' : 'bg-white border-slate-200 hover:bg-slate-50'">
+            <label class="flex items-start p-3.5 rounded-md border cursor-pointer transition"
+                   [class]="visibility === 'internal' ? 'bg-accent-wash border-accent-line' : 'bg-white border-line hover:bg-surface-sub'">
               <input type="radio"
                      name="visibility"
                      value="internal"
                      [(ngModel)]="visibility"
-                     class="mt-1 text-sky-600 focus:ring-sky-500" />
+                     class="mt-1" />
               <div class="ml-3 space-y-0.5">
                 <div class="flex items-center space-x-2">
-                  <span class="text-sm font-semibold text-slate-900">Internal</span>
-                  <span class="px-2 py-0.5 text-[10px] rounded-full bg-sky-100 text-sky-800 font-medium">Organization</span>
+                  <span class="text-sm font-semibold text-ink-1">Internal</span>
+                  <span class="e-pill e-pill-accent text-[11px]">Organization</span>
                 </div>
-                <p class="text-xs text-slate-500">
+                <p class="text-xs text-ink-2">
                   All users authenticated through Google Cloud IAP can view and clone this repository.
                 </p>
               </div>
@@ -126,24 +125,21 @@ import { ApiService } from '../../core/services/api.service';
           </div>
 
           <!-- Action Buttons -->
-          <div class="pt-4 border-t border-slate-200 flex items-center justify-between gap-3">
-            <a routerLink="/"
-               class="px-4 py-2 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50 font-medium text-xs transition cursor-pointer">
+          <div class="pt-4 border-t border-line-soft flex items-center justify-between gap-3">
+            <a routerLink="/" class="e-btn e-btn-outline text-xs">
               Cancel
             </a>
             <button type="submit"
                     [disabled]="creating() || !name.trim()"
-                    class="px-5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-semibold text-xs transition shadow-xs cursor-pointer inline-flex items-center space-x-1.5">
+                    class="e-btn e-btn-primary text-xs">
               @if (creating()) {
-                <svg class="animate-spin -ml-1 mr-2 h-3.5 w-3.5 text-white" fill="none" viewBox="0 0 24 24">
+                <svg class="animate-spin -ml-0.5 mr-1 h-3.5 w-3.5 text-white" fill="none" viewBox="0 0 24 24">
                   <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
                   <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
                 </svg>
-                <span>Creating repository...</span>
+                <span>Creating repository…</span>
               } @else {
-                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path>
-                </svg>
+                <app-yoko-icon name="plus" [size]="16"></app-yoko-icon>
                 <span>Create repository</span>
               }
             </button>

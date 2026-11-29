@@ -10,22 +10,23 @@ import {
   BranchSelectComponent,
   sortBranchesDefaultFirst
 } from '../../../shared/components/branch-select.component';
+import { YokoIconComponent } from '../../../shared/ui/yoko-icon.component';
 
 @Component({
   selector: 'app-compare',
   standalone: true,
-  imports: [CommonModule, FormsModule, BranchSelectComponent],
+  imports: [CommonModule, FormsModule, BranchSelectComponent, YokoIconComponent],
   template: `
     <div>
       <!-- Base & Head Branch Selector -->
-      <div class="bg-white border-b border-slate-200 px-3 sm:px-6 lg:px-8 py-1.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-4">
+      <div class="bg-white border-b border-line-soft px-3 sm:px-6 lg:px-8 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-4">
         <div>
-          <h2 class="text-base font-semibold text-slate-900">Compare Branches &amp; Open Pull Request</h2>
-          <p class="text-xs text-slate-500">Select target (base) and source (head) branches to inspect commits and unified diffs</p>
+          <h2 class="text-base font-semibold text-ink-1">Compare branches &amp; open Pull Request</h2>
+          <p class="text-xs text-ink-3">Select target (base) and source (head) branches to inspect commits and unified diffs</p>
         </div>
         <div class="flex flex-wrap items-center gap-2 text-xs">
           <div class="flex items-center space-x-1.5">
-            <label id="compare-base-label" for="compare-base-branch" class="text-slate-600 font-medium">Base:</label>
+            <label id="compare-base-label" for="compare-base-branch" class="text-ink-2 font-medium">Base:</label>
             <app-branch-select
               buttonId="compare-base-branch"
               ariaLabelledBy="compare-base-label"
@@ -35,9 +36,9 @@ import {
               (valueChange)="onChangeBranches($event, headBranch())">
             </app-branch-select>
           </div>
-          <span class="text-slate-400 font-bold" aria-hidden="true">←</span>
+          <app-yoko-icon name="arrowLeft" [size]="16" class="text-ink-2"></app-yoko-icon>
           <div class="flex items-center space-x-1.5">
-            <label id="compare-head-label" for="compare-head-branch" class="text-slate-600 font-medium">Head:</label>
+            <label id="compare-head-label" for="compare-head-branch" class="text-ink-2 font-medium">Head:</label>
             <app-branch-select
               buttonId="compare-head-branch"
               ariaLabelledBy="compare-head-label"
@@ -51,74 +52,74 @@ import {
       </div>
 
       @if (compareError()) {
-        <div role="alert" class="px-3 sm:px-6 lg:px-8 py-2 bg-rose-50 border-b border-rose-200 text-xs text-rose-700">
+        <div role="alert" class="px-3 sm:px-6 lg:px-8 py-2 bg-[#FFF5F5] border-b border-[#FAD1D1] text-xs text-[#C92A2A]">
           {{ compareError() }}
         </div>
       }
 
       @if (loading()) {
-        <div class="bg-white border-b border-slate-200 px-3 sm:px-6 lg:px-8 py-2 text-xs text-slate-500">
-          Loading branch comparison...
+        <div class="bg-white border-b border-line-soft px-3 sm:px-6 lg:px-8 py-2.5 text-xs text-ink-3">
+          Loading branch comparison…
         </div>
       } @else if (!baseBranch() || baseBranch() === headBranch()) {
-        <div class="bg-white border-b border-slate-200 px-3 sm:px-6 lg:px-8 py-2 text-xs text-slate-500">
+        <div class="bg-white border-b border-line-soft px-3 sm:px-6 lg:px-8 py-2.5 text-xs text-ink-3">
           Choose two different branches above to compare commits and file diffs.
         </div>
       } @else {
-        <!-- Create Pull Request Form Card -->
-        <div class="bg-white border-b border-slate-200 px-3 sm:px-6 lg:px-8 py-2 space-y-2">
-          <div class="flex items-center justify-between">
-            <h3 id="open-pr-heading" class="text-sm font-semibold text-slate-900">
-              Open Pull Request: <code class="code-font text-sky-700">{{ headBranch() }}</code> → <code class="code-font text-sky-700">{{ baseBranch() }}</code>
+        <!-- Create Pull Request Form -->
+        <div class="bg-white border-b border-line-soft px-3 sm:px-6 lg:px-8 py-3 space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <h3 id="open-pr-heading" class="text-sm font-semibold text-ink-1">
+              Open Pull Request: <code class="font-mono text-accent-hover">{{ headBranch() }}</code> → <code class="font-mono text-accent-hover">{{ baseBranch() }}</code>
             </h3>
-            <span class="text-xs text-slate-500">{{ commits().length }} commit(s) ahead</span>
+            <span class="e-pill e-pill-accent text-[11px]">{{ commits().length }} commit(s) ahead</span>
           </div>
 
           @if (prError()) {
-            <div role="alert" class="px-3 py-2 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700">
+            <div role="alert" class="px-3 py-2 rounded-md bg-[#FFF5F5] border border-[#FAD1D1] text-xs text-[#C92A2A]">
               {{ prError() }}
             </div>
           }
 
-          <form aria-labelledby="open-pr-heading" (ngSubmit)="createPullRequest()" class="space-y-2 text-sm">
+          <form aria-labelledby="open-pr-heading" (ngSubmit)="createPullRequest()" class="space-y-2.5 text-sm">
             <div>
-              <label for="compare-pr-title" class="block text-xs font-medium text-slate-700 mb-1">
-                Title <span aria-hidden="true" class="text-rose-600">*</span>
+              <label for="compare-pr-title" class="block text-xs font-medium text-ink-1 mb-1">
+                Title <span aria-hidden="true" class="text-[#C92A2A]">*</span>
               </label>
               <input id="compare-pr-title" type="text" name="title" [(ngModel)]="prTitle" required
                      placeholder="e.g. feat: add new endpoint"
-                     class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600" />
+                     class="e-input" />
             </div>
             <div>
-              <label for="compare-pr-description" class="block text-xs font-medium text-slate-700 mb-1">
+              <label for="compare-pr-description" class="block text-xs font-medium text-ink-1 mb-1">
                 Description
               </label>
               <textarea id="compare-pr-description" name="description" [(ngModel)]="prDescription" rows="3"
-                        placeholder="Describe the changes in this pull request..."
-                        class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600"></textarea>
+                        placeholder="Describe the changes in this pull request…"
+                        class="e-textarea"></textarea>
             </div>
             <div class="flex justify-end">
               <button type="submit" [disabled]="creatingPR() || commits().length === 0"
-                      class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-semibold transition cursor-pointer">
-                {{ creatingPR() ? 'Creating Pull Request...' : 'Create Pull Request' }}
+                      class="e-btn e-btn-primary text-xs">
+                {{ creatingPR() ? 'Creating Pull Request…' : 'Create Pull Request' }}
               </button>
             </div>
           </form>
         </div>
 
         <!-- Commits Included -->
-        <div class="bg-white border-b border-slate-200 overflow-hidden">
-          <div class="px-3 sm:px-6 lg:px-8 py-1.5 bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-700">
+        <div class="bg-white border-b border-line-soft overflow-hidden">
+          <div class="px-3 sm:px-6 lg:px-8 py-2 bg-surface-sub border-b border-line-soft text-xs font-semibold text-ink-1">
             Commits ({{ commits().length }})
           </div>
-          <div class="divide-y divide-slate-100">
+          <div class="divide-y divide-line-soft">
             @for (c of commits(); track c.sha) {
-              <div class="px-3 sm:px-6 lg:px-8 py-1 flex items-center justify-between text-xs">
+              <div class="px-3 sm:px-6 lg:px-8 py-1.5 flex items-center justify-between text-xs">
                 <div>
-                  <span class="font-medium text-slate-900">{{ c.subject }}</span>
-                  <span class="text-slate-500 ml-2">by {{ c.authorName }}</span>
+                  <span class="font-medium text-ink-1">{{ c.subject }}</span>
+                  <span class="text-ink-3 ml-2">by {{ c.authorName }}</span>
                 </div>
-                <code class="code-font px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200">{{ c.shortSha }}</code>
+                <code class="font-mono px-2 py-0.5 rounded-sm bg-surface-chip text-ink-2 border border-line-soft">{{ c.shortSha }}</code>
               </div>
             }
           </div>
@@ -127,35 +128,35 @@ import {
         <!-- Unified Diff Viewer -->
         @if (diff(); as d) {
           <div>
-            <div class="flex items-center justify-between text-xs text-slate-600 px-3 sm:px-6 lg:px-8 py-1.5 bg-slate-50 border-b border-slate-200">
-              <span class="font-semibold text-slate-800">
-                Files Changed ({{ d.totalFiles }} files:
-                <span class="text-emerald-600">+{{ d.totalAdditions }}</span> /
-                <span class="text-rose-600">-{{ d.totalDeletions }}</span>)
+            <div class="flex items-center justify-between text-xs text-ink-2 px-3 sm:px-6 lg:px-8 py-2 bg-surface-sub border-b border-line-soft">
+              <span class="font-semibold text-ink-1">
+                Files changed ({{ d.totalFiles }} files:
+                <span class="font-mono text-[#2B8A3E]">+{{ d.totalAdditions }}</span> /
+                <span class="font-mono text-[#C92A2A]">-{{ d.totalDeletions }}</span>)
               </span>
             </div>
 
             @for (file of d.files; track file.displayPath) {
-              <div class="bg-white border-b border-slate-200 overflow-hidden">
-                <div class="px-3 sm:px-6 lg:px-8 py-1.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between text-xs">
-                  <span class="code-font font-semibold text-slate-900">{{ file.displayPath }}</span>
-                  <div class="space-x-2 code-font">
-                    <span class="text-emerald-600 font-medium">+{{ file.additions }}</span>
-                    <span class="text-rose-600 font-medium">-{{ file.deletions }}</span>
+              <div class="bg-white border-b border-line-soft overflow-hidden">
+                <div class="px-3 sm:px-6 lg:px-8 py-2 bg-surface-sub border-b border-line-soft flex items-center justify-between text-xs">
+                  <span class="font-mono font-semibold text-ink-1">{{ file.displayPath }}</span>
+                  <div class="space-x-2 font-mono">
+                    <span class="text-[#2B8A3E] font-medium">+{{ file.additions }}</span>
+                    <span class="text-[#C92A2A] font-medium">-{{ file.deletions }}</span>
                   </div>
                 </div>
                 <div class="overflow-x-auto">
-                  <table class="w-full text-left border-collapse code-font text-xs">
+                  <table class="w-full text-left border-collapse font-mono text-xs">
                     <tbody>
                       @for (hunk of file.hunks; track hunk.header) {
-                        <tr class="bg-sky-50/70 text-sky-800 border-y border-slate-200">
+                        <tr class="diff-line-hunk border-y border-line-soft">
                           <td colspan="3" class="py-1 px-3">{{ hunk.header }}</td>
                         </tr>
                         @for (line of hunk.lines; track line.anchorId) {
-                          <tr [class]="line.type === 'add' ? 'bg-emerald-50/70 text-emerald-950' : (line.type === 'del' ? 'bg-rose-50/70 text-rose-950' : 'text-slate-800')">
-                            <td class="w-10 py-0.5 px-2 text-right select-none text-slate-400 border-r border-slate-200">{{ line.oldLine || '' }}</td>
-                            <td class="w-10 py-0.5 px-2 text-right select-none text-slate-400 border-r border-slate-200">{{ line.newLine || '' }}</td>
-                            <td class="py-0.5 px-3 whitespace-pre"><span class="select-none text-slate-400 mr-2">{{ line.prefix }}</span>{{ line.content }}</td>
+                          <tr [class]="line.type === 'add' ? 'diff-line-add' : (line.type === 'del' ? 'diff-line-del' : 'diff-line-ctx')">
+                            <td class="w-10 py-0.5 px-2 text-right select-none text-ink-3 border-r border-line-soft">{{ line.oldLine || '' }}</td>
+                            <td class="w-10 py-0.5 px-2 text-right select-none text-ink-3 border-r border-line-soft">{{ line.newLine || '' }}</td>
+                            <td class="py-0.5 px-3 whitespace-pre"><span class="select-none text-ink-3 mr-2">{{ line.prefix }}</span>{{ line.content }}</td>
                           </tr>
                         }
                       }

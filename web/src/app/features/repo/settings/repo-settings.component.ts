@@ -16,37 +16,37 @@ import {
   BranchSelectComponent,
   sortBranchesDefaultFirst
 } from '../../../shared/components/branch-select.component';
+import { YokoIconComponent } from '../../../shared/ui/yoko-icon.component';
 
 @Component({
   selector: 'app-repo-settings',
   standalone: true,
-  imports: [CommonModule, FormsModule, BranchSelectComponent],
+  imports: [CommonModule, FormsModule, BranchSelectComponent, YokoIconComponent],
   template: `
     @if (statusBanner()) {
-      <div class="px-3 sm:px-6 lg:px-8 py-2 bg-emerald-50 border-b border-emerald-200 text-xs text-emerald-800 font-medium">
+      <div class="px-3 sm:px-6 lg:px-8 py-2 bg-[#EBFBEE] border-b border-[#C7EFCF] text-xs text-[#2B8A3E] font-medium">
         {{ statusBanner() }}
       </div>
     }
     @if (errorBanner()) {
-      <div class="px-3 sm:px-6 lg:px-8 py-2 bg-rose-50 border-b border-rose-200 text-xs text-rose-700 font-medium">
+      <div class="px-3 sm:px-6 lg:px-8 py-2 bg-[#FFF5F5] border-b border-[#FAD1D1] text-xs text-[#C92A2A] font-medium">
         {{ errorBanner() }}
       </div>
     }
 
     @if (repo(); as r) {
-      <div class="grid grid-cols-1 lg:grid-cols-2 gap-px bg-slate-200 border-b border-slate-200">
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-px bg-line-soft border-b border-line-soft">
         <!-- 1. General & Merge Strategy Settings -->
         <div class="bg-white px-3 sm:px-6 lg:px-8 py-2 space-y-2">
-          <h2 class="text-sm font-semibold text-slate-900">1. General &amp; Merge Options</h2>
+          <h2 class="text-sm font-semibold text-ink-1">1. General &amp; merge options</h2>
           <form (ngSubmit)="saveGeneral()" class="space-y-3 text-xs">
             <div>
-              <label for="settings-desc" class="block font-medium text-slate-700 mb-1">Description</label>
-              <input id="settings-desc" type="text" name="desc" [(ngModel)]="r.description"
-                     class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600" />
+              <label for="settings-desc" class="block font-medium text-ink-1 mb-1">Description</label>
+              <input id="settings-desc" type="text" name="desc" [(ngModel)]="r.description" class="e-input text-xs" />
             </div>
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
-                <label id="settings-default-branch-label" for="settings-default-branch" class="block font-medium text-slate-700 mb-1">Default Branch</label>
+                <label id="settings-default-branch-label" for="settings-default-branch" class="block font-medium text-ink-1 mb-1">Default branch</label>
                 <app-branch-select
                   buttonId="settings-default-branch"
                   ariaLabelledBy="settings-default-branch-label"
@@ -59,127 +59,122 @@ import {
                 </app-branch-select>
               </div>
               <div>
-                <label for="settings-vis" class="block font-medium text-slate-700 mb-1">Visibility</label>
-                <select id="settings-vis" name="vis" [(ngModel)]="r.visibility"
-                        class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600">
+                <label for="settings-vis" class="block font-medium text-ink-1 mb-1">Visibility</label>
+                <select id="settings-vis" name="vis" [(ngModel)]="r.visibility" class="e-select text-xs">
                   <option value="private">Private</option>
                   <option value="internal">Internal</option>
                 </select>
               </div>
               <div>
-                <label for="settings-strategy" class="block font-medium text-slate-700 mb-1">Default Merge Strategy</label>
-                <select id="settings-strategy" name="strategy" [(ngModel)]="r.defaultMergeStrategy"
-                        class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600">
-                  <option value="merge">Merge Commit (--no-ff)</option>
-                  <option value="squash">Squash Merge</option>
+                <label for="settings-strategy" class="block font-medium text-ink-1 mb-1">Default merge strategy</label>
+                <select id="settings-strategy" name="strategy" [(ngModel)]="r.defaultMergeStrategy" class="e-select text-xs">
+                  <option value="merge">Merge commit (--no-ff)</option>
+                  <option value="squash">Squash merge</option>
                 </select>
               </div>
             </div>
-            <div class="space-y-1.5 pt-1">
+            <div class="space-y-1.5 pt-1 text-ink-2">
               <label class="flex items-center space-x-2">
                 <input type="checkbox" name="allowMerge" [(ngModel)]="r.allowMergeCommit" />
-                <span>Allow Merge Commits (<code class="code-font">--no-ff</code>)</span>
+                <span>Allow merge commits (<code class="font-mono">--no-ff</code>)</span>
               </label>
               <label class="flex items-center space-x-2">
                 <input type="checkbox" name="allowSquash" [(ngModel)]="r.allowSquashMerge" />
-                <span>Allow Squash Merges</span>
+                <span>Allow squash merges</span>
               </label>
               <label class="flex items-center space-x-2">
                 <input type="checkbox" name="autoDel" [(ngModel)]="r.autoDeleteSourceBranch" />
                 <span>Automatically delete source branch after Pull Request merge</span>
               </label>
             </div>
-            <button type="submit"
-                    class="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold transition cursor-pointer">
-              Save General Settings
+            <button type="submit" class="e-btn e-btn-primary text-xs">
+              Save general settings
             </button>
           </form>
         </div>
 
         <!-- 2. Collaborators & Fine-Grained RBAC -->
         <div class="bg-white px-3 sm:px-6 lg:px-8 py-2 space-y-2">
-          <h2 class="text-sm font-semibold text-slate-900">2. Collaborators &amp; IAP RBAC</h2>
+          <h2 class="text-sm font-semibold text-ink-1">2. Collaborators &amp; IAP RBAC</h2>
           <form (ngSubmit)="addCollaborator()" class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 text-xs">
             <input type="email" name="collabEmail" [(ngModel)]="newCollabEmail" required placeholder="engineer@company.com"
-                   class="w-full sm:flex-1 px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900" />
-            <select name="collabRole" [(ngModel)]="newCollabRole"
-                    class="w-full sm:w-auto px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900">
+                   class="e-input w-full sm:flex-1 text-xs" />
+            <select name="collabRole" [(ngModel)]="newCollabRole" class="e-select w-full sm:w-auto text-xs">
               <option value="read">read</option>
               <option value="write">write</option>
               <option value="admin">admin</option>
             </select>
-            <button type="submit"
-                    class="w-full sm:w-auto px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold cursor-pointer">
+            <button type="submit" class="e-btn e-btn-primary w-full sm:w-auto text-xs">
               Grant
             </button>
           </form>
 
-          <div class="divide-y divide-slate-200 border border-slate-200 rounded-lg">
+          <div class="divide-y divide-line-soft border border-line rounded-md">
             @for (c of collaborators(); track c.email) {
               <div class="px-3 py-2 flex items-center justify-between text-xs">
                 <div class="truncate max-w-[200px] xs:max-w-xs">
-                  <span class="font-medium text-slate-900">{{ c.email }}</span>
-                  <span class="ml-2 px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200 text-[11px]">{{ c.role }}</span>
+                  <span class="font-medium text-ink-1">{{ c.email }}</span>
+                  <span class="ml-2 e-pill e-pill-neutral text-[11px]">{{ c.role }}</span>
                 </div>
                 <button type="button" (click)="removeCollaborator(c.email)"
-                        class="text-rose-600 hover:underline cursor-pointer text-xs shrink-0 ml-2">Remove</button>
+                        class="text-[#C92A2A] hover:underline cursor-pointer text-xs shrink-0 ml-2">Remove</button>
               </div>
             } @empty {
-              <div class="p-3 text-xs text-slate-500 text-center">No additional collaborators configured.</div>
+              <div class="p-3 text-xs text-ink-3 text-center">No additional collaborators configured.</div>
             }
           </div>
         </div>
 
         <!-- 3. Protected Branches & CODEOWNERS -->
         <div class="bg-white px-3 sm:px-6 lg:px-8 py-2 space-y-2">
-          <h2 class="text-sm font-semibold text-slate-900">3. Protected Branches &amp; CODEOWNERS</h2>
+          <h2 class="text-sm font-semibold text-ink-1">3. Protected branches &amp; CODEOWNERS</h2>
 
           <!-- Per-branch quick toggle (GITS-8): protected = no force-push, no deletion -->
           <div class="space-y-2">
-            <p class="text-xs text-slate-600">
+            <p class="text-xs text-ink-2">
               Protected branches cannot be force-pushed or deleted. Toggle any branch below, or use the rule form for patterns
-              (e.g. <code class="code-font">release/*</code>) and review requirements.
+              (e.g. <code class="font-mono">release/*</code>) and review requirements.
             </p>
-            <div class="divide-y divide-slate-200 border border-slate-200 rounded-lg">
+            <div class="divide-y divide-line-soft border border-line rounded-md">
               @for (b of branchList(); track b.refName) {
                 <div class="px-3 py-2 flex items-center justify-between text-xs gap-2">
                   <div class="flex items-center gap-2 min-w-0">
-                    <code class="code-font font-semibold text-slate-900 truncate">{{ b.name }}</code>
+                    <code class="font-mono font-semibold text-ink-1 truncate">{{ b.name }}</code>
                     @if (b.isDefault) {
-                      <span class="px-1.5 text-[10px] rounded-full bg-sky-50 text-sky-700 border border-sky-200 font-semibold shrink-0">default</span>
+                      <span class="e-pill e-pill-accent text-[11px] shrink-0">default</span>
                     }
                     @if (b.isProtected) {
-                      <span class="px-1.5 text-[10px] rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-semibold shrink-0">protected</span>
+                      <span class="e-pill e-pill-warn text-[11px] shrink-0">protected</span>
                     }
                   </div>
                   <label class="flex items-center gap-2 shrink-0 cursor-pointer">
-                    <span class="text-slate-600">{{ b.isProtected ? 'Protected' : 'Unprotected' }}</span>
+                    <span class="text-ink-2">{{ b.isProtected ? 'Protected' : 'Unprotected' }}</span>
                     <input type="checkbox" [attr.aria-label]="'Protect branch ' + b.name"
                            [checked]="!!b.isProtected" [disabled]="togglingBranch() === b.name"
                            (change)="toggleBranchProtected(b, $any($event.target))" />
                   </label>
                 </div>
               } @empty {
-                <div class="p-3 text-xs text-slate-500 text-center">No branches yet. Push a branch to protect it.</div>
+                <div class="p-3 text-xs text-ink-3 text-center">No branches yet. Push a branch to protect it.</div>
               }
             </div>
           </div>
 
-          <h3 class="text-xs font-semibold text-slate-800 pt-2">Advanced protection rules</h3>
+          <h3 class="text-xs font-semibold text-ink-1 pt-2">Advanced protection rules</h3>
           <form (ngSubmit)="saveProtection()" class="space-y-3 text-xs">
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label class="block font-medium text-slate-700 mb-1">Branch Pattern</label>
+                <label class="block font-medium text-ink-1 mb-1">Branch pattern</label>
                 <input type="text" name="pattern" [(ngModel)]="protForm.pattern" required placeholder="main or release/*"
-                       class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900 code-font" />
+                       class="e-input font-mono text-xs" />
               </div>
               <div>
-                <label class="block font-medium text-slate-700 mb-1">Required Approvals</label>
+                <label class="block font-medium text-ink-1 mb-1">Required approvals</label>
                 <input type="number" name="approvals" [(ngModel)]="protForm.requiredApprovals" min="0" max="10"
-                       class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900" />
+                       class="e-input font-mono text-xs" />
               </div>
             </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-ink-2">
               <label class="flex items-center space-x-2">
                 <input type="checkbox" name="blockDirect" [(ngModel)]="protForm.blockDirectPush" />
                 <span>Block direct pushes</span>
@@ -202,24 +197,23 @@ import {
               </label>
             </div>
             <div class="flex items-center gap-3">
-              <button type="submit"
-                      class="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold cursor-pointer">
-                {{ editingProtection() ? 'Save Rule Changes' : 'Upsert Branch Protection' }}
+              <button type="submit" class="e-btn e-btn-primary text-xs">
+                {{ editingProtection() ? 'Save rule changes' : 'Upsert branch protection' }}
               </button>
               @if (editingProtection(); as editing) {
-                <span class="text-slate-500">Editing <code class="code-font">{{ editing.pattern }}</code></span>
+                <span class="text-ink-3">Editing <code class="font-mono">{{ editing.pattern }}</code></span>
                 <button type="button" (click)="cancelEditProtection()"
-                        class="text-slate-600 hover:underline cursor-pointer">Cancel</button>
+                        class="text-ink-2 hover:underline cursor-pointer">Cancel</button>
               }
             </div>
           </form>
 
-          <div class="divide-y divide-slate-200 border border-slate-200 rounded-lg">
+          <div class="divide-y divide-line-soft border border-line rounded-md">
             @for (bp of protections(); track bp.id) {
               <div class="px-3 py-2 flex items-center justify-between text-xs">
                 <div>
-                  <code class="code-font font-semibold text-slate-900">{{ bp.pattern }}</code>
-                  <span class="text-slate-500 ml-2">
+                  <code class="font-mono font-semibold text-ink-1">{{ bp.pattern }}</code>
+                  <span class="text-ink-3 ml-2">
                     {{ bp.requiredApprovals }} approval(s)
                     {{ bp.requireCodeOwners ? '• CODEOWNERS' : '' }}
                     {{ bp.blockDirectPush ? '• No direct push' : '' }}
@@ -229,9 +223,9 @@ import {
                 </div>
                 <div class="flex items-center gap-3 shrink-0">
                   <button type="button" (click)="editProtection(bp)"
-                          class="text-sky-700 hover:underline cursor-pointer">Edit</button>
+                          class="text-accent-hover hover:underline cursor-pointer">Edit</button>
                   <button type="button" (click)="deleteProtection(bp.id)"
-                          class="text-rose-600 hover:underline cursor-pointer">Delete</button>
+                          class="text-[#C92A2A] hover:underline cursor-pointer">Delete</button>
                 </div>
               </div>
             }
@@ -240,57 +234,55 @@ import {
 
         <!-- 4. Built-in Pre-Receive Policy Hooks -->
         <div class="bg-white px-3 sm:px-6 lg:px-8 py-2 space-y-2">
-          <h2 class="text-sm font-semibold text-slate-900">4. Pre-Receive Policy Hooks</h2>
+          <h2 class="text-sm font-semibold text-ink-1">4. Pre-receive policy hooks</h2>
           <form (ngSubmit)="saveHooks()" class="space-y-3 text-xs">
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label class="block font-medium text-slate-700 mb-1">Commit Message Regex</label>
+                <label class="block font-medium text-ink-1 mb-1">Commit message regex</label>
                 <input type="text" name="commitRegex" [(ngModel)]="hooks().commitMsgRegex" placeholder="^(feat|fix|chore):"
-                       class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900 code-font" />
+                       class="e-input font-mono text-xs" />
               </div>
               <div>
-                <label class="block font-medium text-slate-700 mb-1">Branch Name Regex</label>
+                <label class="block font-medium text-ink-1 mb-1">Branch name regex</label>
                 <input type="text" name="branchRegex" [(ngModel)]="hooks().branchNameRegex" placeholder="^(main|feature/.*)$"
-                       class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900 code-font" />
+                       class="e-input font-mono text-xs" />
               </div>
             </div>
             <div>
-              <label class="block font-medium text-slate-700 mb-1">Max Blob File Size (Bytes, 0 = unlimited)</label>
+              <label class="block font-medium text-ink-1 mb-1">Max blob file size (bytes, 0 = unlimited)</label>
               <input type="number" name="maxBytes" [(ngModel)]="hooks().maxFileSizeBytes"
-                     class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900" />
+                     class="e-input font-mono text-xs" />
             </div>
-            <label class="flex items-center space-x-2">
+            <label class="flex items-center space-x-2 text-ink-2">
               <input type="checkbox" name="secretScan" [(ngModel)]="hooks().enableSecretScan" />
               <span>Block pushes containing GCP service account keys, AWS keys, private keys, or tokens</span>
             </label>
-            <button type="submit"
-                    class="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold cursor-pointer">
-              Save Pre-Receive Policy
+            <button type="submit" class="e-btn e-btn-primary text-xs">
+              Save pre-receive policy
             </button>
           </form>
         </div>
 
         <!-- 5. Outbound Async Webhooks -->
         <div class="bg-white px-3 sm:px-6 lg:px-8 py-2 space-y-2">
-          <h2 class="text-sm font-semibold text-slate-900">5. Outbound Webhooks (HMAC-SHA256)</h2>
+          <h2 class="text-sm font-semibold text-ink-1">5. Outbound webhooks (HMAC-SHA256)</h2>
           <form (ngSubmit)="createWebhook()" class="space-y-2.5 text-xs">
             <input type="url" name="whUrl" [(ngModel)]="newWebhookUrl" required placeholder="https://ci.example.com/webhook"
-                   class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900" />
+                   class="e-input text-xs" />
             <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-              <input type="text" name="whSecret" [(ngModel)]="newWebhookSecret" placeholder="HMAC Secret"
-                     class="flex-1 px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900" />
-              <button type="submit"
-                      class="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold cursor-pointer">
-                Add Webhook
+              <input type="text" name="whSecret" [(ngModel)]="newWebhookSecret" placeholder="HMAC secret"
+                     class="e-input flex-1 text-xs" />
+              <button type="submit" class="e-btn e-btn-primary text-xs">
+                Add webhook
               </button>
             </div>
           </form>
-          <div class="divide-y divide-slate-200 border border-slate-200 rounded-lg">
+          <div class="divide-y divide-line-soft border border-line rounded-md">
             @for (wh of webhooks(); track wh.id) {
               <div class="px-3 py-2 flex items-center justify-between text-xs">
-                <span class="code-font truncate max-w-xs">{{ wh.targetUrl }}</span>
+                <span class="font-mono truncate max-w-xs text-ink-1">{{ wh.targetUrl }}</span>
                 <button type="button" (click)="deleteWebhook(wh.id)"
-                        class="text-rose-600 hover:underline cursor-pointer">Delete</button>
+                        class="text-[#C92A2A] hover:underline cursor-pointer">Delete</button>
               </div>
             }
           </div>
@@ -299,9 +291,9 @@ import {
         <!-- 6. CSR Pattern A Write-Through Mirror -->
         <div class="bg-white px-3 sm:px-6 lg:px-8 py-2 space-y-2">
           <div class="flex items-center justify-between">
-            <h2 class="text-sm font-semibold text-slate-900">6. CSR Write-Through Mirror</h2>
+            <h2 class="text-sm font-semibold text-ink-1">6. CSR write-through mirror</h2>
             @if (r.csrLastSyncStatus) {
-              <span class="px-2 py-0.5 text-[11px] rounded-full bg-amber-50 text-amber-800 border border-amber-200">
+              <span class="e-pill e-pill-warn text-[11px]">
                 Status: {{ r.csrLastSyncStatus }}
               </span>
             }
@@ -309,29 +301,28 @@ import {
           <form (ngSubmit)="saveCSRMirror()" class="space-y-3 text-xs">
             <div class="grid grid-cols-2 gap-3">
               <div>
-                <label class="block font-medium text-slate-700 mb-1">GCP Project ID</label>
+                <label class="block font-medium text-ink-1 mb-1">GCP project ID</label>
                 <input type="text" name="csrProj" [(ngModel)]="r.csrProject" placeholder="my-gcp-project"
-                       class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900" />
+                       class="e-input text-xs" />
               </div>
               <div>
-                <label class="block font-medium text-slate-700 mb-1">CSR Repo Name</label>
+                <label class="block font-medium text-ink-1 mb-1">CSR repo name</label>
                 <input type="text" name="csrRepo" [(ngModel)]="r.csrRepoName" placeholder="my-csr-repo"
-                       class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900" />
+                       class="e-input text-xs" />
               </div>
             </div>
-            <label class="flex items-center space-x-2">
+            <label class="flex items-center space-x-2 text-ink-2">
               <input type="checkbox" name="csrMirror" [(ngModel)]="r.csrWriteThroughMirror" />
-              <span>Automatically <code class="code-font">git push --mirror</code> to CSR after every push or PR merge</span>
+              <span>Automatically <code class="font-mono">git push --mirror</code> to CSR after every push or PR merge</span>
             </label>
             <div class="flex items-center space-x-2">
-              <button type="submit"
-                      class="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold cursor-pointer">
-                Save CSR Mirror Config
+              <button type="submit" class="e-btn e-btn-primary text-xs">
+                Save CSR mirror config
               </button>
               @if (r.csrProject && r.csrRepoName) {
-                <button type="button" (click)="syncCSRNow()"
-                        class="px-3.5 py-2 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-semibold cursor-pointer">
-                  Sync Now
+                <button type="button" (click)="syncCSRNow()" class="e-btn e-btn-outline text-xs">
+                  <app-yoko-icon name="repeat" [size]="16"></app-yoko-icon>
+                  <span>Sync Now</span>
                 </button>
               }
             </div>
