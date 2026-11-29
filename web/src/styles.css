@@ -485,8 +485,9 @@ dialog::backdrop {
   margin: 0;
   inset: auto;
   position: fixed;
-  top: var(--anchor-top, 120px);
-  left: var(--anchor-left, 16px);
+  /* GITS-19: top/left are set inline from the trigger rect (branch-select positionBelowTrigger). */
+  top: 0;
+  left: 0;
   border-radius: var(--r-lg);
   border: 1px solid var(--line);
   background: var(--bg);

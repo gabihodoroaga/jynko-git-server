@@ -1,8 +1,10 @@
 import {
   Component,
+  DestroyRef,
   ElementRef,
   HostListener,
   ViewChild,
+  inject,
   computed,
   input,
   output,
@@ -11,6 +13,7 @@ import {
 import { CommonModule } from '@angular/common';
 import { BranchItem } from '../../core/models/api.models';
 import { YokoIconComponent } from '../ui/yoko-icon.component';
+import { computeDropdownPosition } from '../utils/dropdown-position';
 
 let nextBranchSelectInstanceId = 0;
 
@@ -75,7 +78,7 @@ export function sortBranchesDefaultFirst(branches: readonly BranchItem[]): Branc
       ></app-yoko-icon>
     </button>
 
-    <!-- Immediately follows trigger; rendered in browser top-layer via Popover API -->
+    <!-- Rendered in the browser top layer via the Popover API; placed just below the trigger (GITS-19) -->
     <div #popoverPanel
          [id]="popoverId"
          [attr.popover]="'auto'"
@@ -185,6 +188,12 @@ export class BranchSelectComponent {
   @ViewChild('filterInput') private filterInputRef?: ElementRef<HTMLInputElement>;
 
   private readonly instanceUid = ++nextBranchSelectInstanceId;
+  /** Repositions the open dropdown when any scroll container (captured) or the viewport changes. */
+  private readonly onViewportChange = (): void => this.repositionIfOpen();
+
+  constructor() {
+    inject(DestroyRef).onDestroy(() => this.detachViewportListeners());
+  }
   readonly popoverId = `branch-select-popover-${this.instanceUid}`;
   readonly listboxId = `branch-select-listbox-${this.instanceUid}`;
   readonly filterInputId = `branch-select-filter-${this.instanceUid}`;
@@ -299,12 +308,14 @@ export class BranchSelectComponent {
 
     if (!open) {
       this.openViaKeyboard = false;
+      this.detachViewportListeners();
       return;
     }
 
-    if (trigger && !this.supportsAnchorPositioning()) {
-      this.positionFallback(popover, trigger);
+    if (trigger) {
+      this.positionBelowTrigger(popover, trigger);
     }
+    this.attachViewportListeners();
 
     setTimeout(() => {
       if (this.showFilter() && !this.openViaKeyboard) {
@@ -390,17 +401,29 @@ export class BranchSelectComponent {
     }
   }
 
-  @HostListener('window:resize')
-  @HostListener('window:scroll')
-  onViewportChange(): void {
-    if (!this.isOpen() || this.supportsAnchorPositioning()) {
-      return;
-    }
+  private repositionIfOpen(): void {
     const popover = this.popoverPanelRef?.nativeElement;
     const trigger = this.triggerBtnRef?.nativeElement;
-    if (popover && trigger) {
-      this.positionFallback(popover, trigger);
+    if (this.isOpen() && popover && trigger) {
+      this.positionBelowTrigger(popover, trigger);
     }
+  }
+
+  private attachViewportListeners(): void {
+    if (typeof window === 'undefined') {
+      return;
+    }
+    window.addEventListener('resize', this.onViewportChange, { passive: true });
+    // Capture phase so scrolling any ancestor container (not just the window) keeps it anchored.
+    window.addEventListener('scroll', this.onViewportChange, { capture: true, passive: true });
+  }
+
+  private detachViewportListeners(): void {
+    if (typeof window === 'undefined') {
+      return;
+    }
+    window.removeEventListener('resize', this.onViewportChange);
+    window.removeEventListener('scroll', this.onViewportChange, { capture: true });
   }
 
   @HostListener('document:pointerdown', ['$event'])
@@ -448,34 +471,25 @@ export class BranchSelectComponent {
     );
   }
 
-  private positionFallback(popover: HTMLElement, trigger: HTMLElement): void {
+  /**
+   * GITS-19: always place the dropdown from the trigger's viewport rect. CSS anchor positioning
+   * is not relied on (no `position-anchor` is declared), which previously left the popover at the
+   * stylesheet's fixed fallback on the left side of the screen in anchor-capable browsers.
+   */
+  private positionBelowTrigger(popover: HTMLElement, trigger: HTMLElement): void {
     if (typeof window === 'undefined') {
       return;
     }
     const triggerRect = trigger.getBoundingClientRect();
-    const minWidth = Math.min(Math.max(triggerRect.width, 272), window.innerWidth - 16);
-    popover.style.minWidth = `${Math.round(minWidth)}px`;
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    const first = computeDropdownPosition(triggerRect, { width: 0, height: 0 }, viewport);
+    popover.style.minWidth = `${first.minWidth}px`;
 
     const menuRect = popover.getBoundingClientRect();
-    const menuWidth = menuRect.width || minWidth;
-    const menuHeight = menuRect.height || 240;
-    const margin = 8;
-
-    let left = triggerRect.left;
-    if (left + menuWidth > window.innerWidth - margin) {
-      left = Math.max(margin, window.innerWidth - menuWidth - margin);
-    }
-    if (left < margin) {
-      left = margin;
-    }
-
-    let top = triggerRect.bottom + 6;
-    if (top + menuHeight > window.innerHeight - margin && triggerRect.top - menuHeight - 6 >= margin) {
-      top = triggerRect.top - menuHeight - 6;
-    }
-
-    popover.style.left = `${Math.round(left)}px`;
-    popover.style.top = `${Math.round(top)}px`;
+    const pos = computeDropdownPosition(triggerRect, { width: menuRect.width, height: menuRect.height }, viewport);
+    popover.style.left = `${pos.left}px`;
+    popover.style.top = `${pos.top}px`;
+    popover.dataset['placement'] = pos.placement;
   }
 
   private openPopover(popover: HTMLElement, source: HTMLElement): void {
@@ -488,6 +502,8 @@ export class BranchSelectComponent {
       } catch {
         anyPopover.showPopover();
       }
+      // Place it before the next paint; the async `toggle` event repositions again once open.
+      this.positionBelowTrigger(popover, source);
       return;
     }
     popover.classList.add(':popover-open');
@@ -532,9 +548,5 @@ export class BranchSelectComponent {
 
   private supportsNativePopover(): boolean {
     return typeof HTMLElement !== 'undefined' && Object.hasOwn(HTMLElement.prototype, 'popover');
-  }
-
-  private supportsAnchorPositioning(): boolean {
-    return typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('position-area', 'block-end');
   }
 }
