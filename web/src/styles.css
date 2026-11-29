@@ -404,6 +404,29 @@ dialog::backdrop {
   z-index: 1;
 }
 
+/*
+ * GITS-20: the per-line "+" add-comment button is hidden by default and shown only
+ * when the line is hovered (devices with a real hover pointer, i.e. desktop) or when
+ * the line is selected (tap on mobile/touch). It is still revealed on keyboard focus.
+ * While hidden it ignores pointer events, so a tap selects the line instead of
+ * opening the composer straight away.
+ */
+.inline-comment-btn {
+  opacity: 0;
+  pointer-events: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .diff-line-row:hover .inline-comment-btn {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+.diff-line-row.is-selected .inline-comment-btn,
+.inline-comment-btn:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+
 @media (max-width: 639px) {
   .responsive-data-table thead {
     display: none;
