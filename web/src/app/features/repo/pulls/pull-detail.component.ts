@@ -30,6 +30,19 @@ import {
   conflictSummary
 } from '../../../shared/utils/conflict-view';
 import { commitCountLabel, isCommitListTruncated } from '../../../shared/utils/pr-commits';
+import {
+  ChangeStatus,
+  ChangedFilesView,
+  ChangedTreeRow,
+  changeStatus,
+  changeStatusLabel,
+  changeStatusLetter,
+  changedFileTreeRows,
+  diffFileAnchorId,
+  loadChangedFilesView,
+  saveChangedFilesView,
+  sortedChangedFiles
+} from '../../../shared/utils/changed-files';
 
 @Component({
   selector: 'app-pull-detail',
@@ -449,116 +462,215 @@ import { commitCountLabel, isCommitListTruncated } from '../../../shared/utils/p
             }
           </div>
 
-          @for (file of d.diff.files; track file.displayPath; let fileIdx = $index) {
-            <div class="bg-white border-b border-line-soft overflow-hidden"
-                 data-testid="diff-file"
-                 [attr.data-viewed]="viewedPaths().has(file.displayPath)"
-                 [attr.data-collapsed]="collapsedFiles().has(file.displayPath)">
-              <div class="px-3 py-2 flex items-center justify-between gap-2 text-xs"
-                   [class]="collapsedFiles().has(file.displayPath) ? 'bg-surface-sub' : 'bg-surface-sub border-b border-line-soft'">
-                <button type="button" (click)="toggleFileCollapsed(file.displayPath)"
-                        [attr.aria-expanded]="!collapsedFiles().has(file.displayPath)"
-                        [attr.aria-controls]="'diff-file-body-' + fileIdx"
-                        [title]="collapsedFiles().has(file.displayPath) ? 'Expand file diff' : 'Collapse file diff'"
-                        data-testid="diff-file-toggle"
-                        class="flex items-center gap-2 min-w-0 text-left rounded-md px-1 -mx-1 py-0.5 hover:bg-surface-chip cursor-pointer">
-                  <app-yoko-icon name="chevronDown" [size]="15" class="text-ink-2 transition-transform" [class.-rotate-90]="collapsedFiles().has(file.displayPath)"></app-yoko-icon>
-                  <span class="font-mono font-semibold break-all"
-                        [class]="viewedPaths().has(file.displayPath) ? 'text-ink-3' : 'text-ink-1'">{{ file.displayPath }}</span>
-                </button>
-                <div class="flex items-center gap-2 sm:gap-3 shrink-0">
-                  <span class="font-mono space-x-2">
-                    <span class="text-[#2B8A3E] font-medium">+{{ file.additions }}</span>
-                    <span class="text-[#C92A2A] font-medium">-{{ file.deletions }}</span>
+          <!-- GITS-10: changed files panel (left, tree/list) + continuous diff panel (right) -->
+          <div class="lg:grid lg:grid-cols-[minmax(220px,300px)_minmax(0,1fr)]" data-testid="pr-files-layout">
+            @if (d.diff.files.length) {
+              <aside class="bg-white border-b lg:border-b-0 lg:border-r border-line-soft lg:sticky lg:top-14 lg:self-start lg:max-h-[calc(100dvh-3.5rem)] flex flex-col min-h-0"
+                     aria-label="Changed files"
+                     data-testid="pr-file-panel">
+                <div class="px-3 py-1.5 flex items-center justify-between gap-2 border-b border-line-soft bg-surface-sub">
+                  <button type="button" (click)="filesPanelOpen.set(!filesPanelOpen())"
+                          [attr.aria-expanded]="filesPanelOpen()"
+                          aria-controls="pr-file-nav"
+                          data-testid="pr-file-panel-toggle"
+                          class="lg:hidden flex items-center gap-1.5 text-xs font-semibold text-ink-1 cursor-pointer">
+                    <app-yoko-icon name="chevronDown" [size]="15" class="text-ink-2 transition-transform" [class.-rotate-90]="!filesPanelOpen()"></app-yoko-icon>
+                    <span>Changed files</span>
+                    <span class="e-pill e-pill-neutral text-[11px]">{{ d.diff.files.length }}</span>
+                  </button>
+                  <span class="hidden lg:flex items-center gap-1.5 text-xs font-semibold text-ink-1">
+                    <span>Changed files</span>
+                    <span class="e-pill e-pill-neutral text-[11px]">{{ d.diff.files.length }}</span>
                   </span>
-                  <label class="flex items-center gap-1.5 px-2 py-1 rounded-md border cursor-pointer select-none font-medium transition"
-                         [class]="viewedPaths().has(file.displayPath) ? 'bg-accent-wash border-accent-line text-accent-hover' : 'bg-white border-line text-ink-2 hover:bg-surface-sub'">
-                    <input type="checkbox"
-                           data-testid="diff-file-viewed"
-                           class="w-3.5 h-3.5 cursor-pointer"
-                           [checked]="viewedPaths().has(file.displayPath)"
-                           (change)="toggleFileViewed(file)" />
-                    Viewed
-                  </label>
+                  <div role="group" aria-label="File list view" class="e-seg" data-testid="pr-file-view-switch">
+                    <button type="button" class="e-seg-btn" title="Show as tree" aria-label="Show as tree"
+                            data-testid="pr-file-view-tree"
+                            [attr.aria-pressed]="filesView() === 'tree'"
+                            (click)="setFilesView('tree')">
+                      <app-yoko-icon name="folder" [size]="14"></app-yoko-icon>
+                    </button>
+                    <button type="button" class="e-seg-btn" title="Show as list" aria-label="Show as list"
+                            data-testid="pr-file-view-list"
+                            [attr.aria-pressed]="filesView() === 'list'"
+                            (click)="setFilesView('list')">
+                      <app-yoko-icon name="list" [size]="14"></app-yoko-icon>
+                    </button>
+                  </div>
                 </div>
-              </div>
-              @if (!collapsedFiles().has(file.displayPath)) {
-              <div class="overflow-x-auto" [id]="'diff-file-body-' + fileIdx">
-                <table class="w-full text-left border-collapse font-mono text-xs">
-                  <tbody>
-                    @for (hunk of file.hunks; track hunk.header) {
-                      <tr class="diff-line-hunk border-y border-line-soft">
-                        <td colspan="4" class="py-1 px-3">{{ hunk.header }}</td>
-                      </tr>
-                      @for (line of hunk.lines; track line.anchorId) {
-                        <tr (click)="selectLine(file.displayPath, line)"
-                            [class.is-selected]="isLineSelected(file.displayPath, line)"
-                            [attr.aria-selected]="isLineSelected(file.displayPath, line)"
-                            [class]="'diff-line-row group ' + (line.type === 'add' ? 'diff-line-add' : (line.type === 'del' ? 'diff-line-del' : 'diff-line-ctx hover:bg-surface-sub'))">
-                          <td class="w-8 py-0.5 px-1 text-center select-none border-r border-line-soft">
-                            <button type="button" (click)="$event.stopPropagation(); openInlineCommentBox(file.displayPath, line)"
-                                    title="Add inline comment"
-                                    class="inline-comment-btn w-5 h-5 rounded-sm bg-accent hover:bg-accent-hover text-white font-bold text-xs cursor-pointer">
-                              +
+
+                <nav id="pr-file-nav" aria-label="Changed files" data-testid="pr-file-nav"
+                     class="lg:block overflow-y-auto min-h-0 py-1 text-[13px] select-none max-h-[50dvh] lg:max-h-none"
+                     [class.hidden]="!filesPanelOpen()">
+                  <ul>
+                    @if (filesView() === 'tree') {
+                      @for (row of changedTreeRows(); track row.kind + ':' + row.path) {
+                        <li>
+                          @if (row.kind === 'dir') {
+                            <button type="button" (click)="toggleTreeDir(row.path)"
+                                    [attr.aria-expanded]="row.expanded"
+                                    [title]="row.path"
+                                    data-testid="pr-file-dir"
+                                    class="w-full flex items-center gap-1 pr-2 py-1 rounded-md text-left text-ink-2 hover:bg-surface-sub cursor-pointer"
+                                    [style.padding-left.px]="8 + row.depth * 14">
+                              <app-yoko-icon name="chevronRight" [size]="14" class="shrink-0 transition-transform" [class.rotate-90]="row.expanded"></app-yoko-icon>
+                              <app-yoko-icon [name]="row.expanded ? 'folderOpen' : 'folder'" [size]="16" class="shrink-0 text-accent-hover"></app-yoko-icon>
+                              <span class="truncate">{{ row.name }}</span>
                             </button>
-                          </td>
-                          <td class="w-10 py-0.5 px-2 text-right select-none text-ink-3 border-r border-line-soft">{{ line.oldLine || '' }}</td>
-                          <td class="w-10 py-0.5 px-2 text-right select-none text-ink-3 border-r border-line-soft">{{ line.newLine || '' }}</td>
-                          <td class="py-0.5 px-3 whitespace-pre"><span class="select-none text-ink-3 mr-2">{{ line.prefix }}</span>{{ line.content }}</td>
-                        </tr>
-
-                        <!-- Existing Inline Comments on this Line -->
-                        @if (line.comments?.length) {
-                          <tr class="bg-surface-sub border-y border-line-soft font-sans">
-                            <td colspan="4" class="p-3 space-y-2">
-                              @for (c of line.comments; track c.id) {
-                                <div class="p-3 rounded-md bg-white border border-line max-w-2xl">
-                                  <div class="flex items-center justify-between text-[11px] text-ink-3 mb-1">
-                                    <strong class="text-ink-1">{{ c.authorEmail }}</strong>
-                                    <span>Line {{ c.line }} ({{ c.side }}) • {{ c.createdAt | date:'short' }}</span>
-                                  </div>
-                                  <app-markdown data-testid="inline-comment-body"
-                                                [source]="c.body"
-                                                [linkContext]="prLinkContext()"
-                                                [breaks]="true"
-                                                [compact]="true"></app-markdown>
-                                </div>
-                              }
-                            </td>
-                          </tr>
-                        }
-
-                        <!-- Interactive Inline Comment Composer -->
-                        @if (activeInlineKey() === inlineKey(file.displayPath, line)) {
-                          <tr class="bg-accent-wash border-y border-accent-line font-sans">
-                            <td colspan="4" class="p-3">
-                              <form (ngSubmit)="submitInlineComment(file.displayPath, line)" class="max-w-2xl space-y-2">
-                                <div class="text-xs font-medium text-ink-1">
-                                  Comment on <code class="font-mono">{{ file.displayPath }}</code> line {{ lineNumber(line) }} ({{ line.side }})
-                                </div>
-                                <textarea name="inlineBody" [(ngModel)]="inlineCommentBody" rows="2" required
-                                          placeholder="Write an inline code review comment…"
-                                          class="e-textarea text-xs"></textarea>
-                                <div class="flex items-center space-x-2">
-                                  <button type="submit" class="e-btn e-btn-primary text-xs">
-                                    Add inline comment
-                                  </button>
-                                  <button type="button" (click)="activeInlineKey.set('')" class="e-btn e-btn-outline text-xs">
-                                    Cancel
-                                  </button>
-                                </div>
-                              </form>
-                            </td>
-                          </tr>
-                        }
+                          } @else {
+                            <ng-container *ngTemplateOutlet="fileRow; context: { $implicit: row.file, label: row.name, indent: 8 + row.depth * 14 + 18 }"></ng-container>
+                          }
+                        </li>
+                      }
+                    } @else {
+                      @for (f of changedFilesList(); track f.displayPath) {
+                        <li>
+                          <ng-container *ngTemplateOutlet="fileRow; context: { $implicit: f, label: f.displayPath, indent: 8 }"></ng-container>
+                        </li>
                       }
                     }
-                  </tbody>
-                </table>
+                  </ul>
+                </nav>
+
+                <ng-template #fileRow let-f let-label="label" let-indent="indent">
+                  <button type="button" (click)="selectChangedFile(f.displayPath)"
+                          [attr.aria-current]="selectedDiffPath() === f.displayPath ? 'true' : null"
+                          [attr.data-path]="f.displayPath"
+                          [title]="f.displayPath + ' (' + changeStatusLabel(changeStatus(f)) + ')'"
+                          data-testid="pr-file-item"
+                          class="w-full flex items-center gap-1.5 pr-2 py-1 rounded-md text-left hover:bg-surface-sub cursor-pointer"
+                          [class.bg-accent-wash]="selectedDiffPath() === f.displayPath"
+                          [style.padding-left.px]="indent">
+                    <span class="w-4 shrink-0 text-center font-mono text-[11px] font-semibold"
+                          [class]="changeStatusClass(changeStatus(f))"
+                          [attr.aria-label]="changeStatusLabel(changeStatus(f))">{{ changeStatusLetter(changeStatus(f)) }}</span>
+                    <span class="flex-1 min-w-0 truncate font-mono text-xs"
+                          [class.line-through]="changeStatus(f) === 'deleted'"
+                          [class.text-ink-3]="viewedPaths().has(f.displayPath)"
+                          [class.text-ink-1]="!viewedPaths().has(f.displayPath)">{{ label }}</span>
+                    @if (viewedPaths().has(f.displayPath)) {
+                      <app-yoko-icon name="check" [size]="14" class="shrink-0 text-[#2B8A3E]" title="Viewed"></app-yoko-icon>
+                    }
+                    <span class="shrink-0 font-mono text-[11px] text-[#2B8A3E]">+{{ f.additions }}</span>
+                    <span class="shrink-0 font-mono text-[11px] text-[#C92A2A]">-{{ f.deletions }}</span>
+                  </button>
+                </ng-template>
+              </aside>
+            }
+
+            <div class="min-w-0" data-testid="pr-diff-panel">
+            @for (file of d.diff.files; track file.displayPath; let fileIdx = $index) {
+              <div class="bg-white border-b border-line-soft overflow-hidden scroll-mt-14"
+                   data-testid="diff-file"
+                   [id]="diffFileAnchorId(file.displayPath)"
+                   [attr.data-viewed]="viewedPaths().has(file.displayPath)"
+                   [attr.data-collapsed]="collapsedFiles().has(file.displayPath)">
+                <div class="px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                     [class]="collapsedFiles().has(file.displayPath) ? 'bg-surface-sub' : 'bg-surface-sub border-b border-line-soft'">
+                  <button type="button" (click)="toggleFileCollapsed(file.displayPath)"
+                          [attr.aria-expanded]="!collapsedFiles().has(file.displayPath)"
+                          [attr.aria-controls]="'diff-file-body-' + fileIdx"
+                          [title]="collapsedFiles().has(file.displayPath) ? 'Expand file diff' : 'Collapse file diff'"
+                          data-testid="diff-file-toggle"
+                          class="flex items-center gap-2 min-w-0 text-left rounded-md px-1 -mx-1 py-0.5 hover:bg-surface-chip cursor-pointer">
+                    <app-yoko-icon name="chevronDown" [size]="15" class="text-ink-2 transition-transform" [class.-rotate-90]="collapsedFiles().has(file.displayPath)"></app-yoko-icon>
+                    <span class="font-mono font-semibold break-all"
+                          [class]="viewedPaths().has(file.displayPath) ? 'text-ink-3' : 'text-ink-1'">{{ file.displayPath }}</span>
+                  </button>
+                  <div class="flex items-center gap-2 sm:gap-3 shrink-0">
+                    <span class="font-mono space-x-2">
+                      <span class="text-[#2B8A3E] font-medium">+{{ file.additions }}</span>
+                      <span class="text-[#C92A2A] font-medium">-{{ file.deletions }}</span>
+                    </span>
+                    <label class="flex items-center gap-1.5 px-2 py-1 rounded-md border cursor-pointer select-none font-medium transition"
+                           [class]="viewedPaths().has(file.displayPath) ? 'bg-accent-wash border-accent-line text-accent-hover' : 'bg-white border-line text-ink-2 hover:bg-surface-sub'">
+                      <input type="checkbox"
+                             data-testid="diff-file-viewed"
+                             class="w-3.5 h-3.5 cursor-pointer"
+                             [checked]="viewedPaths().has(file.displayPath)"
+                             (change)="toggleFileViewed(file)" />
+                      Viewed
+                    </label>
+                  </div>
+                </div>
+                @if (!collapsedFiles().has(file.displayPath)) {
+                <div class="overflow-x-auto" [id]="'diff-file-body-' + fileIdx">
+                  <table class="w-full text-left border-collapse font-mono text-xs">
+                    <tbody>
+                      @for (hunk of file.hunks; track hunk.header) {
+                        <tr class="diff-line-hunk border-y border-line-soft">
+                          <td colspan="4" class="py-1 px-3">{{ hunk.header }}</td>
+                        </tr>
+                        @for (line of hunk.lines; track line.anchorId) {
+                          <tr (click)="selectLine(file.displayPath, line)"
+                              [class.is-selected]="isLineSelected(file.displayPath, line)"
+                              [attr.aria-selected]="isLineSelected(file.displayPath, line)"
+                              [class]="'diff-line-row group ' + (line.type === 'add' ? 'diff-line-add' : (line.type === 'del' ? 'diff-line-del' : 'diff-line-ctx hover:bg-surface-sub'))">
+                            <td class="w-8 py-0.5 px-1 text-center select-none border-r border-line-soft">
+                              <button type="button" (click)="$event.stopPropagation(); openInlineCommentBox(file.displayPath, line)"
+                                      title="Add inline comment"
+                                      class="inline-comment-btn w-5 h-5 rounded-sm bg-accent hover:bg-accent-hover text-white font-bold text-xs cursor-pointer">
+                                +
+                              </button>
+                            </td>
+                            <td class="w-10 py-0.5 px-2 text-right select-none text-ink-3 border-r border-line-soft">{{ line.oldLine || '' }}</td>
+                            <td class="w-10 py-0.5 px-2 text-right select-none text-ink-3 border-r border-line-soft">{{ line.newLine || '' }}</td>
+                            <td class="py-0.5 px-3 whitespace-pre"><span class="select-none text-ink-3 mr-2">{{ line.prefix }}</span>{{ line.content }}</td>
+                          </tr>
+
+                          <!-- Existing Inline Comments on this Line -->
+                          @if (line.comments?.length) {
+                            <tr class="bg-surface-sub border-y border-line-soft font-sans">
+                              <td colspan="4" class="p-3 space-y-2">
+                                @for (c of line.comments; track c.id) {
+                                  <div class="p-3 rounded-md bg-white border border-line max-w-2xl">
+                                    <div class="flex items-center justify-between text-[11px] text-ink-3 mb-1">
+                                      <strong class="text-ink-1">{{ c.authorEmail }}</strong>
+                                      <span>Line {{ c.line }} ({{ c.side }}) • {{ c.createdAt | date:'short' }}</span>
+                                    </div>
+                                    <app-markdown data-testid="inline-comment-body"
+                                                  [source]="c.body"
+                                                  [linkContext]="prLinkContext()"
+                                                  [breaks]="true"
+                                                  [compact]="true"></app-markdown>
+                                  </div>
+                                }
+                              </td>
+                            </tr>
+                          }
+
+                          <!-- Interactive Inline Comment Composer -->
+                          @if (activeInlineKey() === inlineKey(file.displayPath, line)) {
+                            <tr class="bg-accent-wash border-y border-accent-line font-sans">
+                              <td colspan="4" class="p-3">
+                                <form (ngSubmit)="submitInlineComment(file.displayPath, line)" class="max-w-2xl space-y-2">
+                                  <div class="text-xs font-medium text-ink-1">
+                                    Comment on <code class="font-mono">{{ file.displayPath }}</code> line {{ lineNumber(line) }} ({{ line.side }})
+                                  </div>
+                                  <textarea name="inlineBody" [(ngModel)]="inlineCommentBody" rows="2" required
+                                            placeholder="Write an inline code review comment…"
+                                            class="e-textarea text-xs"></textarea>
+                                  <div class="flex items-center space-x-2">
+                                    <button type="submit" class="e-btn e-btn-primary text-xs">
+                                      Add inline comment
+                                    </button>
+                                    <button type="button" (click)="activeInlineKey.set('')" class="e-btn e-btn-outline text-xs">
+                                      Cancel
+                                    </button>
+                                  </div>
+                                </form>
+                              </td>
+                            </tr>
+                          }
+                        }
+                      }
+                    </tbody>
+                  </table>
+                </div>
+                }
               </div>
-              }
+            }
             </div>
-          }
+          </div>
         </div>
 
         <!-- General Pull Request Discussion -->
@@ -659,6 +771,20 @@ export class PullDetailComponent implements OnInit {
   readonly conflictLineClass = conflictLineClass;
   readonly conflictLineSign = conflictLineSign;
   readonly conflictFallbackNote = conflictFallbackNote;
+  /** GITS-10: changed files panel (tree/list), mobile toggle, collapsed tree dirs and selected file. */
+  readonly filesView = signal<ChangedFilesView>('tree');
+  readonly filesPanelOpen = signal<boolean>(false);
+  readonly collapsedTreeDirs = signal<ReadonlySet<string>>(new Set<string>());
+  readonly selectedDiffPath = signal<string>('');
+  readonly changedTreeRows = computed<ChangedTreeRow<FileDiff>[]>(() =>
+    changedFileTreeRows(this.details()?.diff?.files ?? [], this.collapsedTreeDirs())
+  );
+  readonly changedFilesList = computed<FileDiff[]>(() => sortedChangedFiles(this.details()?.diff?.files ?? []));
+  readonly diffFileAnchorId = diffFileAnchorId;
+  readonly changeStatus = changeStatus;
+  readonly changeStatusLetter = changeStatusLetter;
+  readonly changeStatusLabel = changeStatusLabel;
+
   /** GITS-25: commit list panel (collapsed by default). */
   readonly commitsOpen = signal<boolean>(false);
   readonly commitCountLabel = commitCountLabel;
@@ -671,6 +797,7 @@ export class PullDetailComponent implements OnInit {
   generalCommentBody = '';
 
   ngOnInit(): void {
+    this.filesView.set(loadChangedFilesView(this.browserStorage()));
     this.route.parent?.paramMap.subscribe((parent) => {
       this.owner.set(parent.get('owner') || '');
       this.repoName.set(parent.get('repo') || '');
@@ -856,6 +983,48 @@ export class PullDetailComponent implements OnInit {
     this.viewedFiles.set(next);
     saveViewedFiles(this.browserStorage(), this.reviewStateKey, next);
     this.setCollapsed(file.displayPath, nowViewed);
+  }
+
+  /** GITS-10: switch the changed files panel between tree and list (remembered per browser). */
+  setFilesView(view: ChangedFilesView): void {
+    this.filesView.set(view);
+    saveChangedFilesView(this.browserStorage(), view);
+  }
+
+  toggleTreeDir(path: string): void {
+    const next = new Set(this.collapsedTreeDirs());
+    if (next.has(path)) {
+      next.delete(path);
+    } else {
+      next.add(path);
+    }
+    this.collapsedTreeDirs.set(next);
+  }
+
+  changeStatusClass(status: ChangeStatus): string {
+    switch (status) {
+      case 'added':
+        return 'text-[#2B8A3E]';
+      case 'deleted':
+        return 'text-[#C92A2A]';
+      case 'renamed':
+        return 'text-[#8C5A00]';
+      default:
+        return 'text-accent-hover';
+    }
+  }
+
+  /** GITS-10: scroll the diff panel to `path` (expanding its diff if it was collapsed, e.g. viewed). */
+  selectChangedFile(path: string): void {
+    this.selectedDiffPath.set(path);
+    if (this.collapsedFiles().has(path)) {
+      this.setCollapsed(path, false);
+    }
+    this.filesPanelOpen.set(false);
+    // Wait for the expanded diff (and the closed mobile panel) to render before scrolling.
+    setTimeout(() => {
+      document.getElementById(diffFileAnchorId(path))?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 0);
   }
 
   /** GITS-26: expand/collapse a conflicted file's conflict view. */
