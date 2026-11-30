@@ -331,3 +331,24 @@ test('GITS-24: repo pills (visibility, role, CSR mirror) share one size', () => 
   assert.doesNotMatch(src, /inline-block/, 'CSR tooltip wrapper must not add inline-block line-box height');
   assert.match(src, /visibilityLabel\(\)/, 'visibility shown in sentence case');
 });
+
+test('GITS-30: "Git Auth" button label and copy icons in the top right of each instruction snippet', () => {
+  const bar = read('./features/repo/repo-clone-bar.component.ts');
+  assert.match(bar, /<span>Git Auth<\/span>/, 'button is labelled "Git Auth"');
+  assert.doesNotMatch(bar, /Git Auth \(IAP\)/, 'no "(IAP)" suffix on the button');
+
+  const dialog = bar.slice(bar.indexOf('<dialog #iapDialog'), bar.indexOf('</dialog>'));
+  assert.doesNotMatch(dialog, /Copy commands|Copy clone command'\s*\}\}|Copy install command'\s*\}\}|e-btn-row/,
+    'no text copy buttons in the dialog');
+  const snippets = dialog.split('data-testid="git-auth-snippet"').slice(1);
+  assert.equal(snippets.length, 5, 'every command block has a copy icon');
+  for (const s of snippets) {
+    const btn = s.slice(s.indexOf('<button'), s.indexOf('</button>'));
+    assert.match(btn, /data-testid="git-auth-copy"/);
+    assert.match(btn, /class="absolute top-1\.5 right-1\.5 /, 'icon sits in the top right of the panel');
+    assert.match(btn, /\[attr\.aria-label\]=/, 'icon-only button has an accessible label');
+    assert.match(btn, /<app-yoko-icon \[name\]="copiedKey\(\) === '\w+' \? 'check' : 'copy'"/);
+    assert.doesNotMatch(btn, /shadow-/);
+    assert.match(s.slice(0, s.indexOf('<button')), /<pre class="[^"]*\bpr-10\b/, 'text keeps clear of the icon');
+  }
+});
