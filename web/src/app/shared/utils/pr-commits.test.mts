@@ -38,6 +38,8 @@ test('PR page has a collapsible commits panel (collapsed by default)', () => {
   }
   assert.doesNotMatch(panel, /shadow-/, 'no drop shadows (DESIGN.md)');
 
-  // Panel sits between the PR header and the merge readiness grid.
-  assert.ok(start < src.indexOf('<!-- Merge Readiness'), 'commits panel precedes merge readiness');
+  // Panel sits directly above the "Files changed" panel (below merge readiness and conflicts).
+  assert.ok(start > src.indexOf('<!-- Merge Readiness'), 'commits panel follows merge readiness');
+  assert.ok(start < src.indexOf('Files changed ({{'), 'commits panel sits directly above the Files changed panel');
+  assert.ok(start < src.indexOf('<!-- Unified Diff'), 'commits panel precedes the diff');
 });

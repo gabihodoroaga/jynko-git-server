@@ -101,52 +101,6 @@ import {
           </div>
         }
 
-        <!-- GITS-25: collapsible list of the commits in this pull request -->
-        <section class="bg-white border-b border-line-soft" data-testid="pr-commits" aria-labelledby="pr-commits-heading">
-          <h2 id="pr-commits-heading" class="m-0">
-            <button type="button" (click)="commitsOpen.set(!commitsOpen())"
-                    [attr.aria-expanded]="commitsOpen()"
-                    aria-controls="pr-commits-body"
-                    data-testid="pr-commits-toggle"
-                    class="w-full px-3 py-2 flex items-center justify-between gap-2 text-xs bg-surface-sub hover:bg-surface-chip transition cursor-pointer"
-                    [class.border-b]="commitsOpen()"
-                    [class.border-line-soft]="commitsOpen()">
-              <span class="flex items-center gap-2 font-semibold text-ink-1">
-                <app-yoko-icon name="chevronDown" [size]="15" class="text-ink-2 transition-transform" [class.-rotate-90]="!commitsOpen()"></app-yoko-icon>
-                <span>Commits</span>
-                <span class="e-pill e-pill-neutral text-[11px]" data-testid="pr-commits-count">{{ d.commits?.length ?? 0 }}</span>
-              </span>
-              <span class="text-ink-3 font-medium">{{ commitsOpen() ? 'Hide' : 'Show' }} {{ commitCountLabel(d.commits?.length ?? 0) }}</span>
-            </button>
-          </h2>
-          @if (commitsOpen()) {
-            <div id="pr-commits-body" data-testid="pr-commits-body">
-              @if (!d.commits?.length) {
-                <div class="px-3 py-3 text-xs text-ink-3">No commits between {{ shortRef(d.pullRequest.targetBranch) }} and {{ shortRef(d.pullRequest.sourceBranch) }}.</div>
-              } @else {
-                <ol class="divide-y divide-line-soft">
-                  @for (cm of d.commits; track cm.sha) {
-                    <li class="px-3 py-2.5 flex items-start justify-between gap-3 hover:bg-surface-sub" data-testid="pr-commit-item">
-                      <div class="min-w-0">
-                        <div class="text-sm font-medium text-ink-1 break-words">{{ cm.subject }}</div>
-                        <div class="text-xs text-ink-3 mt-0.5">
-                          <span class="font-medium text-ink-2" [title]="cm.authorEmail">{{ cm.authorName }}</span>
-                          committed {{ cm.committedAt | date:'medium' }}
-                        </div>
-                      </div>
-                      <code class="shrink-0 font-mono text-[11px] px-2 py-0.5 rounded-sm bg-surface-chip text-ink-2 border border-line-soft"
-                            [title]="cm.sha">{{ cm.shortSha }}</code>
-                    </li>
-                  }
-                </ol>
-                @if (isCommitListTruncated(d.commits!.length)) {
-                  <div class="px-3 py-2 text-xs text-ink-3 border-t border-line-soft">Showing the latest {{ d.commits!.length }} commits.</div>
-                }
-              }
-            </div>
-          }
-        </section>
-
         <!-- Merge Readiness, CODEOWNERS & Merge Execution Grid -->
         <div class="grid grid-cols-1 lg:grid-cols-3 gap-px bg-line-soft border-b border-line-soft">
           <!-- Left 2 Columns: Merge Readiness & CODEOWNERS -->
@@ -433,6 +387,52 @@ import {
 
           </section>
         }
+
+        <!-- GITS-25: collapsible list of the commits in this pull request -->
+        <section class="bg-white border-b border-line-soft" data-testid="pr-commits" aria-labelledby="pr-commits-heading">
+          <h2 id="pr-commits-heading" class="m-0">
+            <button type="button" (click)="commitsOpen.set(!commitsOpen())"
+                    [attr.aria-expanded]="commitsOpen()"
+                    aria-controls="pr-commits-body"
+                    data-testid="pr-commits-toggle"
+                    class="w-full px-3 py-2 flex items-center justify-between gap-2 text-xs bg-surface-sub hover:bg-surface-chip transition cursor-pointer"
+                    [class.border-b]="commitsOpen()"
+                    [class.border-line-soft]="commitsOpen()">
+              <span class="flex items-center gap-2 font-semibold text-ink-1">
+                <app-yoko-icon name="chevronDown" [size]="15" class="text-ink-2 transition-transform" [class.-rotate-90]="!commitsOpen()"></app-yoko-icon>
+                <span>Commits</span>
+                <span class="e-pill e-pill-neutral text-[11px]" data-testid="pr-commits-count">{{ d.commits?.length ?? 0 }}</span>
+              </span>
+              <span class="text-ink-3 font-medium">{{ commitsOpen() ? 'Hide' : 'Show' }} {{ commitCountLabel(d.commits?.length ?? 0) }}</span>
+            </button>
+          </h2>
+          @if (commitsOpen()) {
+            <div id="pr-commits-body" data-testid="pr-commits-body">
+              @if (!d.commits?.length) {
+                <div class="px-3 py-3 text-xs text-ink-3">No commits between {{ shortRef(d.pullRequest.targetBranch) }} and {{ shortRef(d.pullRequest.sourceBranch) }}.</div>
+              } @else {
+                <ol class="divide-y divide-line-soft">
+                  @for (cm of d.commits; track cm.sha) {
+                    <li class="px-3 py-2.5 flex items-start justify-between gap-3 hover:bg-surface-sub" data-testid="pr-commit-item">
+                      <div class="min-w-0">
+                        <div class="text-sm font-medium text-ink-1 break-words">{{ cm.subject }}</div>
+                        <div class="text-xs text-ink-3 mt-0.5">
+                          <span class="font-medium text-ink-2" [title]="cm.authorEmail">{{ cm.authorName }}</span>
+                          committed {{ cm.committedAt | date:'medium' }}
+                        </div>
+                      </div>
+                      <code class="shrink-0 font-mono text-[11px] px-2 py-0.5 rounded-sm bg-surface-chip text-ink-2 border border-line-soft"
+                            [title]="cm.sha">{{ cm.shortSha }}</code>
+                    </li>
+                  }
+                </ol>
+                @if (isCommitListTruncated(d.commits!.length)) {
+                  <div class="px-3 py-2 text-xs text-ink-3 border-t border-line-soft">Showing the latest {{ d.commits!.length }} commits.</div>
+                }
+              }
+            </div>
+          }
+        </section>
 
         <!-- Unified Diff with Interactive Inline Commenting -->
         <div>
