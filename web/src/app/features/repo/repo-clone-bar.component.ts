@@ -1,6 +1,7 @@
 import { Component, ElementRef, ViewChild, inject, input, signal } from '@angular/core';
 import { PwaService } from '../../core/services/pwa.service';
 import { YokoIconComponent } from '../../shared/ui/yoko-icon.component';
+import { copyToClipboard } from '../../shared/utils/clipboard';
 
 type CopyKey = 'setup' | 'clone' | 'existing' | 'repoCfg' | 'install';
 
@@ -285,21 +286,17 @@ jynko setup-git --local
 git push -u origin --all`;
   }
 
-  copyText(text: string, key: CopyKey): void {
-    if (typeof navigator !== 'undefined' && navigator.clipboard) {
-      navigator.clipboard.writeText(text);
-      this.copiedKey.set(key);
-      clearTimeout(this.copiedTimer);
-      this.copiedTimer = setTimeout(() => this.copiedKey.set(null), 1800);
-    }
+  /** GITS-30: shows the check icon only after the clipboard write actually succeeded. */
+  async copyText(text: string, key: CopyKey): Promise<void> {
+    if (!(await copyToClipboard(text))) return;
+    this.copiedKey.set(key);
+    clearTimeout(this.copiedTimer);
+    this.copiedTimer = setTimeout(() => this.copiedKey.set(null), 1800);
   }
 
-  copyCloneUrl(owner: string, repo: string): void {
-    const url = this.cloneUrl(owner, repo);
-    if (typeof navigator !== 'undefined' && navigator.clipboard) {
-      navigator.clipboard.writeText(url);
-      this.copied.set(true);
-      setTimeout(() => this.copied.set(false), 1800);
-    }
+  async copyCloneUrl(owner: string, repo: string): Promise<void> {
+    if (!(await copyToClipboard(this.cloneUrl(owner, repo)))) return;
+    this.copied.set(true);
+    setTimeout(() => this.copied.set(false), 1800);
   }
 }

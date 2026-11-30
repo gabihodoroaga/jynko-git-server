@@ -352,3 +352,10 @@ test('GITS-30: "Git Auth" button label and copy icons in the top right of each i
     assert.match(s.slice(0, s.indexOf('<button')), /<pre class="[^"]*\bpr-10\b/, 'text keeps clear of the icon');
   }
 });
+
+test('GITS-30: copy confirmations wait for the clipboard write to succeed', () => {
+  const bar = read('./features/repo/repo-clone-bar.component.ts');
+  assert.match(bar, /async copyText\(text: string, key: CopyKey\)[\s\S]*?if \(!\(await copyToClipboard\(text\)\)\) return;\s*this\.copiedKey\.set\(key\)/);
+  assert.match(bar, /async copyCloneUrl\([\s\S]*?if \(!\(await copyToClipboard\([^)]*\)\)\)\) return;\s*this\.copied\.set\(true\)/);
+  assert.doesNotMatch(bar, /navigator\.clipboard/, 'all clipboard access goes through copyToClipboard');
+});
