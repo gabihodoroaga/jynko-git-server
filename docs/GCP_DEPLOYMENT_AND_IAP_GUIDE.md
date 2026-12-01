@@ -488,9 +488,9 @@ jynko Git Server automatically builds and serves cross-platform CLI binaries dir
 
 #### Quick Install (macOS / Linux):
 > [!WARNING]
-> Do **not** run unauthenticated `curl -fsSL https://${DOMAIN}/downloads/...` against an IAP-protected service — Google Cloud IAP intercepts unauthenticated CLI requests and returns an HTML sign-in page instead of the binary executable. Download the binary from your authenticated browser session via the Web UI (**🔑 Git Auth (IAP)**), or pass a valid bearer token if downloading from a terminal.
+> Do **not** run unauthenticated `curl -fsSL https://${DOMAIN}/downloads/...` against an IAP-protected service — Google Cloud IAP intercepts unauthenticated CLI requests and returns an HTML sign-in page instead of the binary executable. Download the binary from your authenticated browser session via the Web UI (**Git Auth** in the code page toolbar), or pass a valid bearer token if downloading from a terminal.
 
-1. Open your jynko Git Server Web UI in your browser, click **🔑 Git Auth (IAP)**, and download the binary for your OS (since `/downloads/*` sits behind your IAP browser session).
+1. Open your jynko Git Server Web UI in your browser, click **Git Auth** (code page toolbar), and download the binary for your OS (since `/downloads/*` sits behind your IAP browser session).
 2. Install `jynko` and link the `git-remote-jynko` helper onto your `PATH`:
 ```bash
 # Clear macOS Gatekeeper quarantine (if on macOS), install to /usr/local/bin, and link git-remote-jynko
