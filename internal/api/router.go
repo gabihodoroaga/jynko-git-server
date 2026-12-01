@@ -23,6 +23,7 @@ import (
 	"github.com/gabihodoroaga/jynko-git-server/internal/logging"
 	"github.com/gabihodoroaga/jynko-git-server/internal/pr"
 	"github.com/gabihodoroaga/jynko-git-server/internal/store"
+	"github.com/gabihodoroaga/jynko-git-server/internal/tracing"
 	"github.com/gabihodoroaga/jynko-git-server/internal/version"
 	"github.com/gin-gonic/gin"
 )
@@ -75,7 +76,7 @@ type Server struct {
 func NewServer(cfg RouterConfig) *Server {
 	gin.SetMode(gin.ReleaseMode)
 	engine := gin.New()
-	engine.Use(gcpRequestLoggerMiddleware(cfg.GCPProjectID), gin.Recovery(), versionHeadersMiddleware(), corsMiddleware(cfg.AllowedCORSOrigins))
+	engine.Use(tracing.GinMiddleware(), gcpRequestLoggerMiddleware(cfg.GCPProjectID), gin.Recovery(), versionHeadersMiddleware(), corsMiddleware(cfg.AllowedCORSOrigins))
 
 	s := &Server{
 		cfg:    cfg,

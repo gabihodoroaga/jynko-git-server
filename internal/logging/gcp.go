@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"go.opentelemetry.io/otel/trace"
 )
 
 // LevelCritical maps to Google Cloud Logging's CRITICAL severity (above ERROR).
@@ -153,6 +155,16 @@ func (h *gcpContextHandler) Handle(ctx context.Context, r slog.Record) error {
 				r.AddAttrs(slog.String("logging.googleapis.com/spanId", ti.SpanID))
 			}
 			r.AddAttrs(slog.Bool("logging.googleapis.com/trace_sampled", ti.TraceSampled))
+		} else if sc := trace.SpanContextFromContext(ctx); sc.IsValid() {
+			proj := strings.TrimSpace(h.projectID)
+			if proj == "" {
+				proj = "local-dev"
+			}
+			r.AddAttrs(
+				slog.String("logging.googleapis.com/trace", fmt.Sprintf("projects/%s/traces/%s", proj, sc.TraceID().String())),
+				slog.String("logging.googleapis.com/spanId", sc.SpanID().String()),
+				slog.Bool("logging.googleapis.com/trace_sampled", sc.IsSampled()),
+			)
 		}
 	}
 	return h.inner.Handle(ctx, r)

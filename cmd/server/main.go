@@ -20,6 +20,7 @@ import (
 	"github.com/gabihodoroaga/jynko-git-server/internal/mcp"
 	"github.com/gabihodoroaga/jynko-git-server/internal/pr"
 	"github.com/gabihodoroaga/jynko-git-server/internal/store"
+	"github.com/gabihodoroaga/jynko-git-server/internal/tracing"
 	"github.com/gabihodoroaga/jynko-git-server/internal/version"
 )
 
@@ -33,6 +34,23 @@ func main() {
 	if err := cfg.Validate(); err != nil {
 		slog.ErrorContext(ctx, "invalid server configuration", slog.Any("error", err))
 		os.Exit(1)
+	}
+
+	ver := version.Current()
+	shutdownTracing, err := tracing.Init(ctx, tracing.Config{
+		Enabled:        cfg.EnableTracing,
+		ProjectID:      cfg.GCPProjectID,
+		ServiceName:    "jynko-git-server",
+		ServiceVersion: ver.Version,
+	})
+	if err != nil {
+		slog.ErrorContext(ctx, "failed to initialize OpenTelemetry tracing", slog.Any("error", err))
+		os.Exit(1)
+	}
+	if cfg.EnableTracing {
+		slog.InfoContext(ctx, "OpenTelemetry tracing enabled (exporting to GCP Cloud Trace)",
+			slog.String("gcpProjectId", cfg.GCPProjectID),
+		)
 	}
 
 	var (
@@ -201,4 +219,7 @@ func main() {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	_ = srv.Shutdown(shutdownCtx)
+	if err := shutdownTracing(shutdownCtx); err != nil {
+		slog.WarnContext(context.Background(), "failed to flush OpenTelemetry traces on shutdown", slog.Any("error", err))
+	}
 }

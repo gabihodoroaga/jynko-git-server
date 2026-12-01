@@ -23,6 +23,9 @@ func TestConfigLoadAndValidatePreventsEmptyGCSBucketInProduction(t *testing.T) {
 	if devCfg.PackDeleteGracePeriod != 5*time.Minute {
 		t.Fatalf("expected default PackDeleteGracePeriod=5m, got %v", devCfg.PackDeleteGracePeriod)
 	}
+	if devCfg.EnableTracing {
+		t.Fatalf("expected default EnableTracing=false")
+	}
 	if err := devCfg.Validate(); err != nil {
 		t.Fatalf("expected local dev config to pass Validate(), got: %v", err)
 	}
@@ -69,5 +72,11 @@ func TestConfigLoadAndValidatePreventsEmptyGCSBucketInProduction(t *testing.T) {
 	explicitCorsCfg := LoadFromEnv()
 	if err := explicitCorsCfg.Validate(); err != nil {
 		t.Fatalf("expected explicit ALLOWED_CORS_ORIGINS to pass Validate(), got: %v", err)
+	}
+
+	t.Setenv("ENABLE_TRACING", "true")
+	tracedCfg := LoadFromEnv()
+	if !tracedCfg.EnableTracing {
+		t.Fatalf("expected EnableTracing=true when ENABLE_TRACING=true")
 	}
 }
