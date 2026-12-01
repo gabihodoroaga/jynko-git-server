@@ -287,7 +287,7 @@ import {
         <!-- GITS-26: Merge conflicts: conflicted files and both sides of every conflict region -->
         @if (d.pullRequest.status === 'open' && d.conflicts?.length) {
           <section id="pr-conflicts" data-testid="pr-conflicts" aria-labelledby="pr-conflicts-heading"
-                   class="border-b border-line-soft scroll-mt-14">
+                   class="border-b border-line-soft scroll-mt-[calc(6.25rem+1px)]">
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs px-3 py-2 bg-[#FFF5F5] border-b border-[#FAD1D1]">
               <h2 id="pr-conflicts-heading" class="font-semibold text-[#C92A2A] flex items-center gap-1.5">
                 <app-yoko-icon name="warning" [size]="16"></app-yoko-icon>
@@ -316,7 +316,7 @@ import {
             </ul>
 
             @for (cf of d.conflicts; track cf.path; let cIdx = $index) {
-              <div class="bg-white border-b border-line-soft overflow-hidden scroll-mt-14"
+              <div class="bg-white border-b border-line-soft overflow-hidden scroll-mt-[calc(6.25rem+1px)]"
                    data-testid="conflict-file"
                    [id]="conflictAnchorId(cf.path)">
                 <div class="px-3 py-2 flex items-center justify-between gap-2 text-xs bg-surface-sub"
@@ -465,7 +465,7 @@ import {
           <!-- GITS-10: changed files panel (left, tree/list) + continuous diff panel (right) -->
           <div class="lg:grid lg:grid-cols-[minmax(220px,300px)_minmax(0,1fr)]" data-testid="pr-files-layout">
             @if (d.diff.files.length) {
-              <aside class="bg-white border-b lg:border-b-0 lg:border-r border-line-soft lg:sticky lg:top-14 lg:self-start lg:max-h-[calc(100dvh-3.5rem)] flex flex-col min-h-0"
+              <aside class="bg-white border-b lg:border-b-0 lg:border-r border-line-soft lg:sticky lg:top-[calc(6.25rem+1px+env(safe-area-inset-top))] lg:self-start lg:max-h-[calc(100dvh-6.25rem-1px)] flex flex-col min-h-0"
                      aria-label="Changed files"
                      data-testid="pr-file-panel">
                 <div class="px-3 py-1.5 flex items-center justify-between gap-2 border-b border-line-soft bg-surface-sub">
@@ -559,7 +559,7 @@ import {
 
             <div class="min-w-0" data-testid="pr-diff-panel">
             @for (file of d.diff.files; track file.displayPath; let fileIdx = $index) {
-              <div class="bg-white border-b border-line-soft overflow-hidden scroll-mt-14"
+              <div class="bg-white border-b border-line-soft overflow-hidden scroll-mt-[calc(6.25rem+1px)]"
                    data-testid="diff-file"
                    [id]="diffFileAnchorId(file.displayPath)"
                    [attr.data-viewed]="viewedPaths().has(file.displayPath)"

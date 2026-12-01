@@ -26,13 +26,15 @@ import { YokoIconComponent } from '../../shared/ui/yoko-icon.component';
     } @else {
       @if (ctx.repository(); as repo) {
         <!-- Instant Sub-Navigation Tabs (Horizontal swipeable on mobile) -->
+        <!-- GITS-31: pinned under the sticky app header (h-14 + 1px border). The first tab is pulled left by
+             its own padding (-ml-2.5 = 0.625rem) so its icon lines up with the top bar home icon on the px-3 gutter -->
         <nav aria-label="Repository" data-testid="repo-tabs"
-             class="bg-white border-b border-line-soft px-3 h-11 flex items-center space-x-1 overflow-x-auto scrollbar-none text-xs sm:text-sm">
+             class="sticky top-[calc(3.5rem+1px+env(safe-area-inset-top))] z-20 bg-white border-b border-line-soft px-3 h-11 flex items-center space-x-1 overflow-x-auto scrollbar-none text-xs sm:text-sm">
           <a [routerLink]="['/r', repo.owner, repo.name]"
              [routerLinkActiveOptions]="overviewTabActiveOptions"
              routerLinkActive="e-nav-tab-active"
              data-testid="repo-tab-overview"
-             class="e-nav-tab">
+             class="e-nav-tab -ml-2.5">
             <app-yoko-icon name="book"></app-yoko-icon>
             <span>Overview</span>
           </a>

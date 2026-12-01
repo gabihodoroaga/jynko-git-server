@@ -104,7 +104,7 @@ test('PR page: file panel on the left, continuous diff panel on the right, click
   const panelIdx = layout.indexOf('data-testid="pr-file-panel"');
   const diffIdx = layout.indexOf('data-testid="pr-diff-panel"');
   assert.ok(panelIdx > 0 && diffIdx > panelIdx, 'file panel precedes (left of) the diff panel');
-  assert.match(layout, /lg:sticky lg:top-14/, 'file panel stays visible while the diff scrolls');
+  assert.match(layout, /lg:sticky lg:top-\[calc\(6\.25rem\+1px\+env\(safe-area-inset-top\)\)\]/, 'file panel stays visible below the header and the sticky repo tabs');
   assert.match(layout.slice(diffIdx), /@for \(file of d\.diff\.files; track file\.displayPath/, 'diff panel is still one continuous list');
   assert.match(layout, /\[id\]="diffFileAnchorId\(file\.displayPath\)"/, 'diff cards are anchorable');
   assert.match(layout, /\(click\)="selectChangedFile\(f\.displayPath\)"/, 'clicking a file selects it');
