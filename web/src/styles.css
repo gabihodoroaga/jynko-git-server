@@ -33,6 +33,16 @@
   --r-md: 4px;   /* Buttons, inputs, selects, segmented tracks, active nav tabs */
   --r-lg: 6px;   /* Modals, fenced code blocks, callouts */
 
+  /*
+   * GITS-31: sticky chrome offsets (window scrolls under them). Heights are border-box, so the
+   * hairline border-b is already inside h-11; only the header adds its 1px border below h-14.
+   *   app header  = h-14 (3.5rem) + 1px border-b + iOS safe area
+   *   repo tabs   = h-11 (2.75rem, border-b included)
+   */
+  --app-header-h: calc(3.5rem + 1px + env(safe-area-inset-top));
+  --repo-tabs-h: 2.75rem;
+  --repo-sticky-top: calc(var(--app-header-h) + var(--repo-tabs-h));
+
   /* Font stacks */
   --font-sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
@@ -412,6 +422,14 @@ dialog::backdrop {
 .conflict-line-marker {
   background-color: var(--err-bg);
   color: var(--err-fg);
+}
+
+/* GITS-31: horizontally scrollable bars (repo tabs) without a visible scrollbar */
+.scrollbar-none {
+  scrollbar-width: none;
+}
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
 }
 
 /* Mobile-safe responsive tables & diff lines */
