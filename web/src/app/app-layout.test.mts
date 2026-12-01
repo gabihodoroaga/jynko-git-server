@@ -363,7 +363,9 @@ test('GITS-30: copy confirmations wait for the clipboard write to succeed', () =
 test('GITS-31: repo tabs are sticky and aligned with the top bar home icon; branch dropdown sits on the gutter', () => {
   const shell = read('./features/repo/repo-shell.component.ts');
   const nav = classOf(shell, /<nav aria-label="Repository"[^>]*>/);
-  assert.match(nav, /\bsticky top-\[calc\(3\.5rem\+1px\+env\(safe-area-inset-top\)\)\] z-20\b/, 'tabs stay pinned under the app header');
+  assert.match(nav, /\bsticky top-\[var\(--app-header-h\)\] z-20\b/, 'tabs stay pinned under the app header');
+  assert.match(nav, /\bh-11\b/, 'tabs height matches --repo-tabs-h');
+  assert.match(nav, /\boverflow-x-auto scrollbar-none\b/);
   assert.ok(/\bbg-white\b/.test(nav), 'opaque background so content scrolls underneath');
   // The first tab is pulled left by its own horizontal padding (.e-nav-tab 0.625rem = -ml-2.5), so its icon
   // starts on the shared px-3 gutter, like the top bar home icon.
@@ -379,7 +381,16 @@ test('GITS-31: repo tabs are sticky and aligned with the top bar home icon; bran
   assert.doesNotMatch(wrapper, /space-x-/, 'no sibling margin from the sr-only label before the dropdown');
 
   const pr = read('./features/repo/pulls/pull-detail.component.ts');
-  assert.doesNotMatch(pr, /\btop-14\b|scroll-mt-14\b/, 'PR sticky offsets account for the sticky repo tabs');
+  assert.doesNotMatch(pr, /\btop-14\b|scroll-mt-14\b|6\.25rem/, 'PR sticky offsets come from --repo-sticky-top');
+  assert.equal(pr.match(/scroll-mt-\[var\(--repo-sticky-top\)\]/g)?.length, 3, 'conflicts panel + conflict and diff file anchors');
+
+  // Offsets are defined once; the tabs height is border-box (border-b is inside h-11), the header adds a 1px border.
+  const header = classOf(read('./app.component.ts'), /<header\b[^>]*>/);
+  assert.match(header, /\bborder-b\b.*\bsticky top-0\b.*pt-\[env\(safe-area-inset-top\)\]/);
+  assert.match(css, /--app-header-h: calc\(3\.5rem \+ 1px \+ env\(safe-area-inset-top\)\);/);
+  assert.match(css, /--repo-tabs-h: 2\.75rem;/);
+  assert.match(css, /--repo-sticky-top: calc\(var\(--app-header-h\) \+ var\(--repo-tabs-h\)\);/);
+  assert.match(css, /\.scrollbar-none \{\s*scrollbar-width: none;\s*\}\s*\.scrollbar-none::-webkit-scrollbar \{\s*display: none;/, 'scrollbar-none is defined');
 });
 
 test('GITS-31: code page parent directory row shows only ".."', () => {
