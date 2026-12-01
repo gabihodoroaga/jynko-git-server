@@ -359,3 +359,42 @@ test('GITS-30: copy confirmations wait for the clipboard write to succeed', () =
   assert.match(bar, /async copyCloneUrl\([\s\S]*?if \(!\(await copyToClipboard\([^)]*\)\)\)\) return;\s*this\.copied\.set\(true\)/);
   assert.doesNotMatch(bar, /navigator\.clipboard/, 'all clipboard access goes through copyToClipboard');
 });
+
+test('GITS-31: repo tabs are sticky and aligned with the top bar home icon; branch dropdown sits on the gutter', () => {
+  const shell = read('./features/repo/repo-shell.component.ts');
+  const nav = classOf(shell, /<nav aria-label="Repository"[^>]*>/);
+  assert.match(nav, /\bsticky top-\[var\(--app-header-h\)\] z-20\b/, 'tabs stay pinned under the app header');
+  assert.match(nav, /\bh-11\b/, 'tabs height matches --repo-tabs-h');
+  assert.match(nav, /\boverflow-x-auto scrollbar-none\b/);
+  assert.ok(/\bbg-white\b/.test(nav), 'opaque background so content scrolls underneath');
+  // The first tab is pulled left by its own horizontal padding (.e-nav-tab 0.625rem = -ml-2.5), so its icon
+  // starts on the shared px-3 gutter, like the top bar home icon.
+  assert.match(nav, /\bpx-3\b/);
+  assert.match(shell, /data-testid="repo-tab-overview"\s*class="e-nav-tab -ml-2\.5"/);
+  const css = read('../styles.css');
+  assert.match(css, /\.e-nav-tab \{[^}]*padding: 0\.25rem 0\.625rem;/, 'tab padding the alignment relies on');
+
+  const code = read('./features/repo/code-browser/code-browser.component.ts');
+  const toolbar = code.slice(code.indexOf('data-testid="code-toolbar"'), code.indexOf('<app-branch-select'));
+  assert.match(toolbar, /px-3/, 'toolbar uses the shared gutter');
+  const wrapper = toolbar.slice(toolbar.lastIndexOf('<div class="'));
+  assert.doesNotMatch(wrapper, /space-x-/, 'no sibling margin from the sr-only label before the dropdown');
+
+  const pr = read('./features/repo/pulls/pull-detail.component.ts');
+  assert.doesNotMatch(pr, /\btop-14\b|scroll-mt-14\b|6\.25rem/, 'PR sticky offsets come from --repo-sticky-top');
+  assert.equal(pr.match(/scroll-mt-\[var\(--repo-sticky-top\)\]/g)?.length, 3, 'conflicts panel + conflict and diff file anchors');
+
+  // Offsets are defined once; the tabs height is border-box (border-b is inside h-11), the header adds a 1px border.
+  const header = classOf(read('./app.component.ts'), /<header\b[^>]*>/);
+  assert.match(header, /\bborder-b\b.*\bsticky top-0\b.*pt-\[env\(safe-area-inset-top\)\]/);
+  assert.match(css, /--app-header-h: calc\(3\.5rem \+ 1px \+ env\(safe-area-inset-top\)\);/);
+  assert.match(css, /--repo-tabs-h: 2\.75rem;/);
+  assert.match(css, /--repo-sticky-top: calc\(var\(--app-header-h\) \+ var\(--repo-tabs-h\)\);/);
+  assert.match(css, /\.scrollbar-none \{\s*scrollbar-width: none;\s*\}\s*\.scrollbar-none::-webkit-scrollbar \{\s*display: none;/, 'scrollbar-none is defined');
+});
+
+test('GITS-31: code page parent directory row shows only ".."', () => {
+  const code = read('./features/repo/code-browser/code-browser.component.ts');
+  assert.doesNotMatch(code, /\(parent directory\)/);
+  assert.match(code, /data-testid="code-parent-dir">\s*<td[^>]*>\.\.<\/td>/);
+});
