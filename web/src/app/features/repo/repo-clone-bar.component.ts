@@ -1,9 +1,12 @@
 import { Component, ElementRef, ViewChild, inject, input, signal } from '@angular/core';
 import { PwaService } from '../../core/services/pwa.service';
 import { YokoIconComponent } from '../../shared/ui/yoko-icon.component';
+import { copyToClipboard } from '../../shared/utils/clipboard';
+
+type CopyKey = 'setup' | 'clone' | 'existing' | 'repoCfg' | 'install';
 
 /**
- * Clone URL + Copy + "Git Auth (IAP)" button and its help dialog (GITS-14).
+ * Clone URL + Copy + "Git Auth" button and its help dialog (GITS-14, GITS-30).
  * Lives right-aligned in the code page branch toolbar.
  */
 @Component({
@@ -28,7 +31,7 @@ import { YokoIconComponent } from '../../shared/ui/yoko-icon.component';
                 data-testid="git-auth-button"
                 class="e-btn e-btn-primary min-h-8 px-2.5 py-1 text-xs shrink-0 whitespace-nowrap">
           <app-yoko-icon name="user" [size]="15"></app-yoko-icon>
-          <span>Git Auth (IAP)</span>
+          <span>Git Auth</span>
         </button>
       </div>
 
@@ -80,63 +83,91 @@ import { YokoIconComponent } from '../../shared/ui/yoko-icon.component';
                 </a>
               }
             </div>
-            <div class="pt-2 text-[11px] text-ink-3 flex items-center justify-between">
-              <span>Install to PATH (macOS / Linux):</span>
-              <button type="button" (click)="copyText(installSnippet(), 'install')" class="e-btn-row text-[11px]">
-                {{ copiedInstall() ? 'Copied' : 'Copy install command' }}
+            <div class="pt-2 text-[11px] text-ink-3">Install to PATH (macOS / Linux):</div>
+            <div class="relative" data-testid="git-auth-snippet">
+              <pre class="font-mono text-xs bg-[#181C24] text-[#E5E7EB] p-2.5 pr-10 rounded-md overflow-x-auto whitespace-pre-wrap">{{ installSnippet() }}</pre>
+              <button type="button" (click)="copyText(installSnippet(), 'install')"
+                      [attr.aria-label]="copiedKey() === 'install' ? 'Copied' : 'Copy install command'"
+                      [title]="copiedKey() === 'install' ? 'Copied' : 'Copy install command'"
+                      data-testid="git-auth-copy"
+                      class="absolute top-1.5 right-1.5 min-h-7 min-w-7 inline-flex items-center justify-center rounded-md text-[#9CA3AF] hover:text-white hover:bg-white/10 transition cursor-pointer">
+                <app-yoko-icon [name]="copiedKey() === 'install' ? 'check' : 'copy'" [size]="15"></app-yoko-icon>
               </button>
             </div>
-            <pre class="font-mono text-xs bg-[#181C24] text-[#E5E7EB] p-2.5 rounded-md overflow-x-auto whitespace-pre-wrap">{{ installSnippet() }}</pre>
           </div>
 
           <!-- Step 2: Authenticate and Configure Git -->
           <div class="space-y-2 bg-surface-sub border border-line-soft rounded-md p-3 sm:p-4">
             <div class="flex items-center justify-between">
               <span class="text-xs font-semibold text-ink-1">2. Login &amp; configure auto-refreshing Git auth (run once)</span>
-              <button type="button" (click)="copyText(jynkoSetupCmd(), 'setup')" class="e-btn-row text-[11px]">
-                {{ copiedSetup() ? 'Copied' : 'Copy commands' }}
-              </button>
             </div>
             <p class="text-xs text-ink-2">Opens your browser once for Google login and registers <code class="font-mono bg-white px-1 py-0.5 rounded-sm border border-line-soft">git-remote-jynko</code> so tokens refresh dynamically on every fetch, pull, and push:</p>
-            <pre class="font-mono text-xs bg-[#181C24] text-[#E5E7EB] p-3 rounded-md overflow-x-auto whitespace-pre-wrap break-all sm:break-normal">{{ jynkoSetupCmd() }}</pre>
+            <div class="relative" data-testid="git-auth-snippet">
+              <pre class="font-mono text-xs bg-[#181C24] text-[#E5E7EB] p-3 pr-10 rounded-md overflow-x-auto whitespace-pre-wrap break-all sm:break-normal">{{ jynkoSetupCmd() }}</pre>
+              <button type="button" (click)="copyText(jynkoSetupCmd(), 'setup')"
+                      [attr.aria-label]="copiedKey() === 'setup' ? 'Copied' : 'Copy setup commands'"
+                      [title]="copiedKey() === 'setup' ? 'Copied' : 'Copy setup commands'"
+                      data-testid="git-auth-copy"
+                      class="absolute top-1.5 right-1.5 min-h-7 min-w-7 inline-flex items-center justify-center rounded-md text-[#9CA3AF] hover:text-white hover:bg-white/10 transition cursor-pointer">
+                <app-yoko-icon [name]="copiedKey() === 'setup' ? 'check' : 'copy'" [size]="15"></app-yoko-icon>
+              </button>
+            </div>
           </div>
 
           <!-- Step 3: Standard Git Clone / Push / Pull -->
           <div class="space-y-2 bg-surface-sub border border-line-soft rounded-md p-3 sm:p-4">
             <div class="flex items-center justify-between">
               <span class="text-xs font-semibold text-ink-1">3. Clone a repository using standard Git</span>
-              <button type="button" (click)="copyText(standardGitCloneCmd(owner(), repo()), 'clone')" class="e-btn-row text-[11px]">
-                {{ copiedClone() ? 'Copied' : 'Copy clone command' }}
-              </button>
             </div>
             <p class="text-xs text-ink-2">Standard <code class="font-mono bg-white px-1 py-0.5 rounded-sm border border-line-soft">git clone</code>, <code class="font-mono bg-white px-1 py-0.5 rounded-sm border border-line-soft">git pull</code>, and <code class="font-mono bg-white px-1 py-0.5 rounded-sm border border-line-soft">git push</code> work seamlessly across terminals and IDEs without expiring headers:</p>
-            <pre class="font-mono text-xs bg-[#181C24] text-[#E5E7EB] p-3 rounded-md overflow-x-auto whitespace-pre-wrap break-all sm:break-normal">{{ standardGitCloneCmd(owner(), repo()) }}</pre>
+            <div class="relative" data-testid="git-auth-snippet">
+              <pre class="font-mono text-xs bg-[#181C24] text-[#E5E7EB] p-3 pr-10 rounded-md overflow-x-auto whitespace-pre-wrap break-all sm:break-normal">{{ standardGitCloneCmd(owner(), repo()) }}</pre>
+              <button type="button" (click)="copyText(standardGitCloneCmd(owner(), repo()), 'clone')"
+                      [attr.aria-label]="copiedKey() === 'clone' ? 'Copied' : 'Copy clone command'"
+                      [title]="copiedKey() === 'clone' ? 'Copied' : 'Copy clone command'"
+                      data-testid="git-auth-copy"
+                      class="absolute top-1.5 right-1.5 min-h-7 min-w-7 inline-flex items-center justify-center rounded-md text-[#9CA3AF] hover:text-white hover:bg-white/10 transition cursor-pointer">
+                <app-yoko-icon [name]="copiedKey() === 'clone' ? 'check' : 'copy'" [size]="15"></app-yoko-icon>
+              </button>
+            </div>
           </div>
 
           <!-- Step 4: Push an Existing Local Repository (Add Remote) -->
           <div class="space-y-2 bg-surface-sub border border-line-soft rounded-md p-3 sm:p-4">
             <div class="flex items-center justify-between gap-2">
               <span class="text-xs font-semibold text-ink-1">4. Push an existing local repository (add remote)</span>
-              <button type="button" (click)="copyText(existingRepoAddRemoteCmd(owner(), repo()), 'existing')" class="e-btn-row text-[11px] shrink-0">
-                {{ copiedExisting() ? 'Copied' : 'Copy commands' }}
-              </button>
             </div>
             <p class="text-xs text-ink-2">
               Already have a local Git repository? Add this repository as <code class="font-mono bg-white px-1 py-0.5 rounded-sm border border-line-soft">origin</code> (or use <code class="font-mono bg-white px-1 py-0.5 rounded-sm border border-line-soft">git remote set-url origin</code> if <code class="font-mono bg-white px-1 py-0.5 rounded-sm border border-line-soft">origin</code> already exists) and push all branches &amp; tags:
             </p>
-            <pre class="font-mono text-xs bg-[#181C24] text-[#E5E7EB] p-3 rounded-md overflow-x-auto whitespace-pre-wrap break-all sm:break-normal">{{ existingRepoAddRemoteCmd(owner(), repo()) }}</pre>
+            <div class="relative" data-testid="git-auth-snippet">
+              <pre class="font-mono text-xs bg-[#181C24] text-[#E5E7EB] p-3 pr-10 rounded-md overflow-x-auto whitespace-pre-wrap break-all sm:break-normal">{{ existingRepoAddRemoteCmd(owner(), repo()) }}</pre>
+              <button type="button" (click)="copyText(existingRepoAddRemoteCmd(owner(), repo()), 'existing')"
+                      [attr.aria-label]="copiedKey() === 'existing' ? 'Copied' : 'Copy add remote commands'"
+                      [title]="copiedKey() === 'existing' ? 'Copied' : 'Copy add remote commands'"
+                      data-testid="git-auth-copy"
+                      class="absolute top-1.5 right-1.5 min-h-7 min-w-7 inline-flex items-center justify-center rounded-md text-[#9CA3AF] hover:text-white hover:bg-white/10 transition cursor-pointer">
+                <app-yoko-icon [name]="copiedKey() === 'existing' ? 'check' : 'copy'" [size]="15"></app-yoko-icon>
+              </button>
+            </div>
           </div>
 
           <!-- Optional One-Off Clone / Per-Repo Local Setup -->
           <div class="space-y-2 bg-surface-sub border border-line-soft rounded-md p-3 sm:p-4">
             <div class="flex items-center justify-between gap-2">
               <span class="text-xs font-semibold text-ink-1">Optional: One-off clone or per-repository local setup</span>
-              <button type="button" (click)="copyText(repoConfigCmd(owner(), repo()), 'repoCfg')" class="e-btn-row text-[11px] shrink-0">
-                {{ copiedRepoCfg() ? 'Copied' : 'Copy commands' }}
-              </button>
             </div>
             <p class="text-xs text-ink-2">If you prefer not to modify <code class="font-mono bg-white px-1 py-0.5 rounded-sm border border-line-soft">~/.gitconfig</code> globally, configure auto-refreshing IAP auth strictly inside a cloned or existing repository with <code class="font-mono bg-white px-1 py-0.5 rounded-sm border border-line-soft">jynko setup-git --local</code>:</p>
-            <pre class="font-mono text-xs bg-[#181C24] text-[#E5E7EB] p-3 rounded-md overflow-x-auto whitespace-pre-wrap break-all sm:break-normal">{{ repoConfigCmd(owner(), repo()) }}</pre>
+            <div class="relative" data-testid="git-auth-snippet">
+              <pre class="font-mono text-xs bg-[#181C24] text-[#E5E7EB] p-3 pr-10 rounded-md overflow-x-auto whitespace-pre-wrap break-all sm:break-normal">{{ repoConfigCmd(owner(), repo()) }}</pre>
+              <button type="button" (click)="copyText(repoConfigCmd(owner(), repo()), 'repoCfg')"
+                      [attr.aria-label]="copiedKey() === 'repoCfg' ? 'Copied' : 'Copy local setup commands'"
+                      [title]="copiedKey() === 'repoCfg' ? 'Copied' : 'Copy local setup commands'"
+                      data-testid="git-auth-copy"
+                      class="absolute top-1.5 right-1.5 min-h-7 min-w-7 inline-flex items-center justify-center rounded-md text-[#9CA3AF] hover:text-white hover:bg-white/10 transition cursor-pointer">
+                <app-yoko-icon [name]="copiedKey() === 'repoCfg' ? 'check' : 'copy'" [size]="15"></app-yoko-icon>
+              </button>
+            </div>
           </div>
 
           <div class="text-xs text-ink-2 bg-accent-wash border border-accent-line rounded-md p-3 flex items-start gap-2">
@@ -162,11 +193,9 @@ export class RepoCloneBarComponent {
   @ViewChild('iapDialog') private iapDialogRef?: ElementRef<HTMLDialogElement>;
 
   readonly copied = signal<boolean>(false);
-  readonly copiedSetup = signal<boolean>(false);
-  readonly copiedClone = signal<boolean>(false);
-  readonly copiedExisting = signal<boolean>(false);
-  readonly copiedRepoCfg = signal<boolean>(false);
-  readonly copiedInstall = signal<boolean>(false);
+  /** GITS-30: key of the instruction snippet whose copy icon was just clicked (shows a check briefly). */
+  readonly copiedKey = signal<CopyKey | null>(null);
+  private copiedTimer?: ReturnType<typeof setTimeout>;
 
   readonly downloads = [
     { name: 'macOS (Apple Silicon)', arch: 'ARM64', url: '/downloads/jynko-darwin-arm64', file: 'jynko-darwin-arm64' },
@@ -257,34 +286,17 @@ jynko setup-git --local
 git push -u origin --all`;
   }
 
-  copyText(text: string, type: 'setup' | 'clone' | 'existing' | 'repoCfg' | 'install'): void {
-    if (typeof navigator !== 'undefined' && navigator.clipboard) {
-      navigator.clipboard.writeText(text);
-      if (type === 'setup') {
-        this.copiedSetup.set(true);
-        setTimeout(() => this.copiedSetup.set(false), 1800);
-      } else if (type === 'clone') {
-        this.copiedClone.set(true);
-        setTimeout(() => this.copiedClone.set(false), 1800);
-      } else if (type === 'existing') {
-        this.copiedExisting.set(true);
-        setTimeout(() => this.copiedExisting.set(false), 1800);
-      } else if (type === 'repoCfg') {
-        this.copiedRepoCfg.set(true);
-        setTimeout(() => this.copiedRepoCfg.set(false), 1800);
-      } else if (type === 'install') {
-        this.copiedInstall.set(true);
-        setTimeout(() => this.copiedInstall.set(false), 1800);
-      }
-    }
+  /** GITS-30: shows the check icon only after the clipboard write actually succeeded. */
+  async copyText(text: string, key: CopyKey): Promise<void> {
+    if (!(await copyToClipboard(text))) return;
+    this.copiedKey.set(key);
+    clearTimeout(this.copiedTimer);
+    this.copiedTimer = setTimeout(() => this.copiedKey.set(null), 1800);
   }
 
-  copyCloneUrl(owner: string, repo: string): void {
-    const url = this.cloneUrl(owner, repo);
-    if (typeof navigator !== 'undefined' && navigator.clipboard) {
-      navigator.clipboard.writeText(url);
-      this.copied.set(true);
-      setTimeout(() => this.copied.set(false), 1800);
-    }
+  async copyCloneUrl(owner: string, repo: string): Promise<void> {
+    if (!(await copyToClipboard(this.cloneUrl(owner, repo)))) return;
+    this.copied.set(true);
+    setTimeout(() => this.copied.set(false), 1800);
   }
 }
