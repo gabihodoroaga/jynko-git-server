@@ -32,6 +32,7 @@ type Config struct {
 	LocalMetadataFile   string
 	SPADistDir          string
 	LogLevel            string
+	EnableTracing       bool
 }
 
 // NormalizeEnvPrefix maps common environment names ("development", "staging", "production", "prod")
@@ -111,6 +112,7 @@ func LoadFromEnv() *Config {
 		LocalMetadataFile:   getEnv("LOCAL_METADATA_FILE", localGCSDir+"/metadata.json"),
 		SPADistDir:          getEnv("SPA_DIST_DIR", "./web/dist/web/browser"),
 		LogLevel:            getEnv("LOG_LEVEL", "INFO"),
+		EnableTracing:       getEnvBool("ENABLE_TRACING", false),
 	}
 	if cfg.GCPProjectID == "" {
 		cfg.UseInMemoryStore = true
