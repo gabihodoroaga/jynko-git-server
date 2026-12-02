@@ -35,7 +35,7 @@ func TestWriteWhoamiMetadataAndUnauthenticated(t *testing.T) {
 		}
 		aud := r.URL.Query().Get("audience")
 		jwt := buildTestJWT(map[string]any{
-			"email":          "workload-sa@aparaturafiscala-178410.iam.gserviceaccount.com",
+			"email":          "workload-sa@example-gcp-project.iam.gserviceaccount.com",
 			"email_verified": true,
 			"aud":            aud,
 			"exp":            time.Now().Add(30 * time.Minute).Unix(),
@@ -46,7 +46,7 @@ func TestWriteWhoamiMetadataAndUnauthenticated(t *testing.T) {
 
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("GCE_METADATA_HOST", metaSrv.URL)
-	t.Setenv("JYNKO_IAP_AUDIENCE", "/projects/32362200361/locations/europe-west3/services/jynko-git-server-dev")
+	t.Setenv("JYNKO_IAP_AUDIENCE", "/projects/123456789012/locations/europe-west3/services/jynko-git-server-dev")
 
 	var out bytes.Buffer
 	if err := writeWhoami(ctx, &out); err != nil {
@@ -54,8 +54,8 @@ func TestWriteWhoamiMetadataAndUnauthenticated(t *testing.T) {
 	}
 	got := out.String()
 	for _, want := range []string{
-		"Authenticated User : workload-sa@aparaturafiscala-178410.iam.gserviceaccount.com",
-		"OIDC Audience      : /projects/32362200361/locations/europe-west3/services/jynko-git-server-dev",
+		"Authenticated User : workload-sa@example-gcp-project.iam.gserviceaccount.com",
+		"OIDC Audience      : /projects/123456789012/locations/europe-west3/services/jynko-git-server-dev",
 		"Auth Source        : GCE/GKE Metadata Server (Workload Identity)",
 		"ID Token Status    : Valid",
 	} {

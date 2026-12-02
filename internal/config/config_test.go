@@ -31,7 +31,7 @@ func TestConfigLoadAndValidatePreventsEmptyGCSBucketInProduction(t *testing.T) {
 	}
 
 	// 2. Production Firestore mode with empty GCS_BUCKET -> MUST fail Validate()!
-	t.Setenv("GCP_PROJECT_ID", "aparaturafiscala-178410")
+	t.Setenv("GCP_PROJECT_ID", "example-gcp-project")
 	t.Setenv("USE_IN_MEMORY_STORE", "false")
 	t.Setenv("GCS_BUCKET", "")
 	brokenProdCfg := LoadFromEnv()
@@ -44,11 +44,11 @@ func TestConfigLoadAndValidatePreventsEmptyGCSBucketInProduction(t *testing.T) {
 	}
 
 	// 3. Production Firestore mode with gs:// bucket URI -> strips gs:// and passes Validate()
-	t.Setenv("GCS_BUCKET", "gs://aparaturafiscala-178410-jynko-git-packs-prd/")
+	t.Setenv("GCS_BUCKET", "gs://example-gcp-project-jynko-git-packs-prd/")
 	t.Setenv("ALLOWED_OIDC_AUDIENCES", " client-a.apps.googleusercontent.com , client-b.apps.googleusercontent.com , client-a.apps.googleusercontent.com ")
 	t.Setenv("ENV_PREFIX", "production")
 	validProdCfg := LoadFromEnv()
-	if validProdCfg.GCSBucket != "aparaturafiscala-178410-jynko-git-packs-prd" {
+	if validProdCfg.GCSBucket != "example-gcp-project-jynko-git-packs-prd" {
 		t.Fatalf("expected normalized bucket name, got %q", validProdCfg.GCSBucket)
 	}
 	if err := validProdCfg.Validate(); err != nil {
