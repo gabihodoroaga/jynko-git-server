@@ -598,7 +598,7 @@ Add `jynko` to your IDE's MCP configuration (`mcp_config.json`):
   "mcpServers": {
     "jynko": {
       "command": "jynko",
-      "args": ["mcp", "--host", "jynko-git-server-prd-32362200361.europe-west3.run.app"]
+      "args": ["mcp", "--host", "your-service-hash.region.run.app"]
     }
   }
 }

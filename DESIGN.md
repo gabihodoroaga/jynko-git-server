@@ -129,7 +129,7 @@ Because `web/src/index.html` loads Tailwind Play CDN (which injects unlayered pr
 
 ## 5. Iconography — Yoko Stroke (`web/src/app/shared/ui/`)
 
-Icons are served via `<app-yoko-icon>` (`web/src/app/shared/ui/yoko-icon.component.ts`) backed by `YOKO_ICONS` (`web/src/app/shared/ui/yoko-icons.ts`), extracted from `/Users/gabrielhodoroaga/Projects/tmp/yoko/stroke/` (`viewBox="0 0 24 24"`, `fill="none"`, `stroke="currentColor"`).
+Icons are served via `<app-yoko-icon>` (`web/src/app/shared/ui/yoko-icon.component.ts`) backed by `YOKO_ICONS` (`web/src/app/shared/ui/yoko-icons.ts`) using Yoko Stroke 1.5px icons (`viewBox="0 0 24 24"`, `fill="none"`, `stroke="currentColor"`).
 
 ### Registered Icons (`YokoIconName`)
 `search`, `plus`, `cross`, `check`, `checkCircle`, `clock`, `cloudAccept`, `copy`, `setting`, `user`, `warning`, `book`, `folder`, `folderOpen`, `file`, `document`, `save`, `arrowLeft`, `arrowRight`, `chevronDown`, `chevronRight`, `path`, `repeat`, `desktop`, `download`, `externalLink`, `info`, `list`, `edit`, `trash`.

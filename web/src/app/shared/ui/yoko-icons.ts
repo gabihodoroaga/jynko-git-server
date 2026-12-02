@@ -36,7 +36,7 @@ export type YokoIconName =
   | 'edit'
   | 'trash';
 
-/** Yoko Stroke (1.5px) icon path definitions sourced from /Users/gabrielhodoroaga/Projects/tmp/yoko/stroke/. */
+/** Yoko Stroke (1.5px) icon path definitions. */
 export const YOKO_ICONS: Record<YokoIconName, readonly YokoPathDef[]> = {
   search: [
     {

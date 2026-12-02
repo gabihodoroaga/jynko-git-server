@@ -171,15 +171,15 @@ func TestLoginRequiresConfiguredClientID(t *testing.T) {
 func TestParseGitRemoteArgsAndEnv(t *testing.T) {
 	cleanURL, scope, execArgs, err := ParseGitRemoteArgs([]string{
 		"origin",
-		"jynko::https://jynko-git-server-prd-32362200361.europe-west3.run.app/git/gabriel/test.git",
+		"jynko::https://jynko-git.example.com/git/alice/test.git",
 	})
 	if err != nil {
 		t.Fatalf("ParseGitRemoteArgs failed: %v", err)
 	}
-	if cleanURL != "https://jynko-git-server-prd-32362200361.europe-west3.run.app/git/gabriel/test.git" {
+	if cleanURL != "https://jynko-git.example.com/git/alice/test.git" {
 		t.Errorf("unexpected cleanURL: %s", cleanURL)
 	}
-	if scope != "https://jynko-git-server-prd-32362200361.europe-west3.run.app/" {
+	if scope != "https://jynko-git.example.com/" {
 		t.Errorf("unexpected originScope: %s", scope)
 	}
 	if len(execArgs) != 2 || execArgs[0] != "origin" || execArgs[1] != cleanURL {
@@ -204,7 +204,7 @@ func TestParseGitRemoteArgsAndEnv(t *testing.T) {
 	if !strings.Contains(joined, "GIT_CONFIG_KEY_0=custom.foo") {
 		t.Errorf("expected existing GIT_CONFIG_KEY_0 preserved, got:\n%s", joined)
 	}
-	if !strings.Contains(joined, "GIT_CONFIG_KEY_1=http.https://jynko-git-server-prd-32362200361.europe-west3.run.app/.extraHeader") {
+	if !strings.Contains(joined, "GIT_CONFIG_KEY_1=http.https://jynko-git.example.com/.extraHeader") {
 		t.Errorf("expected host-scoped extraHeader key at index 1, got:\n%s", joined)
 	}
 	if !strings.Contains(joined, "GIT_CONFIG_VALUE_1=Authorization: Bearer fresh-jwt-token") {
@@ -270,7 +270,7 @@ func TestSetupGitConfigGlobalAndLocalCleansStaleBearerHeader(t *testing.T) {
 
 	// Global setup
 	err := SetupGitConfigWithOptions(SetupGitOptions{
-		Host:        "https://jynko-git-server-prd-32362200361.europe-west3.run.app/r/gabriel/test",
+		Host:        "https://jynko-git.example.com/r/alice/test",
 		Local:       false,
 		SelfExePath: selfBin,
 	})
@@ -286,11 +286,11 @@ func TestSetupGitConfigGlobalAndLocalCleansStaleBearerHeader(t *testing.T) {
 		t.Errorf("expected %s to be created in %s: %v", helperName, binDir, err)
 	}
 
-	out, err := exec.Command("git", "config", "--global", "--get", "url.jynko::https://jynko-git-server-prd-32362200361.europe-west3.run.app/.insteadOf").Output()
+	out, err := exec.Command("git", "config", "--global", "--get", "url.jynko::https://jynko-git.example.com/.insteadOf").Output()
 	if err != nil {
 		t.Fatalf("expected global insteadOf config to be set: %v", err)
 	}
-	if strings.TrimSpace(string(out)) != "https://jynko-git-server-prd-32362200361.europe-west3.run.app/" {
+	if strings.TrimSpace(string(out)) != "https://jynko-git.example.com/" {
 		t.Errorf("unexpected insteadOf value: %q", string(out))
 	}
 
@@ -302,7 +302,7 @@ func TestSetupGitConfigGlobalAndLocalCleansStaleBearerHeader(t *testing.T) {
 	if out, err := exec.Command("git", "-C", repoDir, "init", "-q").CombinedOutput(); err != nil {
 		t.Fatalf("git init: %s: %v", string(out), err)
 	}
-	if out, err := exec.Command("git", "-C", repoDir, "remote", "add", "origin", "https://local-jynko.example.com/git/gabriel/demo.git").CombinedOutput(); err != nil {
+	if out, err := exec.Command("git", "-C", repoDir, "remote", "add", "origin", "https://local-jynko.example.com/git/alice/demo.git").CombinedOutput(); err != nil {
 		t.Fatalf("git remote add: %s: %v", string(out), err)
 	}
 	// Seed a stale expired Bearer token + a custom header that should survive
@@ -347,10 +347,13 @@ func (f mockRoundTripper) RoundTrip(r *http.Request) (*http.Response, error) {
 func TestMCPStdioBridgeAutoRefreshNotificationsAndLargePayloads(t *testing.T) {
 	ctx := context.Background()
 
-	// 1. Verify ResolveMCPURL defaults & localhost handling
-	u, err := ResolveMCPURL("", "")
-	if err != nil || u != "https://"+DefaultServerHost+"/mcp" {
-		t.Fatalf("unexpected default ResolveMCPURL: %q (err=%v)", u, err)
+	// 1. Verify ResolveMCPURL requires host when DefaultServerHost is empty, and handles https/localhost
+	if _, err := ResolveMCPURL("", ""); err == nil {
+		t.Fatalf("expected ResolveMCPURL(\"\", \"\") to fail when DefaultServerHost is empty")
+	}
+	u, err := ResolveMCPURL("", "jynko-git.example.com")
+	if err != nil || u != "https://jynko-git.example.com/mcp" {
+		t.Fatalf("unexpected remote ResolveMCPURL: %q (err=%v)", u, err)
 	}
 	localU, err := ResolveMCPURL("", "localhost:8084")
 	if err != nil || localU != "http://localhost:8084/mcp" {
@@ -620,7 +623,7 @@ func TestGCEMetadataServerOIDCAuthFallbackCachingAndOverride(t *testing.T) {
 		}
 
 		jwt := makeTestJWT(map[string]interface{}{
-			"email":          "gke-agent@aparaturafiscala-178410.iam.gserviceaccount.com",
+			"email":          "gke-agent@example-gcp-project.iam.gserviceaccount.com",
 			"email_verified": true,
 			"aud":            aud,
 			"sub":            fmt.Sprintf("sa-token-%d", n),
@@ -638,7 +641,7 @@ func TestGCEMetadataServerOIDCAuthFallbackCachingAndOverride(t *testing.T) {
 	t.Setenv("JYNKO_AUTH_MODE", "")
 	// Test bare host:port form of GCE_METADATA_HOST
 	t.Setenv("GCE_METADATA_HOST", strings.TrimPrefix(metaSrv.URL, "http://"))
-	expectedAud := "/projects/32362200361/locations/europe-west3/services/jynko-git-server-dev"
+	expectedAud := "/projects/123456789012/locations/europe-west3/services/jynko-git-server-dev"
 	t.Setenv("JYNKO_IAP_AUDIENCE", expectedAud)
 	t.Setenv("JYNKO_CLIENT_ID", "fallback-client-id.apps.googleusercontent.com")
 
@@ -653,7 +656,7 @@ func TestGCEMetadataServerOIDCAuthFallbackCachingAndOverride(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ParseIDTokenClaims(tok1): %v", err)
 	}
-	if claims1.Email != "gke-agent@aparaturafiscala-178410.iam.gserviceaccount.com" {
+	if claims1.Email != "gke-agent@example-gcp-project.iam.gserviceaccount.com" {
 		t.Fatalf("unexpected metadata email claim: %q", claims1.Email)
 	}
 	if claims1.Audience != expectedAud {

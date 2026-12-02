@@ -104,8 +104,8 @@ func TestIAPAuthenticatorAndRBAC(t *testing.T) {
 
 func TestStrictIAPAndOIDCSeparationAndHeaderHardening(t *testing.T) {
 	const (
-		iapAud     = "/projects/32362200361/locations/europe-west3/services/jynko-git-server-prd"
-		desktopAud = "32362200361-desktop.apps.googleusercontent.com"
+		iapAud     = "/projects/123456789012/locations/europe-west3/services/jynko-git-server-prd"
+		desktopAud = "123456789012-desktop.apps.googleusercontent.com"
 		otherAud   = "99999999999-unrelated.apps.googleusercontent.com"
 	)
 
