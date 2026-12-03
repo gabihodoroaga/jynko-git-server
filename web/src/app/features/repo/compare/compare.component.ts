@@ -2,7 +2,7 @@ import { Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { combineLatest, of } from 'rxjs';
 import { ApiService } from '../../../core/services/api.service';
 import { BranchItem, CommitInfo, DiffResult } from '../../../core/models/api.models';
@@ -15,7 +15,7 @@ import { YokoIconComponent } from '../../../shared/ui/yoko-icon.component';
 @Component({
   selector: 'app-compare',
   standalone: true,
-  imports: [CommonModule, FormsModule, BranchSelectComponent, YokoIconComponent],
+  imports: [CommonModule, FormsModule, RouterLink, BranchSelectComponent, YokoIconComponent],
   template: `
     <div>
       <!-- Base & Head Branch Selector -->
@@ -119,7 +119,9 @@ import { YokoIconComponent } from '../../../shared/ui/yoko-icon.component';
                   <span class="font-medium text-ink-1">{{ c.subject }}</span>
                   <span class="text-ink-3 ml-2">by {{ c.authorName }}</span>
                 </div>
-                <code class="font-mono px-2 py-0.5 rounded-sm bg-surface-chip text-ink-2 border border-line-soft">{{ c.shortSha }}</code>
+                <a [routerLink]="['/r', owner(), repoName(), 'code', 'commit', c.sha]" [title]="'View commit ' + c.sha"
+                   data-testid="compare-commit-link"
+                   class="font-mono px-2 py-0.5 rounded-sm bg-surface-chip text-ink-2 hover:text-accent-hover border border-line-soft">{{ c.shortSha }}</a>
               </div>
             }
           </div>

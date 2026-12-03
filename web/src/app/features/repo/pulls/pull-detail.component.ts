@@ -1,7 +1,7 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { ApiService } from '../../../core/services/api.service';
 import { RepoContextService } from '../../../core/services/repo-context.service';
 import { DiffLine, FileDiff, PRDetailsResponse } from '../../../core/models/api.models';
@@ -47,7 +47,7 @@ import {
 @Component({
   selector: 'app-pull-detail',
   standalone: true,
-  imports: [CommonModule, FormsModule, MarkdownComponent, YokoIconComponent],
+  imports: [CommonModule, FormsModule, RouterLink, MarkdownComponent, YokoIconComponent],
   template: `
     @if (loading()) {
       <div class="bg-white border-b border-line-soft px-3 py-2.5 text-xs text-ink-3">
@@ -415,14 +415,15 @@ import {
                   @for (cm of d.commits; track cm.sha) {
                     <li class="px-3 py-2.5 flex items-start justify-between gap-3 hover:bg-surface-sub" data-testid="pr-commit-item">
                       <div class="min-w-0">
-                        <div class="text-sm font-medium text-ink-1 break-words">{{ cm.subject }}</div>
+                        <a [routerLink]="['/r', owner(), repoName(), 'code', 'commit', cm.sha]" data-testid="pr-commit-link"
+                           class="block text-sm font-medium text-ink-1 hover:text-accent-hover hover:underline break-words">{{ cm.subject }}</a>
                         <div class="text-xs text-ink-3 mt-0.5">
                           <span class="font-medium text-ink-2" [title]="cm.authorEmail">{{ cm.authorName }}</span>
                           committed {{ cm.committedAt | date:'medium' }}
                         </div>
                       </div>
-                      <code class="shrink-0 font-mono text-[11px] px-2 py-0.5 rounded-sm bg-surface-chip text-ink-2 border border-line-soft"
-                            [title]="cm.sha">{{ cm.shortSha }}</code>
+                      <a [routerLink]="['/r', owner(), repoName(), 'code', 'commit', cm.sha]" [title]="'View commit ' + cm.sha"
+                         class="shrink-0 font-mono text-[11px] px-2 py-0.5 rounded-sm bg-surface-chip text-ink-2 hover:text-accent-hover border border-line-soft">{{ cm.shortSha }}</a>
                     </li>
                   }
                 </ol>

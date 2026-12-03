@@ -7,6 +7,8 @@ import {
   AppVersionInfo,
   Repository,
   BranchItem,
+  TagItem,
+  CommitDetailsResponse,
   TreeResponse,
   BlobResponse,
   CommitInfo,
@@ -67,11 +69,13 @@ export class ApiService {
     repository: Repository;
     role: string;
     branches: BranchItem[];
+    tags?: TagItem[];
   }> {
     return this.http.get<{
       repository: Repository;
       role: string;
       branches: BranchItem[];
+      tags?: TagItem[];
     }>(`${this.baseUrl}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`);
   }
 
@@ -82,8 +86,8 @@ export class ApiService {
     );
   }
 
-  listBranches(owner: string, repo: string): Observable<{ branches: BranchItem[] }> {
-    return this.http.get<{ branches: BranchItem[] }>(
+  listBranches(owner: string, repo: string): Observable<{ branches: BranchItem[]; tags?: TagItem[] }> {
+    return this.http.get<{ branches: BranchItem[]; tags?: TagItem[] }>(
       `${this.baseUrl}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/branches`
     );
   }
@@ -99,6 +103,13 @@ export class ApiService {
     return this.http.get<TreeResponse>(
       `${this.baseUrl}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/tree`,
       { params }
+    );
+  }
+
+  /** GITS-34: a single commit with its parents and diff. */
+  getCommit(owner: string, repo: string, sha: string): Observable<CommitDetailsResponse> {
+    return this.http.get<CommitDetailsResponse>(
+      `${this.baseUrl}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/commits/${encodeURIComponent(sha)}`
     );
   }
 

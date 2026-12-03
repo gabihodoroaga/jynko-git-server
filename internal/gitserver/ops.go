@@ -1118,3 +1118,37 @@ func atomicWriteFile(destPath string, data []byte, perm os.FileMode) error {
 	}
 	return os.Rename(tmpName, destPath)
 }
+
+// CommitParents returns the parent SHAs of commit `sha` (empty for a root commit) (GITS-34).
+func CommitParents(ctx context.Context, repoDir, sha string) ([]string, error) {
+	if err := ValidateGitRef(sha); err != nil {
+		return nil, err
+	}
+	out, err := runGit(ctx, repoDir, nil, "rev-list", "--parents", "-n1", "--end-of-options", sha)
+	if err != nil {
+		return nil, fmt.Errorf("git rev-list --parents %s: %w", sha, err)
+	}
+	fields := strings.Fields(strings.TrimSpace(out))
+	if len(fields) == 0 {
+		return nil, fmt.Errorf("commit %s not found", sha)
+	}
+	return fields[1:], nil
+}
+
+// CommitDiff returns the unified diff introduced by commit `sha` (GITS-34): against its first parent, or
+// against the empty tree for a root commit. Merge commits therefore show what the merge brought into the
+// first-parent line, like `git show --first-parent`.
+func CommitDiff(ctx context.Context, repoDir, sha string) (string, error) {
+	parents, err := CommitParents(ctx, repoDir, sha)
+	if err != nil {
+		return "", err
+	}
+	if len(parents) > 0 {
+		return DiffUnified(ctx, repoDir, parents[0], sha, false)
+	}
+	out, err := runGit(ctx, repoDir, nil, "diff-tree", "-p", "--root", "--no-commit-id", "--no-color", "-M", "--end-of-options", sha)
+	if err != nil {
+		return "", fmt.Errorf("git diff-tree --root %s: %w", sha, err)
+	}
+	return out, nil
+}

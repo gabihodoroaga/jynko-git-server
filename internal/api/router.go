@@ -39,6 +39,14 @@ type BlobLine struct {
 }
 
 // BranchItem describes a repository branch for the UI.
+// TagItem is a Git tag exposed to the code page ref picker (GITS-34). SHA is the ref target (the tag
+// object for annotated tags); tree, blob and commit endpoints accept RefName (`refs/tags/<name>`) as `ref`.
+type TagItem struct {
+	Name    string `json:"name"`
+	RefName string `json:"refName"`
+	SHA     string `json:"sha"`
+}
+
 type BranchItem struct {
 	Name      string `json:"name"`
 	RefName   string `json:"refName"`
@@ -299,6 +307,7 @@ func (s *Server) registerRoutes() {
 		v1.GET("/repos/:owner/:repo/tree", s.handleGetTree)
 		v1.GET("/repos/:owner/:repo/blob", s.handleGetBlob)
 		v1.GET("/repos/:owner/:repo/commits", s.handleGetCommits)
+		v1.GET("/repos/:owner/:repo/commits/:sha", s.handleGetCommit)
 		v1.GET("/repos/:owner/:repo/compare", s.handleCompare)
 
 		// Pull Requests, Reviews & Comments
@@ -617,6 +626,7 @@ func (s *Server) handleGetRepo(c *gin.Context) {
 		"repository": repo,
 		"role":       role,
 		"branches":   branches,
+		"tags":       s.listTagItems(c.Request.Context(), repoID),
 	})
 }
 
@@ -690,7 +700,7 @@ func (s *Server) handleListBranches(c *gin.Context) {
 		return
 	}
 	branches := s.listBranchItems(c.Request.Context(), repoID, repo.DefaultBranch)
-	c.JSON(http.StatusOK, gin.H{"branches": branches})
+	c.JSON(http.StatusOK, gin.H{"branches": branches, "tags": s.listTagItems(c.Request.Context(), repoID)})
 }
 
 func (s *Server) handleGetTree(c *gin.Context) {
@@ -753,6 +763,7 @@ func (s *Server) handleGetTree(c *gin.Context) {
 		"ref":           ref,
 		"path":          treePath,
 		"branches":      branches,
+		"tags":          s.listTagItems(ctx, repoID),
 		"entries":       entries,
 		"latestCommit":  latestCommit,
 		"readmeContent": readmeContent,
@@ -889,6 +900,63 @@ func (s *Server) handleGetCommits(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"ref":     ref,
 		"commits": commits,
+	})
+}
+
+// commitSHAPattern matches abbreviated or full commit SHAs (SHA-1 or SHA-256).
+var commitSHAPattern = regexp.MustCompile(`^[0-9a-fA-F]{4,64}$`)
+
+// handleGetCommit returns one commit with its parents and the diff it introduced (GITS-34).
+func (s *Server) handleGetCommit(c *gin.Context) {
+	ctx := c.Request.Context()
+	_, repoID, _, ok := s.checkAccess(c, store.RoleRead)
+	if !ok {
+		return
+	}
+	sha := strings.TrimSpace(c.Param("sha"))
+	if !commitSHAPattern.MatchString(sha) {
+		s.respondClientError(c, http.StatusBadRequest, "invalid commit SHA", nil)
+		return
+	}
+
+	repoDir, _, release, err := s.cfg.SyncMgr.HydrateRepo(ctx, repoID)
+	if err != nil {
+		s.respondInternalError(c, "failed to hydrate repository commit", err)
+		return
+	}
+	defer release()
+
+	fullSHA, err := gitserver.ResolveRef(ctx, repoDir, sha)
+	if err != nil {
+		s.respondClientError(c, http.StatusNotFound, "commit not found", err)
+		return
+	}
+	commits, err := gitserver.CommitLog(ctx, repoDir, fullSHA, 1)
+	if err != nil || len(commits) == 0 {
+		s.respondClientError(c, http.StatusNotFound, "commit not found", err)
+		return
+	}
+	parents, err := gitserver.CommitParents(ctx, repoDir, fullSHA)
+	if err != nil {
+		s.respondInternalError(c, "failed to read commit parents", err)
+		return
+	}
+	if parents == nil {
+		parents = []string{}
+	}
+	rawDiff, err := gitserver.CommitDiff(ctx, repoDir, fullSHA)
+	if err != nil {
+		s.respondInternalError(c, "failed to diff commit", err)
+		return
+	}
+	parsedDiff := pr.ParseUnifiedDiff(rawDiff)
+	if parsedDiff.Files == nil {
+		parsedDiff.Files = []pr.FileDiff{}
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"commit":  commits[0],
+		"parents": parents,
+		"diff":    parsedDiff,
 	})
 }
 
@@ -1650,6 +1718,20 @@ func (s *Server) handleSyncCSRMirrorNow(c *gin.Context) {
 func (s *Server) listBranchItems(ctx context.Context, repoID, defaultBranch string) []BranchItem {
 	items, _ := s.listBranchItemsAndDefault(ctx, repoID, defaultBranch)
 	return items
+}
+
+// listTagItems returns the repository's tags (`refs/tags/*`) sorted by name (GITS-34).
+func (s *Server) listTagItems(ctx context.Context, repoID string) []TagItem {
+	refs, _ := s.cfg.Meta.GetRefs(ctx, repoID)
+	out := make([]TagItem, 0)
+	for refName, sha := range refs {
+		if !strings.HasPrefix(refName, "refs/tags/") || strings.HasSuffix(refName, "^{}") {
+			continue
+		}
+		out = append(out, TagItem{Name: strings.TrimPrefix(refName, "refs/tags/"), RefName: refName, SHA: sha})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
 }
 
 func (s *Server) listBranchItemsAndDefault(ctx context.Context, repoID, defaultBranch string) ([]BranchItem, string) {
