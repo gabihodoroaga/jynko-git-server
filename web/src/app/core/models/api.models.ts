@@ -53,6 +53,13 @@ export interface BranchItem {
   isProtected?: boolean;
 }
 
+/** GITS-34: Git tag (`refName` is `refs/tags/<name>`, usable as `ref` for tree/blob/commits). */
+export interface TagItem {
+  name: string;
+  refName: string;
+  sha: string;
+}
+
 export interface TreeEntry {
   mode: string;
   type: 'blob' | 'tree';
@@ -76,6 +83,8 @@ export interface TreeResponse {
   ref: string;
   path: string;
   branches: BranchItem[];
+  /** GITS-34: repository tags for the ref picker. */
+  tags?: TagItem[];
   entries: TreeEntry[];
   latestCommit?: CommitInfo;
   readmeContent?: string;
@@ -160,6 +169,13 @@ export interface DiffResult {
   totalAdditions: number;
   totalDeletions: number;
   raw: string;
+}
+
+/** GITS-34: one commit with its parents and the diff it introduced (vs. first parent). */
+export interface CommitDetailsResponse {
+  commit: CommitInfo;
+  parents: string[];
+  diff: DiffResult;
 }
 
 export interface CompareResponse {

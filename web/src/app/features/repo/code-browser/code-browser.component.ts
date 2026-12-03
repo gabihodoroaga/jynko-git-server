@@ -2,11 +2,11 @@ import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angula
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { combineLatest, of } from 'rxjs';
 import { ApiService } from '../../../core/services/api.service';
 import { RepoContextService } from '../../../core/services/repo-context.service';
-import { BlobResponse, BranchItem, CommitInfo, TreeEntry } from '../../../core/models/api.models';
+import { BlobResponse, BranchItem, TagItem, CommitInfo, TreeEntry } from '../../../core/models/api.models';
 import {
   BranchSelectComponent,
   sortBranchesDefaultFirst
@@ -15,6 +15,7 @@ import { RepoQuickstartComponent } from '../repo-quickstart.component';
 import { RepoCloneBarComponent } from '../repo-clone-bar.component';
 import { FileTreeComponent } from '../../../shared/components/file-tree.component';
 import { FileTreeEntry } from '../../../shared/utils/file-tree';
+import { isTagRef, shortRefName } from '../../../shared/utils/ref-picker';
 import { CodeTab, parseCodeTab } from '../../../shared/utils/repo-header';
 import { YokoIconComponent } from '../../../shared/ui/yoko-icon.component';
 import { personLabel } from '../../../shared/utils/person';
@@ -26,7 +27,7 @@ const COMMIT_LIST_LIMIT = 100;
   selector: 'app-code-browser',
   standalone: true,
   host: { class: 'block' },
-  imports: [CommonModule, FormsModule, BranchSelectComponent, RepoQuickstartComponent, RepoCloneBarComponent, FileTreeComponent, YokoIconComponent],
+  imports: [CommonModule, FormsModule, RouterLink, BranchSelectComponent, RepoQuickstartComponent, RepoCloneBarComponent, FileTreeComponent, YokoIconComponent],
   template: `
     <div>
       <!-- GITS-13: branch selector + Files | Commits switch -->
@@ -42,6 +43,8 @@ const COMMIT_LIST_LIMIT = 100;
             ariaLabelledBy="code-branch-label"
             headerLabel="Switch branch"
             [branches]="branches()"
+            [tags]="tags()"
+            [tagsEnabled]="true"
             [value]="activeBranchValue()"
             (valueChange)="onSwitchBranch($event)">
           </app-branch-select>
@@ -71,7 +74,7 @@ const COMMIT_LIST_LIMIT = 100;
                  data-testid="commit-list">
           <div class="shrink-0 px-3 py-2.5 bg-surface-sub border-b border-line-soft flex items-center justify-between gap-3 text-xs">
             <h2 id="commit-list-heading" class="font-semibold text-ink-1">
-              Commits on <code class="font-mono text-accent-hover">{{ activeBranchValue() }}</code>
+              Commits on <code class="font-mono text-accent-hover">{{ shortRefName(activeBranchValue()) }}</code>
             </h2>
             @if (!commitsLoading() && !commitsError()) {
               <span class="text-ink-3">{{ commitCountLabel() }}</span>
@@ -86,20 +89,21 @@ const COMMIT_LIST_LIMIT = 100;
                 <button type="button" (click)="loadCommits()" class="underline cursor-pointer">Retry</button>
               </div>
             } @else if (commits().length === 0) {
-              <div class="px-3 py-3 text-xs text-ink-3">No commits on this branch yet.</div>
+              <div class="px-3 py-3 text-xs text-ink-3">No commits on this {{ isTagRef(activeBranchValue()) ? 'tag' : 'branch' }} yet.</div>
             } @else {
               <ol class="divide-y divide-line-soft">
                 @for (cm of commits(); track cm.sha) {
                   <li class="px-3 py-3 flex items-start justify-between gap-3 hover:bg-surface-sub" data-testid="commit-item">
                     <div class="min-w-0">
-                      <div class="text-sm font-medium text-ink-1 break-words">{{ cm.subject }}</div>
+                      <a [routerLink]="commitLink(cm.sha)" data-testid="commit-link"
+                         class="block text-sm font-medium text-ink-1 hover:text-accent-hover hover:underline break-words">{{ cm.subject }}</a>
                       <div class="text-xs text-ink-3 mt-0.5">
                         <span class="font-medium text-ink-2" data-testid="commit-author">{{ personLabel(cm.authorName, cm.authorEmail) }}</span>
                         committed {{ cm.committedAt | date:'medium' }}
                       </div>
                     </div>
-                    <code class="shrink-0 font-mono text-[11px] px-2 py-0.5 rounded-sm bg-surface-chip text-ink-2 border border-line-soft"
-                          [title]="cm.sha">{{ cm.shortSha }}</code>
+                    <a [routerLink]="commitLink(cm.sha)" [title]="'View commit ' + cm.sha"
+                       class="shrink-0 font-mono text-[11px] px-2 py-0.5 rounded-sm bg-surface-chip text-ink-2 hover:text-accent-hover border border-line-soft">{{ cm.shortSha }}</a>
                   </li>
                 }
               </ol>
@@ -288,6 +292,16 @@ export class CodeBrowserComponent implements OnInit {
   readonly viewMode = signal<'tree' | 'blob'>('tree');
 
   private readonly treeBranches = signal<BranchItem[]>([]);
+  /** GITS-34: tags for the ref picker (from the tree response, else the repo context). */
+  private readonly treeTags = signal<TagItem[] | null>(null);
+  readonly tags = computed<TagItem[]>(() => this.treeTags() ?? this.ctx.tags());
+  readonly isTagRef = isTagRef;
+  readonly shortRefName = shortRefName;
+
+  /** GITS-34: router link of a commit's diff page. */
+  commitLink(sha: string): string[] {
+    return ['/r', this.owner(), this.repoName(), 'code', 'commit', sha];
+  }
   readonly branches = computed<BranchItem[]>(() => {
     const local = this.treeBranches();
     return sortBranchesDefaultFirst(local.length > 0 ? local : this.ctx.branches());
@@ -410,6 +424,7 @@ export class CodeBrowserComponent implements OnInit {
       next: (res) => {
         this.currentRef.set(res.ref);
         this.treeBranches.set(res.branches || []);
+        this.treeTags.set(res.tags ?? null);
         this.entries.set(res.entries || []);
         this.listingLoaded.set(Boolean(res.latestCommit));
         this.latestCommit.set(res.latestCommit || null);
