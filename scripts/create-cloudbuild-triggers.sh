@@ -35,6 +35,9 @@ set -euo pipefail
 #   DESKTOP_CLIENT_SECRET    Desktop OAuth 2.0 Client Secret embedded into `jynko` CLI downloads
 #   ALLOWED_OIDC_AUDIENCES   Comma-separated OIDC audiences accepted by Bearer auth (defaults to DESKTOP_CLIENT_ID)
 #   LOG_LEVEL                Default log level across environments (default: INFO; overridable via LOG_LEVEL_PRD/STG/DEV)
+#   ENABLE_CLOUD_TRACE_PRD   Enable Cloud Trace export in prd (default: true)
+#   ENABLE_CLOUD_TRACE_STG   Enable Cloud Trace export in stg (default: false)
+#   ENABLE_CLOUD_TRACE_DEV   Enable Cloud Trace export in dev (default: false)
 #   REPLACE_EXISTING         Set to "true" to delete and recreate existing triggers of the same name (default: false)
 #   DRY_RUN                  Set to "true" to print trigger configurations without calling gcloud (default: false)
 
@@ -92,6 +95,10 @@ LOG_LEVEL_PRD="${LOG_LEVEL_PRD:-${LOG_LEVEL}}"
 LOG_LEVEL_STG="${LOG_LEVEL_STG:-${LOG_LEVEL}}"
 LOG_LEVEL_DEV="${LOG_LEVEL_DEV:-${LOG_LEVEL}}"
 
+ENABLE_CLOUD_TRACE_PRD="${ENABLE_CLOUD_TRACE_PRD:-true}"
+ENABLE_CLOUD_TRACE_STG="${ENABLE_CLOUD_TRACE_STG:-false}"
+ENABLE_CLOUD_TRACE_DEV="${ENABLE_CLOUD_TRACE_DEV:-false}"
+
 case "${TRIGGER_SOURCE}" in
   csr|github) ;;
   *)
@@ -133,7 +140,8 @@ create_env_trigger() {
   local gcs_bucket="$3"
   local iap_audience="$4"
   local env_log_level="$5"
-  local description="$6"
+  local enable_cloud_trace="$6"
+  local description="$7"
 
   local trigger_name="${SERVICE_NAME}-${env_prefix}"
   local branch_pattern="^${branch_name}$"
@@ -152,6 +160,7 @@ create_env_trigger() {
   substitutions+="@_DESKTOP_CLIENT_ID=${DESKTOP_CLIENT_ID}"
   substitutions+="@_DESKTOP_CLIENT_SECRET=${DESKTOP_CLIENT_SECRET}"
   substitutions+="@_LOG_LEVEL=${env_log_level}"
+  substitutions+="@_ENABLE_CLOUD_TRACE=${enable_cloud_trace}"
 
   echo "----------------------------------------------------------------------"
   echo "Trigger Name      : ${trigger_name}"
@@ -221,6 +230,7 @@ create_env_trigger \
   "${GCS_BUCKET_PRD}" \
   "${IAP_AUDIENCE_PRD}" \
   "${LOG_LEVEL_PRD}" \
+  "${ENABLE_CLOUD_TRACE_PRD}" \
   "Deploy jynko-git-server-prd on PR merge to main"
 
 # 2. Staging (`stg` <- `stg` branch for end-of-cycle release validation)
@@ -230,6 +240,7 @@ create_env_trigger \
   "${GCS_BUCKET_STG}" \
   "${IAP_AUDIENCE_STG}" \
   "${LOG_LEVEL_STG}" \
+  "${ENABLE_CLOUD_TRACE_STG}" \
   "Deploy jynko-git-server-stg on merge to stg"
 
 # 3. Development (`dev` <- `dev` branch for feature integration & testing)
@@ -239,6 +250,7 @@ create_env_trigger \
   "${GCS_BUCKET_DEV}" \
   "${IAP_AUDIENCE_DEV}" \
   "${LOG_LEVEL_DEV}" \
+  "${ENABLE_CLOUD_TRACE_DEV}" \
   "Deploy jynko-git-server-dev on push/merge to dev"
 
 echo "----------------------------------------------------------------------"

@@ -43,13 +43,6 @@ steps:
 
         TARGET_BUCKET="${_GCS_BUCKET}"
         if [ -z "$${TARGET_BUCKET}" ]; then
-          case "$${ENV_PREFIX}" in
-            prd) TARGET_BUCKET="${_GCS_BUCKET_PRD}" ;;
-            stg) TARGET_BUCKET="${_GCS_BUCKET_STG}" ;;
-            dev) TARGET_BUCKET="${_GCS_BUCKET_DEV}" ;;
-          esac
-        fi
-        if [ -z "$${TARGET_BUCKET}" ]; then
           TARGET_BUCKET="${PROJECT_ID}-jynko-git-packs-$${ENV_PREFIX}"
         fi
         if [ -z "$${TARGET_BUCKET}" ]; then
@@ -58,13 +51,6 @@ steps:
         fi
 
         IAP_AUD="${_IAP_AUDIENCE}"
-        if [ -z "$${IAP_AUD}" ]; then
-          case "$${ENV_PREFIX}" in
-            prd) IAP_AUD="${_IAP_AUDIENCE_PRD}" ;;
-            stg) IAP_AUD="${_IAP_AUDIENCE_STG}" ;;
-            dev) IAP_AUD="${_IAP_AUDIENCE_DEV}" ;;
-          esac
-        fi
         if [ -z "$${IAP_AUD}" ]; then
           IAP_AUD="/projects/${PROJECT_NUMBER}/locations/${_REGION}/services/$${CLOUD_RUN_SERVICE}"
         fi
@@ -103,6 +89,7 @@ steps:
         echo "    Firestore Prefix  : ${_PROJECT_PREFIX}-$${ENV_PREFIX}-*"
         echo "    GCS Bucket        : $${TARGET_BUCKET}"
         echo "    IAP Audience      : $${IAP_AUD}"
+        echo "    Cloud Trace       : ${_ENABLE_CLOUD_TRACE}"
         echo "    Container Image   : $${IMAGE_URI}"
 
   # 1. Run Go unit & integration tests (in parallel with docker-build)
@@ -173,7 +160,7 @@ steps:
           --no-allow-unauthenticated \
           --iap \
           --service-account="${_SERVICE_ACCOUNT}@${PROJECT_ID}.iam.gserviceaccount.com" \
-          --update-env-vars="^;^GCP_PROJECT_ID=${PROJECT_ID};FIRESTORE_DATABASE=${_FIRESTORE_DATABASE};PROJECT_PREFIX=${_PROJECT_PREFIX};ENV_PREFIX=$${ENV_PREFIX};GCS_BUCKET=$${TARGET_BUCKET};IAP_AUDIENCE=$${IAP_AUD};ALLOWED_OIDC_AUDIENCES=$${OIDC_AUDS};LOG_LEVEL=${_LOG_LEVEL}"
+          --update-env-vars="^;^GCP_PROJECT_ID=${PROJECT_ID};FIRESTORE_DATABASE=${_FIRESTORE_DATABASE};PROJECT_PREFIX=${_PROJECT_PREFIX};ENV_PREFIX=$${ENV_PREFIX};GCS_BUCKET=$${TARGET_BUCKET};IAP_AUDIENCE=$${IAP_AUD};ALLOWED_OIDC_AUDIENCES=$${OIDC_AUDS};LOG_LEVEL=${_LOG_LEVEL};ENABLE_CLOUD_TRACE=${_ENABLE_CLOUD_TRACE}"
 
 substitutions:
   _REGION: 'europe-west3'
@@ -183,17 +170,12 @@ substitutions:
   _ENV_PREFIX: ''
   _FIRESTORE_DATABASE: '(default)'
   _GCS_BUCKET: ''
-  _GCS_BUCKET_PRD: ''
-  _GCS_BUCKET_STG: ''
-  _GCS_BUCKET_DEV: ''
   _IAP_AUDIENCE: ''
-  _IAP_AUDIENCE_PRD: ''
-  _IAP_AUDIENCE_STG: ''
-  _IAP_AUDIENCE_DEV: ''
   _ALLOWED_OIDC_AUDIENCES: ''
   _DESKTOP_CLIENT_ID: ''
   _DESKTOP_CLIENT_SECRET: ''
   _LOG_LEVEL: 'INFO'
+  _ENABLE_CLOUD_TRACE: 'false'
 
 options:
   logging: CLOUD_LOGGING_ONLY
