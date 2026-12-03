@@ -36,6 +36,11 @@ export class ApiService {
     });
   }
 
+  /** GITS-32: set the signed-in user's display name (shown as "Name <email>"). */
+  updateMyProfile(name: string): Observable<{ email: string; name: string }> {
+    return this.http.put<{ email: string; name: string }>(`${this.baseUrl}/me/profile`, { name });
+  }
+
   logout(): Observable<LogoutResponse> {
     return this.http.post<LogoutResponse>(`${this.baseUrl}/auth/logout`, {});
   }

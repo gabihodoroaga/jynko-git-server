@@ -2,6 +2,8 @@ export type AuthMode = 'iap' | 'oidc' | 'dev';
 
 export interface UserMe {
   email: string;
+  /** GITS-32: profile display name ("" when not set). */
+  name?: string;
   defaultOwner: string;
   authMode?: AuthMode;
   allowDevAuth?: boolean;
@@ -97,6 +99,9 @@ export interface BlobResponse {
 export interface PRComment {
   id: string;
   authorEmail: string;
+  /** GITS-32: display attribution (see PullRequest.authorName). */
+  authorName?: string;
+  onBehalfOfEmail?: string;
   body: string;
   commitSha?: string;
   filePath?: string;
@@ -107,6 +112,9 @@ export interface PRComment {
 
 export interface PRReview {
   reviewerEmail: string;
+  /** GITS-32: display attribution (see PullRequest.authorName). */
+  reviewerName?: string;
+  onBehalfOfEmail?: string;
   state: 'APPROVED' | 'CHANGES_REQUESTED' | 'COMMENTED';
   commitSha: string;
   body: string;
@@ -167,6 +175,12 @@ export interface PullRequest {
   title: string;
   description: string;
   authorEmail: string;
+  /**
+   * GITS-32: display name of the person the PR is attributed to (`onBehalfOfEmail` when set, else
+   * `authorEmail`). `onBehalfOfEmail` is set when a trusted agent account opened the PR for that person.
+   */
+  authorName?: string;
+  onBehalfOfEmail?: string;
   sourceBranch: string;
   targetBranch: string;
   headSha: string;
@@ -176,6 +190,8 @@ export interface PullRequest {
   approvalCount: number;
   requiredCodeOwnerGroups: string[];
   mergedByEmail?: string;
+  mergedByName?: string;
+  mergedOnBehalfOfEmail?: string;
   mergeCommitSha?: string;
   createdAt: string;
   updatedAt: string;

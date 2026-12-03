@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -1118,5 +1119,56 @@ func TestReadmeCandidates(t *testing.T) {
 				t.Fatalf("readmeCandidates() = %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+// GITS-32: users set the display name shown as "Name <email>"; GET /me returns it.
+func TestMeProfileDisplayName(t *testing.T) {
+	meta := store.NewMemoryStore()
+	authn := auth.NewAuthenticator("iap-aud", false, "", func(_ context.Context, token, aud string) (string, error) {
+		if aud == "iap-aud" && token == "valid.iap.jwt" {
+			return "alice@company.com", nil
+		}
+		return "", auth.ErrUnauthenticated
+	})
+	srv := NewServer(RouterConfig{Meta: meta, Authn: authn})
+
+	do := func(method, body string, authed bool) *httptest.ResponseRecorder {
+		t.Helper()
+		var reader io.Reader
+		if body != "" {
+			reader = strings.NewReader(body)
+		}
+		path := "/api/v1/me"
+		if method == http.MethodPut {
+			path = "/api/v1/me/profile"
+		}
+		req := httptest.NewRequest(method, path, reader)
+		req.Header.Set("Content-Type", "application/json")
+		if authed {
+			req.Header.Set("X-Goog-IAP-JWT-Assertion", "valid.iap.jwt")
+		}
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		return rec
+	}
+
+	if rec := do(http.MethodGet, "", true); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"name":""`) {
+		t.Fatalf("GET /me before profile: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := do(http.MethodPut, `{"name":"  Alice   <Anders> "}`, true); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"name":"Alice Anders"`) {
+		t.Fatalf("PUT /me/profile: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := do(http.MethodGet, "", true); !strings.Contains(rec.Body.String(), `"name":"Alice Anders"`) {
+		t.Fatalf("GET /me after profile: %s", rec.Body.String())
+	}
+	if rec := do(http.MethodPut, `{"name":"`+strings.Repeat("x", 101)+`"}`, true); rec.Code != http.StatusBadRequest {
+		t.Fatalf("too long name: expected 400, got %d", rec.Code)
+	}
+	if rec := do(http.MethodPut, `{"name":"Eve"}`, false); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated PUT: expected 401, got %d", rec.Code)
+	}
+	if p, _ := meta.GetUserProfile(context.Background(), "alice@company.com"); p == nil || p.Name != "Alice Anders" {
+		t.Fatalf("stored profile: %+v", p)
 	}
 }

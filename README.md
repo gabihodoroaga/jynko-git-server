@@ -57,6 +57,7 @@ ALLOW_DEV_AUTH=true DEV_USER_EMAIL=admin@company.com go run ./cmd/server
 | `IAP_AUDIENCE` | `""` | Google Cloud IAP JWT audience (`/projects/<num>/locations/<region>/services/<svc>` or `/projects/<num>/global/backendServices/<id>`). |
 | `ALLOWED_OIDC_AUDIENCES` | `""` | Comma-separated OAuth 2.0 Client IDs accepted on `Authorization: Bearer <id_token>` requests. |
 | `ALLOWED_CORS_ORIGINS` | `""` | Comma-separated additional cross-origin origins allowed alongside same-origin requests. |
+| `TRUSTED_AGENT_EMAILS` | `""` | Comma-separated agent service accounts (e.g. the Scion agent) allowed to pass `on_behalf_of: "Name <email>"` on the MCP PR tools (`create_pull_request`, `comment_on_pull_request`, `review_pull_request`, `merge_pull_request`), so the action is shown as that person. Access checks keep using the agent account, and the person must also have access to the repository. |
 | `ALLOW_DEV_AUTH` | `false` | Enables local development authentication fallback (`DEV_USER_EMAIL`). Forbidden in Cloud Run (`K_SERVICE` set). |
 | `DEV_USER_EMAIL` | `dev@localhost` | Default user email when `ALLOW_DEV_AUTH=true`. |
 | `LOCAL_GCS_DIR` | `/tmp/git-cloud-gcs` | Local directory for packfiles and `metadata.json` when running locally. |

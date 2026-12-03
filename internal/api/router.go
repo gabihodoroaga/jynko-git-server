@@ -285,6 +285,7 @@ func (s *Server) registerRoutes() {
 	v1.Use(s.iapAuthMiddleware())
 	{
 		v1.GET("/me", s.handleGetMe)
+		v1.PUT("/me/profile", s.handleUpdateMyProfile)
 		v1.GET("/version", s.handleGetVersion)
 
 		// Repositories
@@ -480,6 +481,7 @@ func (s *Server) handleGetMe(c *gin.Context) {
 
 	resp := gin.H{
 		"email":        userEmail,
+		"name":         s.myDisplayName(ctx, userEmail),
 		"defaultOwner": defaultOwner,
 		"authMode":     authMode,
 		"allowDevAuth": allowDevAuth,
@@ -492,6 +494,49 @@ func (s *Server) handleGetMe(c *gin.Context) {
 
 	c.Header("Cache-Control", "no-store, no-cache, must-revalidate")
 	c.JSON(http.StatusOK, resp)
+}
+
+// myDisplayName returns the user's profile display name (GITS-32), or "" when none is set.
+func (s *Server) myDisplayName(ctx context.Context, email string) string {
+	if s.cfg.PRSvc != nil {
+		return s.cfg.PRSvc.ProfileName(ctx, email)
+	}
+	if s.cfg.Meta == nil {
+		return ""
+	}
+	if p, err := s.cfg.Meta.GetUserProfile(ctx, email); err == nil && p != nil {
+		return pr.CleanDisplayName(p.Name)
+	}
+	return ""
+}
+
+// handleUpdateMyProfile sets the signed-in user's display name (GITS-32), shown as "Name <email>" on pull
+// requests, reviews, comments and merge commits. IAP only asserts an email, so the name is user-provided.
+func (s *Server) handleUpdateMyProfile(c *gin.Context) {
+	ctx := c.Request.Context()
+	userEmail := auth.UserFromContext(ctx)
+	if userEmail == "" {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthenticated"})
+		return
+	}
+	var body struct {
+		Name string `json:"name"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if len([]rune(strings.TrimSpace(body.Name))) > pr.MaxDisplayNameLength {
+		c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("name must be at most %d characters", pr.MaxDisplayNameLength)})
+		return
+	}
+	name := pr.CleanDisplayName(body.Name)
+	if err := s.cfg.Meta.SetUserProfile(ctx, &store.UserProfile{Email: userEmail, Name: name, UpdatedAt: time.Now().UTC()}); err != nil {
+		s.respondInternalError(c, "failed to update profile", err)
+		return
+	}
+	c.Header("Cache-Control", "no-store, no-cache, must-revalidate")
+	c.JSON(http.StatusOK, gin.H{"email": userEmail, "name": name})
 }
 
 func (s *Server) handleLogout(c *gin.Context) {
@@ -973,6 +1018,9 @@ func (s *Server) handleListPulls(c *gin.Context) {
 	}
 	if prs == nil {
 		prs = []*store.PullRequest{}
+	}
+	if s.cfg.PRSvc != nil {
+		s.cfg.PRSvc.FillPullRequestNames(ctx, prs...)
 	}
 	c.JSON(http.StatusOK, gin.H{"pullRequests": prs})
 }
