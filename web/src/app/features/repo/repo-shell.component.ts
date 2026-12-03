@@ -100,9 +100,9 @@ export class RepoShellComponent implements OnInit {
     fragment: 'ignored'
   };
 
-  /** Code tab stays active while browsing files/folders (`?path=&view=&ref=`). */
+  /** Code tab stays active while browsing files/folders (`?path=&view=&ref=`) and on commit pages (GITS-34). */
   readonly codeTabActiveOptions: IsActiveMatchOptions = {
-    paths: 'exact',
+    paths: 'subset',
     queryParams: 'ignored',
     matrixParams: 'ignored',
     fragment: 'ignored'

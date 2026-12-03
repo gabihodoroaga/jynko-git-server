@@ -422,4 +422,47 @@ func TestStreamableHTTPMCPServerAllTools(t *testing.T) {
 	if _, statErr := os.Stat(probeFile); !os.IsNotExist(statErr) {
 		t.Fatalf("CRITICAL: Git flag injection created probe file %s!", probeFile)
 	}
+
+	// 8. GITS-32: `on_behalf_of` attribution is only accepted from trusted agent accounts.
+	if _, err := syncMgr.WithWriteLockAndFlush(ctx, repoID, "alice@company.com", func(repoDir string, _ *store.Repository) error {
+		seedBareRepoBranch(t, repoDir, "feat/agent", map[string]string{"agent.txt": "agent\n"}, "feat: agent change")
+		return nil
+	}); err != nil {
+		t.Fatalf("seed feat/agent: %v", err)
+	}
+	agentPR := map[string]any{
+		"owner": "acme", "repo": "api", "title": "Agent PR",
+		"source_branch": "feat/agent", "target_branch": "main",
+		"on_behalf_of": "Alice Anders <Alice@Company.com>",
+	}
+	if text, isErr := callTool("bob@company.com", "create_pull_request", agentPR); !isErr || !strings.Contains(text, "trusted agent") {
+		t.Fatalf("on_behalf_of from an untrusted caller must fail: isErr=%v text=%s", isErr, text)
+	}
+	mcpServer.SetTrustedAgentEmails([]string{" Bob@Company.com "})
+	badPerson := map[string]any{}
+	for k, v := range agentPR {
+		badPerson[k] = v
+	}
+	badPerson["on_behalf_of"] = "Mallory <outsider@company.com>"
+	if text, isErr := callTool("bob@company.com", "create_pull_request", badPerson); !isErr {
+		t.Fatalf("on_behalf_of a person without repo access must fail: %s", text)
+	}
+	agentPRText, isErr := callTool("bob@company.com", "create_pull_request", agentPR)
+	if isErr || !strings.Contains(agentPRText, `"authorEmail": "bob@company.com"`) ||
+		!strings.Contains(agentPRText, `"authorName": "Alice Anders"`) || !strings.Contains(agentPRText, `"onBehalfOfEmail": "alice@company.com"`) {
+		t.Fatalf("agent PR attribution: isErr=%v text=%s", isErr, agentPRText)
+	}
+	if p, err := meta.GetUserProfile(ctx, "alice@company.com"); err != nil || p.Name != "Alice Anders" {
+		t.Fatalf("agent-provided name should seed the empty profile: %+v %v", p, err)
+	}
+	// An existing profile name is not overwritten by later agent calls; the call's own name is still recorded.
+	commentText, isErr = callTool("bob@company.com", "comment_on_pull_request", map[string]any{
+		"owner": "acme", "repo": "api", "number": 2, "body": "via agent", "on_behalf_of": "A. Anders <alice@company.com>",
+	})
+	if isErr || !strings.Contains(commentText, `"authorName": "A. Anders"`) || !strings.Contains(commentText, `"onBehalfOfEmail": "alice@company.com"`) {
+		t.Fatalf("agent comment attribution: isErr=%v text=%s", isErr, commentText)
+	}
+	if p, _ := meta.GetUserProfile(ctx, "alice@company.com"); p == nil || p.Name != "Alice Anders" {
+		t.Fatalf("existing profile name must not be overwritten: %+v", p)
+	}
 }

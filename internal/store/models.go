@@ -132,6 +132,11 @@ type PullRequest struct {
 	Title                   string    `firestore:"title" json:"title"`
 	Description             string    `firestore:"description" json:"description"`
 	AuthorEmail             string    `firestore:"authorEmail" json:"authorEmail"`
+	// GITS-32: display attribution. AuthorName is the display name of the person the PR is attributed to
+	// (OnBehalfOfEmail when set, otherwise AuthorEmail). OnBehalfOfEmail is set when a trusted agent account
+	// (AuthorEmail) opened the PR for a person; RBAC and self-approval still use AuthorEmail.
+	AuthorName              string    `firestore:"authorName,omitempty" json:"authorName,omitempty"`
+	OnBehalfOfEmail         string    `firestore:"onBehalfOfEmail,omitempty" json:"onBehalfOfEmail,omitempty"`
 	SourceBranch            string    `firestore:"sourceBranch" json:"sourceBranch"` // e.g. "refs/heads/feat-x"
 	TargetBranch            string    `firestore:"targetBranch" json:"targetBranch"` // e.g. "refs/heads/main"
 	HeadSHA                 string    `firestore:"headSha" json:"headSha"`
@@ -141,6 +146,8 @@ type PullRequest struct {
 	ApprovalCount           int       `firestore:"approvalCount" json:"approvalCount"`
 	RequiredCodeOwnerGroups []string  `firestore:"requiredCodeOwnerGroups" json:"requiredCodeOwnerGroups"`
 	MergedByEmail           string    `firestore:"mergedByEmail,omitempty" json:"mergedByEmail,omitempty"`
+	MergedByName            string    `firestore:"mergedByName,omitempty" json:"mergedByName,omitempty"`
+	MergedOnBehalfOfEmail   string    `firestore:"mergedOnBehalfOfEmail,omitempty" json:"mergedOnBehalfOfEmail,omitempty"`
 	MergeCommitSHA          string    `firestore:"mergeCommitSha,omitempty" json:"mergeCommitSha,omitempty"`
 	CreatedAt               time.Time `firestore:"createdAt" json:"createdAt"`
 	UpdatedAt               time.Time `firestore:"updatedAt" json:"updatedAt"`
@@ -149,6 +156,9 @@ type PullRequest struct {
 // PRReview represents a reviewer's state on a pull request in `.../pull_requests/{number}/reviews/{email}`.
 type PRReview struct {
 	ReviewerEmail string    `firestore:"reviewerEmail" json:"reviewerEmail"`
+	// GITS-32: display attribution (see PullRequest.AuthorName / OnBehalfOfEmail).
+	ReviewerName    string `firestore:"reviewerName,omitempty" json:"reviewerName,omitempty"`
+	OnBehalfOfEmail string `firestore:"onBehalfOfEmail,omitempty" json:"onBehalfOfEmail,omitempty"`
 	State         string    `firestore:"state" json:"state"` // "APPROVED" | "CHANGES_REQUESTED" | "COMMENTED"
 	CommitSHA     string    `firestore:"commitSha" json:"commitSha"`
 	Body          string    `firestore:"body" json:"body"`
@@ -159,12 +169,23 @@ type PRReview struct {
 type PRComment struct {
 	ID          string    `firestore:"id" json:"id"`
 	AuthorEmail string    `firestore:"authorEmail" json:"authorEmail"`
+	// GITS-32: display attribution (see PullRequest.AuthorName / OnBehalfOfEmail).
+	AuthorName      string `firestore:"authorName,omitempty" json:"authorName,omitempty"`
+	OnBehalfOfEmail string `firestore:"onBehalfOfEmail,omitempty" json:"onBehalfOfEmail,omitempty"`
 	Body        string    `firestore:"body" json:"body"`
 	CommitSHA   string    `firestore:"commitSha,omitempty" json:"commitSha,omitempty"`
 	FilePath    string    `firestore:"filePath,omitempty" json:"filePath,omitempty"`
 	Line        int       `firestore:"line,omitempty" json:"line,omitempty"`
 	Side        string    `firestore:"side,omitempty" json:"side,omitempty"` // "LEFT" | "RIGHT"
 	CreatedAt   time.Time `firestore:"createdAt" json:"createdAt"`
+}
+
+// UserProfile holds a user's display name (GITS-32) in the root `users/{email}` collection.
+// Identity providers (IAP) only assert an email, so the name is set by the user or learned from a trusted agent.
+type UserProfile struct {
+	Email     string    `firestore:"email" json:"email"`
+	Name      string    `firestore:"name" json:"name"`
+	UpdatedAt time.Time `firestore:"updatedAt" json:"updatedAt"`
 }
 
 // ValidateIdentifier checks that an owner or repository name matches `^[a-zA-Z0-9._-]+$`
@@ -285,6 +306,10 @@ type MetadataStore interface {
 	ListPRReviews(ctx context.Context, repoID string, number int) ([]*PRReview, error)
 	AddPRComment(ctx context.Context, repoID string, number int, comment *PRComment) error
 	ListPRComments(ctx context.Context, repoID string, number int) ([]*PRComment, error)
+
+	// User profiles (GITS-32). GetUserProfile returns ErrNotFound when no profile exists.
+	GetUserProfile(ctx context.Context, email string) (*UserProfile, error)
+	SetUserProfile(ctx context.Context, profile *UserProfile) error
 }
 
 // ObjectStorage abstracts streaming reads, writes, and deletions of immutable Git packfiles on Google Cloud Storage.

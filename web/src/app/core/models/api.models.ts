@@ -2,6 +2,8 @@ export type AuthMode = 'iap' | 'oidc' | 'dev';
 
 export interface UserMe {
   email: string;
+  /** GITS-32: profile display name ("" when not set). */
+  name?: string;
   defaultOwner: string;
   authMode?: AuthMode;
   allowDevAuth?: boolean;
@@ -51,6 +53,13 @@ export interface BranchItem {
   isProtected?: boolean;
 }
 
+/** GITS-34: Git tag (`refName` is `refs/tags/<name>`, usable as `ref` for tree/blob/commits). */
+export interface TagItem {
+  name: string;
+  refName: string;
+  sha: string;
+}
+
 export interface TreeEntry {
   mode: string;
   type: 'blob' | 'tree';
@@ -74,6 +83,8 @@ export interface TreeResponse {
   ref: string;
   path: string;
   branches: BranchItem[];
+  /** GITS-34: repository tags for the ref picker. */
+  tags?: TagItem[];
   entries: TreeEntry[];
   latestCommit?: CommitInfo;
   readmeContent?: string;
@@ -97,6 +108,9 @@ export interface BlobResponse {
 export interface PRComment {
   id: string;
   authorEmail: string;
+  /** GITS-32: display attribution (see PullRequest.authorName). */
+  authorName?: string;
+  onBehalfOfEmail?: string;
   body: string;
   commitSha?: string;
   filePath?: string;
@@ -107,6 +121,9 @@ export interface PRComment {
 
 export interface PRReview {
   reviewerEmail: string;
+  /** GITS-32: display attribution (see PullRequest.authorName). */
+  reviewerName?: string;
+  onBehalfOfEmail?: string;
   state: 'APPROVED' | 'CHANGES_REQUESTED' | 'COMMENTED';
   commitSha: string;
   body: string;
@@ -154,6 +171,13 @@ export interface DiffResult {
   raw: string;
 }
 
+/** GITS-34: one commit with its parents and the diff it introduced (vs. first parent). */
+export interface CommitDetailsResponse {
+  commit: CommitInfo;
+  parents: string[];
+  diff: DiffResult;
+}
+
 export interface CompareResponse {
   base: string;
   head: string;
@@ -167,6 +191,12 @@ export interface PullRequest {
   title: string;
   description: string;
   authorEmail: string;
+  /**
+   * GITS-32: display name of the person the PR is attributed to (`onBehalfOfEmail` when set, else
+   * `authorEmail`). `onBehalfOfEmail` is set when a trusted agent account opened the PR for that person.
+   */
+  authorName?: string;
+  onBehalfOfEmail?: string;
   sourceBranch: string;
   targetBranch: string;
   headSha: string;
@@ -176,6 +206,8 @@ export interface PullRequest {
   approvalCount: number;
   requiredCodeOwnerGroups: string[];
   mergedByEmail?: string;
+  mergedByName?: string;
+  mergedOnBehalfOfEmail?: string;
   mergeCommitSha?: string;
   createdAt: string;
   updatedAt: string;
