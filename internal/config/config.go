@@ -112,7 +112,7 @@ func LoadFromEnv() *Config {
 		LocalMetadataFile:   getEnv("LOCAL_METADATA_FILE", localGCSDir+"/metadata.json"),
 		SPADistDir:          getEnv("SPA_DIST_DIR", "./web/dist/web/browser"),
 		LogLevel:            getEnv("LOG_LEVEL", "INFO"),
-		EnableTracing:       getEnvBool("ENABLE_TRACING", false),
+		EnableTracing:       getEnvBool("ENABLE_CLOUD_TRACE", false),
 	}
 	if cfg.GCPProjectID == "" {
 		cfg.UseInMemoryStore = true
