@@ -1009,3 +1009,46 @@ func (fs *FirestoreStore) ListPRComments(ctx context.Context, repoID string, num
 	})
 	return list, nil
 }
+
+// GetUserProfile returns the display profile in `users/{email}` (GITS-32), or ErrNotFound.
+func (fs *FirestoreStore) GetUserProfile(ctx context.Context, email string) (*UserProfile, error) {
+	clean := strings.ToLower(strings.TrimSpace(email))
+	if clean == "" {
+		return nil, ErrNotFound
+	}
+	snap, err := fs.rootCollection("users").Doc(clean).Get(ctx)
+	if err != nil {
+		if status.Code(err) == codes.NotFound {
+			return nil, ErrNotFound
+		}
+		wrapped := fs.wrapError("GetUserProfile", clean, err)
+		fs.logError(ctx, "GetUserProfile", wrapped, slog.String("email", clean))
+		return nil, wrapped
+	}
+	var p UserProfile
+	if err := snap.DataTo(&p); err != nil {
+		wrapped := fs.wrapError("GetUserProfile:decode", clean, err)
+		fs.logError(ctx, "GetUserProfile:decode", wrapped, slog.String("email", clean))
+		return nil, wrapped
+	}
+	return &p, nil
+}
+
+// SetUserProfile creates or replaces the display profile in `users/{email}` (GITS-32).
+func (fs *FirestoreStore) SetUserProfile(ctx context.Context, profile *UserProfile) error {
+	email := strings.ToLower(strings.TrimSpace(profile.Email))
+	if email == "" {
+		return fmt.Errorf("user profile email is required")
+	}
+	cp := *profile
+	cp.Email = email
+	if cp.UpdatedAt.IsZero() {
+		cp.UpdatedAt = time.Now().UTC()
+	}
+	if _, err := fs.rootCollection("users").Doc(email).Set(ctx, &cp); err != nil {
+		wrapped := fs.wrapError("SetUserProfile", email, err)
+		fs.logError(ctx, "SetUserProfile", wrapped, slog.String("email", email))
+		return wrapped
+	}
+	return nil
+}

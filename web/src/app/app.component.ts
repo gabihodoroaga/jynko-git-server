@@ -20,11 +20,12 @@ import { AuthService } from './core/services/auth.service';
 import { PwaService } from './core/services/pwa.service';
 import { PullToRefreshComponent } from './shared/components/pull-to-refresh.component';
 import { YokoIconComponent } from './shared/ui/yoko-icon.component';
+import { DisplayNameDialogComponent } from './shared/components/display-name-dialog.component';
 
 @Component({
   selector: 'app-root',
   standalone: true,
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, PullToRefreshComponent, RepoBadgesComponent, YokoIconComponent],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, PullToRefreshComponent, RepoBadgesComponent, YokoIconComponent, DisplayNameDialogComponent],
   template: `
     <!-- Pull-to-refresh gesture & indicator (installed PWA only) -->
     <app-pull-to-refresh></app-pull-to-refresh>
@@ -232,7 +233,12 @@ import { YokoIconComponent } from './shared/ui/yoko-icon.component';
                     {{ authModeLabel(me.authMode, me.allowDevAuth) }}
                   </span>
                 </div>
-                <p class="text-xs font-semibold text-ink-1 truncate mt-0.5">{{ me.email }}</p>
+                @if (me.name) {
+                  <p class="text-xs font-semibold text-ink-1 truncate mt-0.5" data-testid="account-display-name">{{ me.name }}</p>
+                  <p class="text-[11px] text-ink-3 truncate">{{ me.email }}</p>
+                } @else {
+                  <p class="text-xs font-semibold text-ink-1 truncate mt-0.5">{{ me.email }}</p>
+                }
               </div>
 
               <!-- Nested focusgroup inside popover so Chromium preserves focusgroup keyboard navigation -->
@@ -242,6 +248,15 @@ import { YokoIconComponent } from './shared/ui/yoko-icon.component';
                    (keydown)="onAccountMenuKeydown($event)"
                    (pointermove)="onAccountMenuPointerMove($event)"
                    class="account-menu-group flex flex-col">
+                <!-- GITS-32: display name shown as "Name <email>" on PRs, reviews, comments and merges -->
+                <button type="button"
+                        (click)="openDisplayNameDialog($event)"
+                        data-testid="account-display-name-button"
+                        class="w-full min-h-9 px-3 py-2 rounded-md text-left text-xs font-medium text-ink-2 hover:text-ink-1 hover:bg-surface-sub flex items-center space-x-2.5 transition cursor-pointer">
+                  <app-yoko-icon name="user" [size]="16" class="text-ink-2"></app-yoko-icon>
+                  <span>{{ me.name ? 'Change display name…' : 'Set display name…' }}</span>
+                </button>
+
                 @if (me.allowDevAuth) {
                   <button type="button"
                           (click)="openSwitchUserModal($event)"
@@ -387,6 +402,11 @@ import { YokoIconComponent } from './shared/ui/yoko-icon.component';
               </div>
 
               <div class="grid grid-cols-2 gap-2 px-1">
+                <button type="button"
+                        (click)="openDisplayNameDialog($event)"
+                        class="col-span-2 e-btn e-btn-outline text-xs">
+                  {{ me.name ? 'Change display name…' : 'Set display name…' }}
+                </button>
                 @if (me.allowDevAuth) {
                   <button type="button"
                           (click)="openSwitchUserModal($event)"
@@ -459,6 +479,9 @@ import { YokoIconComponent } from './shared/ui/yoko-icon.component';
         <router-outlet></router-outlet>
       }
     </main>
+
+    <!-- GITS-32: display name ("Name <email>") editor -->
+    <app-display-name-dialog #displayNameDialog></app-display-name-dialog>
 
     <!-- Native Modal Dialog for Local Dev User Switching -->
     <dialog #switchUserDialog
@@ -734,6 +757,7 @@ export class AppComponent implements OnInit {
 
   @ViewChild('pwaDialog') private pwaDialogRef?: ElementRef<HTMLDialogElement>;
   @ViewChild('switchUserDialog') private switchUserDialogRef?: ElementRef<HTMLDialogElement>;
+  @ViewChild('displayNameDialog') private displayNameDialog?: DisplayNameDialogComponent;
   @ViewChild('devEmailInput') private devEmailInputRef?: ElementRef<HTMLInputElement>;
   @ViewChild('accountTrigger') private accountTriggerRef?: ElementRef<HTMLButtonElement>;
   @ViewChild('accountMenuPopover') private accountMenuPopoverRef?: ElementRef<HTMLElement>;
@@ -967,6 +991,14 @@ export class AppComponent implements OnInit {
     this.closeAccountMenu({ fromPointer: event.detail > 0 });
     this.mobileMenuOpen.set(false);
     this.quickSignInDev(null);
+  }
+
+  /** GITS-32: opens the display name editor from the account menu (desktop) or the mobile menu. */
+  openDisplayNameDialog(event?: Event): void {
+    const fromPointer = event instanceof MouseEvent ? event.detail > 0 : false;
+    this.closeAccountMenu({ fromPointer, restoreFocus: false });
+    this.mobileMenuOpen.set(false);
+    this.displayNameDialog?.open();
   }
 
   openSwitchUserModal(event?: Event): void {

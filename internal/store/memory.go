@@ -23,6 +23,7 @@ type memorySnapshot struct {
 	PullRequests      map[string]map[int]*PullRequest      `json:"pullRequests"`
 	PRReviews         map[string]map[int]map[string]*PRReview `json:"prReviews"`
 	PRComments        map[string]map[int][]*PRComment      `json:"prComments"`
+	UserProfiles      map[string]*UserProfile              `json:"userProfiles,omitempty"`
 }
 
 // MemoryStore is a concurrency-safe, in-memory implementation of MetadataStore for testing and local dev,
@@ -39,6 +40,7 @@ type MemoryStore struct {
 	pullRequests      map[string]map[int]*PullRequest         // repoID -> number -> PullRequest
 	prReviews         map[string]map[int]map[string]*PRReview // repoID -> number -> email -> PRReview
 	prComments        map[string]map[int][]*PRComment         // repoID -> number -> []PRComment
+	userProfiles      map[string]*UserProfile                 // email -> UserProfile
 }
 
 // NewMemoryStore creates an initialized in-memory MemoryStore.
@@ -53,6 +55,7 @@ func NewMemoryStore() *MemoryStore {
 		pullRequests:      make(map[string]map[int]*PullRequest),
 		prReviews:         make(map[string]map[int]map[string]*PRReview),
 		prComments:        make(map[string]map[int][]*PRComment),
+		userProfiles:      make(map[string]*UserProfile),
 	}
 }
 
@@ -108,6 +111,9 @@ func NewFileBackedMemoryStore(filePath string) (*MemoryStore, error) {
 	if snap.PRComments != nil {
 		m.prComments = snap.PRComments
 	}
+	if snap.UserProfiles != nil {
+		m.userProfiles = snap.UserProfiles
+	}
 	return m, nil
 }
 
@@ -125,6 +131,7 @@ func (m *MemoryStore) persistLocked() {
 		PullRequests:      m.pullRequests,
 		PRReviews:         m.prReviews,
 		PRComments:        m.prComments,
+		UserProfiles:      m.userProfiles,
 	}
 	data, err := json.MarshalIndent(snap, "", "  ")
 	if err != nil {
@@ -880,4 +887,34 @@ func (m *MemoryStore) ListPRComments(_ context.Context, repoID string, number in
 		return list[i].CreatedAt.Before(list[j].CreatedAt)
 	})
 	return list, nil
+}
+
+// GetUserProfile returns the stored display profile for email (GITS-32), or ErrNotFound.
+func (m *MemoryStore) GetUserProfile(ctx context.Context, email string) (*UserProfile, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	p, ok := m.userProfiles[strings.ToLower(strings.TrimSpace(email))]
+	if !ok {
+		return nil, ErrNotFound
+	}
+	cp := *p
+	return &cp, nil
+}
+
+// SetUserProfile creates or replaces the display profile for profile.Email (GITS-32).
+func (m *MemoryStore) SetUserProfile(ctx context.Context, profile *UserProfile) error {
+	email := strings.ToLower(strings.TrimSpace(profile.Email))
+	if email == "" {
+		return fmt.Errorf("user profile email is required")
+	}
+	cp := *profile
+	cp.Email = email
+	if cp.UpdatedAt.IsZero() {
+		cp.UpdatedAt = time.Now().UTC()
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.userProfiles[email] = &cp
+	m.persistLocked()
+	return nil
 }

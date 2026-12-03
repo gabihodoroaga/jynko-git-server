@@ -11,7 +11,8 @@ import {
   signal
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { BranchItem } from '../../core/models/api.models';
+import { BranchItem, TagItem } from '../../core/models/api.models';
+import { isTagRef, sortTagsNewestFirst } from '../utils/ref-picker';
 import { YokoIconComponent } from '../ui/yoko-icon.component';
 import { computeDropdownPosition } from '../utils/dropdown-position';
 
@@ -56,7 +57,8 @@ export function sortBranchesDefaultFirst(branches: readonly BranchItem[]): Branc
             [class.max-w-[14.5rem]]="!fullWidth()"
             [class.sm:max-w-[18rem]]="!fullWidth()">
       <span class="inline-flex items-center gap-1.5 min-w-0">
-        <app-yoko-icon name="path" [size]="16" class="text-ink-2"></app-yoko-icon>
+        <app-yoko-icon [name]="selectedIsTag() ? 'tag' : 'path'" [size]="16" class="text-ink-2"
+                       [attr.data-testid]="selectedIsTag() ? 'ref-select-tag-icon' : null"></app-yoko-icon>
         <span class="font-mono font-semibold text-ink-1 truncate">
           {{ selectedBranch()?.name || fallbackDisplayName() }}
         </span>
@@ -66,7 +68,7 @@ export function sortBranchesDefaultFirst(branches: readonly BranchItem[]): Branc
           </span>
         }
         @if (selectedBranch()?.isProtected) {
-          <app-yoko-icon name="warning" [size]="14" class="text-[#8C5A00]" title="Protected branch"></app-yoko-icon>
+          <app-yoko-icon name="lock" [size]="14" class="text-ink-2 shrink-0" title="Protected branch" aria-label="Protected branch" data-testid="branch-protected-icon"></app-yoko-icon>
         }
       </span>
 
@@ -87,20 +89,46 @@ export function sortBranchesDefaultFirst(branches: readonly BranchItem[]): Branc
          class="branch-select-popover w-72 sm:w-80 max-w-[calc(100vw-1rem)] rounded-lg border border-line bg-white p-0 text-ink-1 z-50 overflow-hidden">
       <!-- Dropdown Header -->
       <div class="px-3 py-2 bg-surface-sub border-b border-line-soft flex items-center justify-between gap-2">
-        <span class="text-xs font-semibold text-ink-1">{{ headerLabel() }}</span>
+        <span class="text-xs font-semibold text-ink-1">{{ tagsEnabled() ? 'Switch branch or tag' : headerLabel() }}</span>
         <span class="text-[11px] font-medium text-ink-3">
-          {{ orderedBranches().length }} {{ orderedBranches().length === 1 ? 'branch' : 'branches' }}
+          @if (activeTab() === 'tags') {
+            {{ orderedTags().length }} {{ orderedTags().length === 1 ? 'tag' : 'tags' }}
+          } @else {
+            {{ orderedBranches().length }} {{ orderedBranches().length === 1 ? 'branch' : 'branches' }}
+          }
         </span>
       </div>
+
+      <!-- GITS-34: Branches | Tags switch (code page) -->
+      @if (tagsEnabled()) {
+        <div class="px-2 pt-2 bg-white" data-testid="ref-select-tabs">
+          <div role="group" aria-label="Reference type" class="e-seg w-full">
+            <button type="button" class="e-seg-btn flex-1 justify-center"
+                    data-testid="ref-select-tab-branches"
+                    [attr.aria-pressed]="activeTab() === 'branches'"
+                    (click)="setTab('branches')">
+              <app-yoko-icon name="path" [size]="14"></app-yoko-icon>
+              <span>Branches</span>
+            </button>
+            <button type="button" class="e-seg-btn flex-1 justify-center"
+                    data-testid="ref-select-tab-tags"
+                    [attr.aria-pressed]="activeTab() === 'tags'"
+                    (click)="setTab('tags')">
+              <app-yoko-icon name="tag" [size]="14"></app-yoko-icon>
+              <span>Tags</span>
+            </button>
+          </div>
+        </div>
+      }
 
       <!-- Search Filter (shown automatically when repository has > 5 branches) -->
       @if (showFilter()) {
         <search class="p-2 border-b border-line-soft bg-white">
-          <label [for]="filterInputId" class="sr-only">Filter branches</label>
+          <label [for]="filterInputId" class="sr-only">{{ activeTab() === 'tags' ? 'Filter tags' : 'Filter branches' }}</label>
           <input #filterInput
                  [id]="filterInputId"
                  type="search"
-                 placeholder="Filter branches…"
+                 [placeholder]="activeTab() === 'tags' ? 'Filter tags…' : 'Filter branches…'"
                  autocomplete="off"
                  autocorrect="off"
                  autocapitalize="none"
@@ -118,12 +146,16 @@ export function sortBranchesDefaultFirst(branches: readonly BranchItem[]): Branc
            role="listbox"
            [attr.aria-labelledby]="ariaLabelledBy() || resolvedButtonId()"
            class="max-h-68 overflow-y-auto p-1 divide-y divide-line-soft">
-        @if (filteredBranches().length === 0) {
-          <div class="px-3 py-4 text-center text-xs text-ink-3">
-            No branches matching <code class="font-mono text-ink-1">{{ filterQuery() }}</code>
+        @if (visibleItems().length === 0) {
+          <div class="px-3 py-4 text-center text-xs text-ink-3" data-testid="ref-select-empty">
+            @if (filterQuery().trim()) {
+              No {{ activeTab() === 'tags' ? 'tags' : 'branches' }} matching <code class="font-mono text-ink-1">{{ filterQuery() }}</code>
+            } @else {
+              No {{ activeTab() === 'tags' ? 'tags' : 'branches' }} yet
+            }
           </div>
         } @else {
-          @for (b of filteredBranches(); track b.refName) {
+          @for (b of visibleItems(); track b.refName) {
             <button type="button"
                     role="option"
                     [attr.data-branch-option]="optionValue(b)"
@@ -154,7 +186,7 @@ export function sortBranchesDefaultFirst(branches: readonly BranchItem[]): Branc
                   </span>
                 }
                 @if (b.isProtected) {
-                  <app-yoko-icon name="warning" [size]="14" class="text-[#8C5A00]" title="Protected branch"></app-yoko-icon>
+                  <app-yoko-icon name="lock" [size]="14" class="text-ink-2 shrink-0" title="Protected branch" aria-label="Protected branch" data-testid="branch-protected-icon"></app-yoko-icon>
                 }
               </span>
 
@@ -178,6 +210,9 @@ export class BranchSelectComponent {
   readonly ariaLabelledBy = input<string>('');
   readonly headerLabel = input<string>('Switch branch');
   readonly fullWidth = input<boolean>(false);
+  /** GITS-34: tags offered next to branches (Branches | Tags switch). Tags emit their full `refs/tags/…` ref. */
+  readonly tags = input<TagItem[]>([]);
+  readonly tagsEnabled = input<boolean>(false);
   readonly disabled = input<boolean>(false);
 
   readonly valueChange = output<string>();
@@ -219,10 +254,28 @@ export class BranchSelectComponent {
     return sortBranchesDefaultFirst(this.branches() ?? []);
   });
 
-  readonly showFilter = computed<boolean>(() => this.orderedBranches().length > 5);
+  /**
+   * GITS-34: tags as picker items (never default/protected), newest version first. The SHA is not shown:
+   * for annotated tags it is the tag object, not the commit, which would be misleading next to branches.
+   */
+  readonly orderedTags = computed<BranchItem[]>(() =>
+    sortTagsNewestFirst(this.tags() ?? []).map((t) => ({ name: t.name, refName: t.refName, sha: '', isDefault: false }))
+  );
 
-  readonly filteredBranches = computed<BranchItem[]>(() => {
-    const all = this.orderedBranches();
+  /** Which list the dropdown shows; reset to the selected ref's kind whenever it opens. */
+  readonly activeTab = signal<'branches' | 'tags'>('branches');
+
+  readonly selectedIsTag = computed<boolean>(() => isTagRef(this.value()));
+
+  private readonly activeItems = computed<BranchItem[]>(() =>
+    this.activeTab() === 'tags' ? this.orderedTags() : this.orderedBranches()
+  );
+
+  readonly showFilter = computed<boolean>(() => this.activeItems().length > 5);
+
+  /** Options shown in the listbox: the active list (branches or tags), filtered. */
+  readonly visibleItems = computed<BranchItem[]>(() => {
+    const all = this.activeItems();
     const q = this.filterQuery().trim().toLowerCase();
     if (!q) {
       return all;
@@ -230,9 +283,17 @@ export class BranchSelectComponent {
     return all.filter((b) => b.name.toLowerCase().includes(q));
   });
 
+  setTab(tab: 'branches' | 'tags'): void {
+    this.activeTab.set(tab);
+    this.filterQuery.set('');
+  }
+
   readonly selectedBranch = computed<BranchItem | undefined>(() => {
-    const list = this.orderedBranches();
     const rawVal = (this.value() || '').trim();
+    if (isTagRef(rawVal)) {
+      return this.orderedTags().find((t) => t.refName === rawVal);
+    }
+    const list = this.orderedBranches();
     if (!rawVal) {
       return list[0];
     }
@@ -249,10 +310,15 @@ export class BranchSelectComponent {
     if (!raw) {
       return 'main';
     }
-    return raw.startsWith('refs/heads/') ? raw.slice('refs/heads/'.length) : raw;
+    if (raw.startsWith('refs/heads/')) return raw.slice('refs/heads/'.length);
+    if (isTagRef(raw)) return raw.slice('refs/tags/'.length);
+    return raw;
   });
 
   optionValue(branch: BranchItem): string {
+    if (isTagRef(branch.refName)) {
+      return branch.refName;
+    }
     return this.valueMode() === 'refName' ? branch.refName : branch.name;
   }
 
@@ -493,6 +559,7 @@ export class BranchSelectComponent {
   }
 
   private openPopover(popover: HTMLElement, source: HTMLElement): void {
+    this.activeTab.set(this.tagsEnabled() && this.selectedIsTag() ? 'tags' : 'branches');
     const anyPopover = popover as HTMLElement & {
       showPopover?: (options?: { source?: HTMLElement }) => void;
     };

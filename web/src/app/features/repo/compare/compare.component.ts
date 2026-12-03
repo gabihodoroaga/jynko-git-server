@@ -2,7 +2,7 @@ import { Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { combineLatest, of } from 'rxjs';
 import { ApiService } from '../../../core/services/api.service';
 import { BranchItem, CommitInfo, DiffResult } from '../../../core/models/api.models';
@@ -11,11 +11,12 @@ import {
   sortBranchesDefaultFirst
 } from '../../../shared/components/branch-select.component';
 import { YokoIconComponent } from '../../../shared/ui/yoko-icon.component';
+import { personLabel } from '../../../shared/utils/person';
 
 @Component({
   selector: 'app-compare',
   standalone: true,
-  imports: [CommonModule, FormsModule, BranchSelectComponent, YokoIconComponent],
+  imports: [CommonModule, FormsModule, RouterLink, BranchSelectComponent, YokoIconComponent],
   template: `
     <div>
       <!-- Base & Head Branch Selector -->
@@ -117,9 +118,11 @@ import { YokoIconComponent } from '../../../shared/ui/yoko-icon.component';
               <div class="px-3 py-1.5 flex items-center justify-between text-xs">
                 <div>
                   <span class="font-medium text-ink-1">{{ c.subject }}</span>
-                  <span class="text-ink-3 ml-2">by {{ c.authorName }}</span>
+                  <span class="text-ink-3 ml-2" data-testid="commit-author">by {{ personLabel(c.authorName, c.authorEmail) }}</span>
                 </div>
-                <code class="font-mono px-2 py-0.5 rounded-sm bg-surface-chip text-ink-2 border border-line-soft">{{ c.shortSha }}</code>
+                <a [routerLink]="['/r', owner(), repoName(), 'code', 'commit', c.sha]" [title]="'View commit ' + c.sha"
+                   data-testid="compare-commit-link"
+                   class="font-mono px-2 py-0.5 rounded-sm bg-surface-chip text-ink-2 hover:text-accent-hover border border-line-soft">{{ c.shortSha }}</a>
               </div>
             }
           </div>
@@ -172,6 +175,9 @@ import { YokoIconComponent } from '../../../shared/ui/yoko-icon.component';
   `
 })
 export class CompareComponent implements OnInit {
+  /** GITS-32: "Name <email>" author display. */
+  readonly personLabel = personLabel;
+
   private readonly destroyRef = inject(DestroyRef);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);

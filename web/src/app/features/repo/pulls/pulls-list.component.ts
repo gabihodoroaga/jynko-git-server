@@ -4,6 +4,7 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 import { ApiService } from '../../../core/services/api.service';
 import { PullRequest } from '../../../core/models/api.models';
 import { YokoIconComponent } from '../../../shared/ui/yoko-icon.component';
+import { attributedLabel, attributedTitle } from '../../../shared/utils/person';
 
 @Component({
   selector: 'app-pulls-list',
@@ -77,7 +78,8 @@ import { YokoIconComponent } from '../../../shared/ui/yoko-icon.component';
                   }
                 </div>
                 <div class="text-xs text-ink-3 flex items-center flex-wrap gap-1.5 sm:gap-2">
-                  <span class="truncate max-w-[200px]">Opened by <strong class="text-ink-2">{{ pr.authorEmail }}</strong></span>
+                  <span class="truncate max-w-full sm:max-w-[32rem]" data-testid="pr-opened-by"
+                        [title]="attributedTitle({ actorEmail: pr.authorEmail, name: pr.authorName, onBehalfOfEmail: pr.onBehalfOfEmail })">Opened by <strong class="text-ink-2">{{ attributedLabel({ actorEmail: pr.authorEmail, name: pr.authorName, onBehalfOfEmail: pr.onBehalfOfEmail }) }}</strong></span>
                   <span>•</span>
                   <span class="font-mono text-ink-2">{{ shortRef(pr.sourceBranch) }} → {{ shortRef(pr.targetBranch) }}</span>
                 </div>
@@ -94,6 +96,10 @@ import { YokoIconComponent } from '../../../shared/ui/yoko-icon.component';
   `
 })
 export class PullsListComponent implements OnInit {
+  /** GITS-32: "Name <email>" author display. */
+  readonly attributedLabel = attributedLabel;
+  readonly attributedTitle = attributedTitle;
+
   private readonly route = inject(ActivatedRoute);
   private readonly api = inject(ApiService);
 
