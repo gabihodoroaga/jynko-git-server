@@ -15,8 +15,11 @@ import (
 	"time"
 )
 
-// DefaultServerHost is the default production Cloud Run hostname for jynko Git Server.
-const DefaultServerHost = "jynko-git-server-prd-32362200361.europe-west3.run.app"
+// DefaultServerHost is the optional default hostname for jynko Git Server,
+// injectable at build time via -ldflags:
+//
+//	-X github.com/gabihodoroaga/jynko-git-server/internal/desktopauth.DefaultServerHost=...
+var DefaultServerHost = ""
 
 // MCPBridgeOptions configures the `jynko mcp` stdio-to-Streamable-HTTP IAP proxy.
 type MCPBridgeOptions struct {
@@ -34,7 +37,10 @@ func ResolveMCPURL(rawURL, rawHost string) (string, error) {
 	if u == "" {
 		host := strings.TrimSpace(rawHost)
 		if host == "" {
-			host = DefaultServerHost
+			host = strings.TrimSpace(DefaultServerHost)
+		}
+		if host == "" {
+			return "", errors.New("MCP server host is not configured: pass --host, --url, or set JYNKO_HOST")
 		}
 		if strings.HasPrefix(host, "http://") || strings.HasPrefix(host, "https://") {
 			u = strings.TrimRight(host, "/") + "/mcp"

@@ -88,10 +88,10 @@ Examples:
   jynko login
 
   # 2. Configure Git once globally (auto-refreshes tokens on every fetch/pull/push)
-  jynko setup-git --host="jynko-git-server-prd-32362200361.europe-west3.run.app"
+  jynko setup-git --host="your-jynko-host.example.com"
 
   # 3. Use standard Git commands forever — tokens never expire!
-  git clone https://jynko-git-server-prd-32362200361.europe-west3.run.app/git/gabriel/test.git
+  git clone https://your-jynko-host.example.com/git/owner/repo.git
   git pull
   git push
 
