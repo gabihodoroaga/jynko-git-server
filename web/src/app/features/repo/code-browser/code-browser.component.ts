@@ -15,9 +15,9 @@ import { RepoQuickstartComponent } from '../repo-quickstart.component';
 import { RepoCloneBarComponent } from '../repo-clone-bar.component';
 import { FileTreeComponent } from '../../../shared/components/file-tree.component';
 import { FileTreeEntry } from '../../../shared/utils/file-tree';
+import { isTagRef, shortRefName } from '../../../shared/utils/ref-picker';
 import { CodeTab, parseCodeTab } from '../../../shared/utils/repo-header';
 import { YokoIconComponent } from '../../../shared/ui/yoko-icon.component';
-import { isTagRef, shortRefName } from '../../../shared/utils/ref-picker';
 
 /** Commits shown in the Commits view (the API caps `limit` at 200). */
 const COMMIT_LIST_LIMIT = 100;
