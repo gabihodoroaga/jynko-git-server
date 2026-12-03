@@ -74,9 +74,9 @@ func TestConfigLoadAndValidatePreventsEmptyGCSBucketInProduction(t *testing.T) {
 		t.Fatalf("expected explicit ALLOWED_CORS_ORIGINS to pass Validate(), got: %v", err)
 	}
 
-	t.Setenv("ENABLE_TRACING", "true")
+	t.Setenv("ENABLE_CLOUD_TRACE", "true")
 	tracedCfg := LoadFromEnv()
 	if !tracedCfg.EnableTracing {
-		t.Fatalf("expected EnableTracing=true when ENABLE_TRACING=true")
+		t.Fatalf("expected EnableTracing=true when ENABLE_CLOUD_TRACE=true")
 	}
 }
