@@ -166,10 +166,14 @@ func (s *Service) CreatePullRequest(ctx context.Context, in CreatePRInput) (*sto
 		return nil, err
 	}
 
+	authorEmail := strings.ToLower(strings.TrimSpace(in.AuthorEmail))
+	authorName, onBehalfOf := s.attributeActor(ctx, authorEmail)
 	pr := &store.PullRequest{
 		Title:                   in.Title,
 		Description:             strings.TrimSpace(in.Description),
-		AuthorEmail:             strings.ToLower(strings.TrimSpace(in.AuthorEmail)),
+		AuthorEmail:             authorEmail,
+		AuthorName:              authorName,
+		OnBehalfOfEmail:         onBehalfOf,
 		SourceBranch:            sourceRef,
 		TargetBranch:            targetRef,
 		HeadSHA:                 headSHA,
@@ -231,6 +235,12 @@ func (s *Service) GetPullRequestDetails(ctx context.Context, repoID string, numb
 		commits = []gitserver.CommitInfo{}
 	}
 
+	// GITS-32: back-fill display names of records created before the user set a profile name.
+	names := s.newNameCache()
+	names.fillPR(ctx, pr)
+	names.fillReviews(ctx, reviews)
+	names.fillComments(ctx, comments)
+
 	rawDiff, _ := gitserver.DiffUnified(ctx, repoDir, pr.BaseSHA, pr.HeadSHA, false)
 	parsedDiff := ParseUnifiedDiff(rawDiff)
 	generalComments := AttachCommentsToDiff(parsedDiff, comments)
@@ -281,12 +291,16 @@ func (s *Service) AddComment(ctx context.Context, repoID string, number int, aut
 		normSide = "RIGHT"
 	}
 
+	cleanAuthor := strings.ToLower(strings.TrimSpace(authorEmail))
+	authorName, onBehalfOf := s.attributeActor(ctx, cleanAuthor)
 	comment := &store.PRComment{
-		AuthorEmail: strings.ToLower(strings.TrimSpace(authorEmail)),
-		Body:        body,
-		FilePath:    cleanFile,
-		Line:        line,
-		Side:        normSide,
+		AuthorEmail:     cleanAuthor,
+		AuthorName:      authorName,
+		OnBehalfOfEmail: onBehalfOf,
+		Body:            body,
+		FilePath:        cleanFile,
+		Line:            line,
+		Side:            normSide,
 	}
 	if cleanFile != "" {
 		comment.CommitSHA = pr.HeadSHA
@@ -367,11 +381,14 @@ func (s *Service) SubmitReviewAtHead(ctx context.Context, repoID string, number 
 		return nil, fmt.Errorf("%w: pull request head moved from %s to %s", ErrStaleReviewHead, priorHeadSHA, liveHeadSHA)
 	}
 
+	reviewerName, reviewerOnBehalfOf := s.attributeActor(ctx, normReviewer)
 	review := &store.PRReview{
-		ReviewerEmail: normReviewer,
-		State:         normState,
-		CommitSHA:     liveHeadSHA,
-		Body:          strings.TrimSpace(body),
+		ReviewerEmail:   normReviewer,
+		ReviewerName:    reviewerName,
+		OnBehalfOfEmail: reviewerOnBehalfOf,
+		State:           normState,
+		CommitSHA:       liveHeadSHA,
+		Body:            strings.TrimSpace(body),
 	}
 	if err := s.meta.UpsertPRReview(ctx, repoID, number, review); err != nil {
 		return nil, err
@@ -490,7 +507,16 @@ func (s *Service) MergePullRequest(ctx context.Context, in MergePRInput) (*store
 			commitMsg = fmt.Sprintf("Merge pull request #%d from %s\n\n%s", pr.Number, store.ShortBranchName(pr.SourceBranch), pr.Title)
 		}
 
-		mergeCommitSHA, err := gitserver.CommitTree(ctx, repoDir, mergeRes.TreeSHA, parents, in.MergerEmail, in.MergerEmail, commitMsg)
+		// GITS-32: the merge commit is authored by the person shown as merger ("Name <email>"), falling back
+		// to the email as name when no display name is known.
+		mergerEmail := strings.ToLower(strings.TrimSpace(in.MergerEmail))
+		mergerName, mergerOnBehalfOf := s.attributeActor(ctx, mergerEmail)
+		commitAuthorEmail := displayEmail(mergerEmail, mergerOnBehalfOf)
+		commitAuthorName := mergerName
+		if commitAuthorName == "" {
+			commitAuthorName = commitAuthorEmail
+		}
+		mergeCommitSHA, err := gitserver.CommitTree(ctx, repoDir, mergeRes.TreeSHA, parents, commitAuthorName, commitAuthorEmail, commitMsg)
 		if err != nil {
 			return err
 		}
@@ -515,7 +541,9 @@ func (s *Service) MergePullRequest(ctx context.Context, in MergePRInput) (*store
 		}
 
 		pr.Status = store.PRStatusMerged
-		pr.MergedByEmail = strings.ToLower(strings.TrimSpace(in.MergerEmail))
+		pr.MergedByEmail = mergerEmail
+		pr.MergedByName = mergerName
+		pr.MergedOnBehalfOfEmail = mergerOnBehalfOf
 		pr.MergeCommitSHA = mergeCommitSHA
 		pr.ApprovalCount = readiness.CurrentApprovals
 		mergedPR = pr

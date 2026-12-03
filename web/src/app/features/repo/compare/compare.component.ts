@@ -11,6 +11,7 @@ import {
   sortBranchesDefaultFirst
 } from '../../../shared/components/branch-select.component';
 import { YokoIconComponent } from '../../../shared/ui/yoko-icon.component';
+import { personLabel } from '../../../shared/utils/person';
 
 @Component({
   selector: 'app-compare',
@@ -117,7 +118,7 @@ import { YokoIconComponent } from '../../../shared/ui/yoko-icon.component';
               <div class="px-3 py-1.5 flex items-center justify-between text-xs">
                 <div>
                   <span class="font-medium text-ink-1">{{ c.subject }}</span>
-                  <span class="text-ink-3 ml-2">by {{ c.authorName }}</span>
+                  <span class="text-ink-3 ml-2" data-testid="commit-author">by {{ personLabel(c.authorName, c.authorEmail) }}</span>
                 </div>
                 <code class="font-mono px-2 py-0.5 rounded-sm bg-surface-chip text-ink-2 border border-line-soft">{{ c.shortSha }}</code>
               </div>
@@ -172,6 +173,9 @@ import { YokoIconComponent } from '../../../shared/ui/yoko-icon.component';
   `
 })
 export class CompareComponent implements OnInit {
+  /** GITS-32: "Name <email>" author display. */
+  readonly personLabel = personLabel;
+
   private readonly destroyRef = inject(DestroyRef);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);

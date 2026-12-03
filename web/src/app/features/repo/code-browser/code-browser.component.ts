@@ -17,6 +17,7 @@ import { FileTreeComponent } from '../../../shared/components/file-tree.componen
 import { FileTreeEntry } from '../../../shared/utils/file-tree';
 import { CodeTab, parseCodeTab } from '../../../shared/utils/repo-header';
 import { YokoIconComponent } from '../../../shared/ui/yoko-icon.component';
+import { personLabel } from '../../../shared/utils/person';
 
 /** Commits shown in the Commits view (the API caps `limit` at 200). */
 const COMMIT_LIST_LIMIT = 100;
@@ -93,7 +94,7 @@ const COMMIT_LIST_LIMIT = 100;
                     <div class="min-w-0">
                       <div class="text-sm font-medium text-ink-1 break-words">{{ cm.subject }}</div>
                       <div class="text-xs text-ink-3 mt-0.5">
-                        <span class="font-medium text-ink-2">{{ cm.authorName }}</span>
+                        <span class="font-medium text-ink-2" data-testid="commit-author">{{ personLabel(cm.authorName, cm.authorEmail) }}</span>
                         committed {{ cm.committedAt | date:'medium' }}
                       </div>
                     </div>
@@ -271,6 +272,9 @@ const COMMIT_LIST_LIMIT = 100;
   `
 })
 export class CodeBrowserComponent implements OnInit {
+  /** GITS-32: "Name <email>" author display. */
+  readonly personLabel = personLabel;
+
   private readonly destroyRef = inject(DestroyRef);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
