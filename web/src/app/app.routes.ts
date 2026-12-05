@@ -6,6 +6,7 @@ import { CsrImportComponent } from './features/csr-import/csr-import.component';
 import { RepoShellComponent } from './features/repo/repo-shell.component';
 import { RepoOverviewComponent } from './features/repo/overview/repo-overview.component';
 import { CodeBrowserComponent } from './features/repo/code-browser/code-browser.component';
+import { CommitDetailComponent } from './features/repo/commit/commit-detail.component';
 import { CompareComponent } from './features/repo/compare/compare.component';
 import { PullsListComponent } from './features/repo/pulls/pulls-list.component';
 import { PullDetailComponent } from './features/repo/pulls/pull-detail.component';
@@ -35,6 +36,8 @@ export const routes: Routes = [
     children: [
       { path: '', component: RepoOverviewComponent, canActivate: [redirectLegacyCodeLinks] },
       { path: 'code', component: CodeBrowserComponent },
+      // GITS-34: a single commit's diff (files panel + diff, like pull requests)
+      { path: 'code/commit/:sha', component: CommitDetailComponent },
       { path: 'compare', component: CompareComponent },
       { path: 'pulls', component: PullsListComponent },
       { path: 'pulls/:number', component: PullDetailComponent },

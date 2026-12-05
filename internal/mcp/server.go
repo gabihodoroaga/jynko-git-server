@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -126,6 +127,8 @@ type Server struct {
 	csrSvc  *csr.Service
 	auth    *auth.Authenticator
 	tools   []ToolDefinition
+	// trustedAgents may pass `on_behalf_of` on PR tools (GITS-32); lower-cased emails.
+	trustedAgents map[string]bool
 }
 
 // NewServer creates a new Streamable HTTP MCP Server exposing all 14 Git, CSR, and PR tools.
@@ -145,6 +148,50 @@ func NewServer(
 	}
 	s.tools = buildToolDefinitions()
 	return s
+}
+
+// SetTrustedAgentEmails configures the agent service accounts allowed to attribute pull request actions
+// (create, comment, review, merge) to a person with the `on_behalf_of` argument (GITS-32).
+func (s *Server) SetTrustedAgentEmails(emails []string) {
+	s.trustedAgents = make(map[string]bool, len(emails))
+	for _, e := range emails {
+		if clean := strings.ToLower(strings.TrimSpace(e)); clean != "" {
+			s.trustedAgents[clean] = true
+		}
+	}
+}
+
+// ErrOnBehalfOfNotAllowed is returned when a caller that is not a trusted agent passes `on_behalf_of`.
+var ErrOnBehalfOfNotAllowed = errors.New("on_behalf_of is only accepted from trusted agent accounts (TRUSTED_AGENT_EMAILS)")
+
+// withOnBehalfOf applies the optional `on_behalf_of` ("Name <email>") argument (GITS-32): only trusted agent
+// accounts may use it, and the person must hold requiredRole on the repository too. Authorization keeps using
+// the authenticated caller; the person is only used for display attribution. When the person has no profile
+// name yet, the agent-provided name is stored so the UI shows it as well.
+func (s *Server) withOnBehalfOf(ctx context.Context, callerEmail, repoID, requiredRole string, args map[string]any) (context.Context, error) {
+	raw := strArg(args, "on_behalf_of")
+	if raw == "" {
+		return ctx, nil
+	}
+	if !s.trustedAgents[strings.ToLower(strings.TrimSpace(callerEmail))] {
+		return ctx, ErrOnBehalfOfNotAllowed
+	}
+	name, email, err := pr.ParsePerson(raw)
+	if err != nil {
+		return ctx, fmt.Errorf("invalid on_behalf_of: %w", err)
+	}
+	if strings.EqualFold(email, callerEmail) {
+		return ctx, nil
+	}
+	if _, _, err := auth.CheckRepoAccess(ctx, s.meta, repoID, email, requiredRole); err != nil {
+		return ctx, fmt.Errorf("on_behalf_of %s: %w", email, err)
+	}
+	if name != "" && s.meta != nil {
+		if p, perr := s.meta.GetUserProfile(ctx, email); errors.Is(perr, store.ErrNotFound) || (perr == nil && strings.TrimSpace(p.Name) == "") {
+			_ = s.meta.SetUserProfile(ctx, &store.UserProfile{Email: email, Name: name})
+		}
+	}
+	return pr.WithAttribution(ctx, pr.Attribution{Name: name, OnBehalfOfEmail: email}), nil
 }
 
 // Tools returns the list of 14 registered MCP tool definitions.
@@ -625,6 +672,7 @@ func (s *Server) toolListPullRequests(ctx context.Context, userEmail string, arg
 	if err != nil {
 		return nil, err
 	}
+	s.prSvc.FillPullRequestNames(ctx, prs...)
 	out := make([]*PullRequestWithURL, 0, len(prs))
 	for _, p := range prs {
 		out = append(out, wrapPullRequestWithURL(ctx, owner, repo, p))
@@ -687,6 +735,10 @@ func (s *Server) toolCreatePullRequest(ctx context.Context, userEmail string, ar
 	if _, _, err := auth.CheckRepoAccess(ctx, s.meta, repoID, userEmail, store.RoleWrite); err != nil {
 		return nil, err
 	}
+	ctx, err = s.withOnBehalfOf(ctx, userEmail, repoID, store.RoleWrite, args)
+	if err != nil {
+		return nil, err
+	}
 	created, err := s.prSvc.CreatePullRequest(ctx, pr.CreatePRInput{
 		RepoID:       repoID,
 		AuthorEmail:  userEmail,
@@ -707,6 +759,10 @@ func (s *Server) toolCommentOnPullRequest(ctx context.Context, userEmail string,
 		return nil, err
 	}
 	if _, _, err := auth.CheckRepoAccess(ctx, s.meta, repoID, userEmail, store.RoleRead); err != nil {
+		return nil, err
+	}
+	ctx, err = s.withOnBehalfOf(ctx, userEmail, repoID, store.RoleRead, args)
+	if err != nil {
 		return nil, err
 	}
 	number, err := intArg(args, "number")
@@ -739,6 +795,10 @@ func (s *Server) toolReviewPullRequest(ctx context.Context, userEmail string, ar
 	if _, _, err := auth.CheckRepoAccess(ctx, s.meta, repoID, userEmail, requiredRole); err != nil {
 		return nil, err
 	}
+	ctx, err = s.withOnBehalfOf(ctx, userEmail, repoID, requiredRole, args)
+	if err != nil {
+		return nil, err
+	}
 	number, err := intArg(args, "number")
 	if err != nil {
 		return nil, err
@@ -762,6 +822,10 @@ func (s *Server) toolMergePullRequest(ctx context.Context, userEmail string, arg
 	if _, _, err := auth.CheckRepoAccess(ctx, s.meta, repoID, userEmail, store.RoleWrite); err != nil {
 		return nil, err
 	}
+	ctx, err = s.withOnBehalfOf(ctx, userEmail, repoID, store.RoleWrite, args)
+	if err != nil {
+		return nil, err
+	}
 	number, err := intArg(args, "number")
 	if err != nil {
 		return nil, err
@@ -781,6 +845,12 @@ func (s *Server) toolMergePullRequest(ctx context.Context, userEmail string, arg
 		return nil, err
 	}
 	return wrapPullRequestWithURL(ctx, owner, repo, merged), nil
+}
+
+// onBehalfOfProperty is the optional attribution argument of the PR write tools (GITS-32).
+var onBehalfOfProperty = map[string]any{
+	"type":        "string",
+	"description": `Optional "Name <email>" of the person this agent acts for; the PR, comment, review or merge is shown as that person. Only accepted from trusted agent accounts.`,
 }
 
 func ownerRepoAndIDFromArgs(args map[string]any) (string, string, string, error) {
@@ -997,6 +1067,7 @@ func buildToolDefinitions() []ToolDefinition {
 					"body":          map[string]any{"type": "string"},
 					"source_branch": map[string]any{"type": "string"},
 					"target_branch": map[string]any{"type": "string"},
+					"on_behalf_of":  onBehalfOfProperty,
 				},
 			},
 		},
@@ -1007,13 +1078,14 @@ func buildToolDefinitions() []ToolDefinition {
 				"type":     "object",
 				"required": []string{"owner", "repo", "number", "body"},
 				"properties": map[string]any{
-					"owner":     map[string]any{"type": "string"},
-					"repo":      map[string]any{"type": "string"},
-					"number":    map[string]any{"type": "integer"},
-					"body":      map[string]any{"type": "string"},
-					"file_path": map[string]any{"type": "string"},
-					"line":      map[string]any{"type": "integer"},
-					"side":      map[string]any{"type": "string", "description": "LEFT or RIGHT"},
+					"owner":        map[string]any{"type": "string"},
+					"repo":         map[string]any{"type": "string"},
+					"number":       map[string]any{"type": "integer"},
+					"body":         map[string]any{"type": "string"},
+					"file_path":    map[string]any{"type": "string"},
+					"line":         map[string]any{"type": "integer"},
+					"side":         map[string]any{"type": "string", "description": "LEFT or RIGHT"},
+					"on_behalf_of": onBehalfOfProperty,
 				},
 			},
 		},
@@ -1024,12 +1096,13 @@ func buildToolDefinitions() []ToolDefinition {
 				"type":     "object",
 				"required": []string{"owner", "repo", "number", "state"},
 				"properties": map[string]any{
-					"owner":    map[string]any{"type": "string"},
-					"repo":     map[string]any{"type": "string"},
-					"number":   map[string]any{"type": "integer"},
-					"state":    map[string]any{"type": "string", "description": "APPROVED, CHANGES_REQUESTED, or COMMENTED"},
-					"body":     map[string]any{"type": "string"},
-					"head_sha": map[string]any{"type": "string", "description": "Optional expected source branch head SHA to prevent approving a concurrently updated PR"},
+					"owner":        map[string]any{"type": "string"},
+					"repo":         map[string]any{"type": "string"},
+					"number":       map[string]any{"type": "integer"},
+					"state":        map[string]any{"type": "string", "description": "APPROVED, CHANGES_REQUESTED, or COMMENTED"},
+					"body":         map[string]any{"type": "string"},
+					"head_sha":     map[string]any{"type": "string", "description": "Optional expected source branch head SHA to prevent approving a concurrently updated PR"},
+					"on_behalf_of": onBehalfOfProperty,
 				},
 			},
 		},
@@ -1045,6 +1118,7 @@ func buildToolDefinitions() []ToolDefinition {
 					"number":               map[string]any{"type": "integer"},
 					"strategy":             map[string]any{"type": "string", "description": "merge or squash"},
 					"delete_source_branch": map[string]any{"type": "boolean"},
+					"on_behalf_of":         onBehalfOfProperty,
 				},
 			},
 		},

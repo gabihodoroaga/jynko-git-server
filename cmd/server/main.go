@@ -185,6 +185,7 @@ func main() {
 	})
 
 	mcpServer := mcp.NewServer(metaStore, syncMgr, prSvc, csrSvc, authn)
+	mcpServer.SetTrustedAgentEmails(cfg.TrustedAgentEmails)
 	apiServer := api.NewServer(api.RouterConfig{
 		GCPProjectID:       cfg.GCPProjectID,
 		AllowedCORSOrigins: cfg.AllowedCORSOrigins,

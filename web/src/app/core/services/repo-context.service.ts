@@ -1,6 +1,6 @@
 import { Injectable, inject, signal } from '@angular/core';
 import { ApiService } from './api.service';
-import { BranchItem, Repository } from '../models/api.models';
+import { BranchItem, Repository, TagItem } from '../models/api.models';
 import { sortBranchesDefaultFirst } from '../../shared/components/branch-select.component';
 
 @Injectable({
@@ -11,6 +11,8 @@ export class RepoContextService {
 
   readonly repository = signal<Repository | null>(null);
   readonly branches = signal<BranchItem[]>([]);
+  /** GITS-34: repository tags for the code page ref picker. */
+  readonly tags = signal<TagItem[]>([]);
   readonly role = signal<string>('read');
   readonly loading = signal<boolean>(false);
   readonly error = signal<string>('');
@@ -25,6 +27,7 @@ export class RepoContextService {
       next: (res) => {
         this.repository.set(res.repository);
         this.branches.set(sortBranchesDefaultFirst(res.branches || []));
+        this.tags.set(res.tags || []);
         this.role.set(res.role || 'read');
         this.loading.set(false);
       },
@@ -37,7 +40,10 @@ export class RepoContextService {
 
   refreshBranches(owner: string, repo: string): void {
     this.api.listBranches(owner, repo).subscribe({
-      next: (res) => this.branches.set(sortBranchesDefaultFirst(res.branches || []))
+      next: (res) => {
+        this.branches.set(sortBranchesDefaultFirst(res.branches || []));
+        this.tags.set(res.tags || []);
+      }
     });
   }
 }

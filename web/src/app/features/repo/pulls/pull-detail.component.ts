@@ -1,7 +1,7 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { ApiService } from '../../../core/services/api.service';
 import { RepoContextService } from '../../../core/services/repo-context.service';
 import { DiffLine, FileDiff, PRDetailsResponse } from '../../../core/models/api.models';
@@ -30,6 +30,7 @@ import {
   conflictSummary
 } from '../../../shared/utils/conflict-view';
 import { commitCountLabel, isCommitListTruncated } from '../../../shared/utils/pr-commits';
+import { attributedLabel, attributedTitle, personLabel } from '../../../shared/utils/person';
 import {
   ChangeStatus,
   ChangedFilesView,
@@ -47,7 +48,7 @@ import {
 @Component({
   selector: 'app-pull-detail',
   standalone: true,
-  imports: [CommonModule, FormsModule, MarkdownComponent, YokoIconComponent],
+  imports: [CommonModule, FormsModule, RouterLink, MarkdownComponent, YokoIconComponent],
   template: `
     @if (loading()) {
       <div class="bg-white border-b border-line-soft px-3 py-2.5 text-xs text-ink-3">
@@ -70,7 +71,8 @@ import {
                 </h1>
               </div>
               <div class="text-xs text-ink-3 flex items-center flex-wrap gap-1.5 sm:gap-2">
-                <span class="truncate max-w-[200px]"><strong class="text-ink-1">{{ d.pullRequest.authorEmail }}</strong> wants to merge {{ d.commits?.length ?? 0 }} commit(s) into</span>
+                <span class="truncate max-w-full sm:max-w-[32rem]" data-testid="pr-author"
+                      [title]="attributedTitle({ actorEmail: d.pullRequest.authorEmail, name: d.pullRequest.authorName, onBehalfOfEmail: d.pullRequest.onBehalfOfEmail })"><strong class="text-ink-1">{{ attributedLabel({ actorEmail: d.pullRequest.authorEmail, name: d.pullRequest.authorName, onBehalfOfEmail: d.pullRequest.onBehalfOfEmail }) }}</strong> wants to merge {{ d.commits?.length ?? 0 }} commit(s) into</span>
                 <code class="font-mono px-2 py-0.5 rounded-sm bg-surface-chip text-ink-1 border border-line-soft">{{ shortRef(d.pullRequest.targetBranch) }}</code>
                 <span>from</span>
                 <code class="font-mono px-2 py-0.5 rounded-sm bg-surface-chip text-ink-1 border border-line-soft">{{ shortRef(d.pullRequest.sourceBranch) }}</code>
@@ -108,8 +110,9 @@ import {
             <div class="flex items-center justify-between gap-2">
               <h2 class="text-sm font-semibold text-ink-1">Merge readiness &amp; governance checks</h2>
               @if (d.pullRequest.status === 'merged') {
-                <span class="e-pill e-pill-merged">
-                  Merged by {{ d.pullRequest.mergedByEmail }} ({{ d.pullRequest.mergeCommitSha?.slice(0, 8) }})
+                <span class="e-pill e-pill-merged" data-testid="pr-merged-by"
+                      [title]="attributedTitle({ actorEmail: d.pullRequest.mergedByEmail ?? '', name: d.pullRequest.mergedByName, onBehalfOfEmail: d.pullRequest.mergedOnBehalfOfEmail })">
+                  Merged by {{ attributedLabel({ actorEmail: d.pullRequest.mergedByEmail ?? '', name: d.pullRequest.mergedByName, onBehalfOfEmail: d.pullRequest.mergedOnBehalfOfEmail }) }} ({{ d.pullRequest.mergeCommitSha?.slice(0, 8) }})
                 </span>
               } @else if (d.readiness.canMerge) {
                 <span class="e-pill e-pill-ok">
@@ -271,7 +274,7 @@ import {
                 @for (rev of d.reviews; track rev.reviewerEmail) {
                   <div class="p-2.5 rounded-md bg-surface-sub border border-line-soft text-xs">
                     <div class="flex items-center justify-between gap-2">
-                      <span class="font-semibold text-ink-1 truncate">{{ rev.reviewerEmail }}</span>
+                      <span class="font-semibold text-ink-1 truncate" [title]="attributedTitle({ actorEmail: rev.reviewerEmail, name: rev.reviewerName, onBehalfOfEmail: rev.onBehalfOfEmail })">{{ attributedLabel({ actorEmail: rev.reviewerEmail, name: rev.reviewerName, onBehalfOfEmail: rev.onBehalfOfEmail }) }}</span>
                       <span class="e-pill text-[11px]"
                             [class]="rev.state === 'APPROVED' ? 'e-pill-ok' : (rev.state === 'CHANGES_REQUESTED' ? 'e-pill-err' : 'e-pill-neutral')">
                         {{ rev.state }}
@@ -415,14 +418,15 @@ import {
                   @for (cm of d.commits; track cm.sha) {
                     <li class="px-3 py-2.5 flex items-start justify-between gap-3 hover:bg-surface-sub" data-testid="pr-commit-item">
                       <div class="min-w-0">
-                        <div class="text-sm font-medium text-ink-1 break-words">{{ cm.subject }}</div>
+                        <a [routerLink]="['/r', owner(), repoName(), 'code', 'commit', cm.sha]" data-testid="pr-commit-link"
+                           class="block text-sm font-medium text-ink-1 hover:text-accent-hover hover:underline break-words">{{ cm.subject }}</a>
                         <div class="text-xs text-ink-3 mt-0.5">
-                          <span class="font-medium text-ink-2" [title]="cm.authorEmail">{{ cm.authorName }}</span>
+                          <span class="font-medium text-ink-2" data-testid="commit-author">{{ personLabel(cm.authorName, cm.authorEmail) }}</span>
                           committed {{ cm.committedAt | date:'medium' }}
                         </div>
                       </div>
-                      <code class="shrink-0 font-mono text-[11px] px-2 py-0.5 rounded-sm bg-surface-chip text-ink-2 border border-line-soft"
-                            [title]="cm.sha">{{ cm.shortSha }}</code>
+                      <a [routerLink]="['/r', owner(), repoName(), 'code', 'commit', cm.sha]" [title]="'View commit ' + cm.sha"
+                         class="shrink-0 font-mono text-[11px] px-2 py-0.5 rounded-sm bg-surface-chip text-ink-2 hover:text-accent-hover border border-line-soft">{{ cm.shortSha }}</a>
                     </li>
                   }
                 </ol>
@@ -624,7 +628,7 @@ import {
                                 @for (c of line.comments; track c.id) {
                                   <div class="p-3 rounded-md bg-white border border-line max-w-2xl">
                                     <div class="flex items-center justify-between text-[11px] text-ink-3 mb-1">
-                                      <strong class="text-ink-1">{{ c.authorEmail }}</strong>
+                                      <strong class="text-ink-1" [title]="attributedTitle({ actorEmail: c.authorEmail, name: c.authorName, onBehalfOfEmail: c.onBehalfOfEmail })">{{ attributedLabel({ actorEmail: c.authorEmail, name: c.authorName, onBehalfOfEmail: c.onBehalfOfEmail }) }}</strong>
                                       <span>Line {{ c.line }} ({{ c.side }}) • {{ c.createdAt | date:'short' }}</span>
                                     </div>
                                     <app-markdown data-testid="inline-comment-body"
@@ -683,7 +687,7 @@ import {
                 <div class="p-3.5 rounded-md bg-surface-sub border border-line-soft text-xs">
                   <div class="flex items-center justify-between text-ink-3 mb-1">
                     <div class="flex items-center space-x-2">
-                      <strong class="text-ink-1">{{ cm.authorEmail }}</strong>
+                      <strong class="text-ink-1" [title]="attributedTitle({ actorEmail: cm.authorEmail, name: cm.authorName, onBehalfOfEmail: cm.onBehalfOfEmail })">{{ attributedLabel({ actorEmail: cm.authorEmail, name: cm.authorName, onBehalfOfEmail: cm.onBehalfOfEmail }) }}</strong>
                       @if (reviewBadge(cm.body); as badge) {
                         <span class="e-pill text-[11px]"
                               [class]="badge === 'APPROVED' ? 'e-pill-ok' : (badge === 'CHANGES_REQUESTED' ? 'e-pill-err' : 'e-pill-neutral')">
@@ -720,6 +724,11 @@ import {
   `
 })
 export class PullDetailComponent implements OnInit {
+  /** GITS-32: "Name <email>" author display. */
+  readonly attributedLabel = attributedLabel;
+  readonly attributedTitle = attributedTitle;
+  readonly personLabel = personLabel;
+
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly api = inject(ApiService);

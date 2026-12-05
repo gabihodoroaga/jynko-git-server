@@ -25,6 +25,9 @@ type Config struct {
 	IAPAudience           string
 	AllowedOIDCAudiences []string
 	AllowedCORSOrigins   []string
+	// TrustedAgentEmails lists service accounts allowed to attribute MCP pull request actions to a person
+	// with `on_behalf_of` (GITS-32), e.g. the Scion agent account.
+	TrustedAgentEmails []string
 	AllowDevAuth         bool
 	DevUserEmail        string
 	UseInMemoryStore    bool
@@ -109,6 +112,7 @@ func LoadFromEnv() *Config {
 		IAPAudience:           strings.TrimSpace(getEnv("IAP_AUDIENCE", "")),
 		AllowedOIDCAudiences: getEnvCSV("ALLOWED_OIDC_AUDIENCES"),
 		AllowedCORSOrigins:   getEnvCSV("ALLOWED_CORS_ORIGINS"),
+		TrustedAgentEmails:   getEnvCSV("TRUSTED_AGENT_EMAILS"),
 		AllowDevAuth:         getEnvBool("ALLOW_DEV_AUTH", false),
 		DevUserEmail:        getEnv("DEV_USER_EMAIL", "dev@localhost"),
 		UseInMemoryStore:    getEnvBool("USE_IN_MEMORY_STORE", false),

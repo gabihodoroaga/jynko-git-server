@@ -124,8 +124,8 @@ test('repository list is compact, edge-to-edge rows without a table header', () 
 test('each repository row shows all its details and links (none hidden on small screens)', () => {
   const dash = read('./features/dashboard/dashboard.component.ts');
   const row = dash.slice(dash.indexOf('data-testid="repo-row"'), dash.indexOf('</li>'));
-  for (const re of [/repo\.owner \}\}\/\{\{ repo\.name/, /repo\.visibility/, /CSR: \{\{ repo\.csrProject/, /Write-Through/,
-    /repo\.description/, /shortBranch\(repo\.defaultBranch\)/, /repo\.defaultMergeStrategy/, /gen #\{\{ repo\.generation/, /pack\(s\)/]) {
+  for (const re of [/repo\.owner \}\}\/\{\{ repo\.name/, /<app-repo-badges \[repository\]="repo" variant="list">/,
+    /visibleRepoDescription\(repo\)/, /shortBranch\(repo\.defaultBranch\)/, /repo\.defaultMergeStrategy/, /gen #\{\{ repo\.generation/, /pack\(s\)/]) {
     assert.match(row, re);
   }
   for (const section of ['code', 'pulls', 'compare', 'settings']) {
@@ -327,6 +327,9 @@ test('GITS-24: repo pills (visibility, role, CSR mirror) share one size', () => 
   }
   const pills = src.match(/<span\b[^>]*\[class\]="badgeClass\b[^>]*>/g) ?? [];
   assert.equal(pills.length, 3, 'visibility, role and CSR mirror pills all use badgeClass');
+  assert.match(src, /\[attr\.aria-describedby\]="tooltipId"/, 'tooltip id is unique per instance (one per home page row)');
+  assert.match(src, /\[id\]="tooltipId"/);
+  assert.doesNotMatch(src, /id="csr-mirror-tooltip"/, 'no hard-coded (duplicated) tooltip id');
   assert.doesNotMatch(src, /class="e-pill\b/, 'no pill with its own ad-hoc sizing');
   assert.doesNotMatch(src, /inline-block/, 'CSR tooltip wrapper must not add inline-block line-box height');
   assert.match(src, /visibilityLabel\(\)/, 'visibility shown in sentence case');
@@ -397,4 +400,24 @@ test('GITS-31: code page parent directory row shows only ".."', () => {
   const code = read('./features/repo/code-browser/code-browser.component.ts');
   assert.doesNotMatch(code, /\(parent directory\)/);
   assert.match(code, /data-testid="code-parent-dir">\s*<td[^>]*>\.\.<\/td>/);
+});
+
+test('GITS-33: home page rows use the repo page pills; description and details each on their own line', () => {
+  const dash = read('./features/dashboard/dashboard.component.ts');
+  const row = dash.slice(dash.indexOf('data-testid="repo-row"'), dash.indexOf('</li>'));
+  const line1 = row.slice(row.indexOf('data-testid="repo-line-1"'), row.indexOf('</div>'));
+  assert.match(line1, /<app-repo-badges \[repository\]="repo" variant="list"><\/app-repo-badges>/, 'visibility + CSR mirror pills next to the name');
+  assert.doesNotMatch(line1, /description|CSR: /, 'no description or long CSR pill on the name line');
+
+  const descAt = row.indexOf('data-testid="repo-description"');
+  const detailsAt = row.indexOf('data-testid="repo-details"');
+  assert.ok(row.indexOf('data-testid="repo-line-1"') < descAt && descAt < detailsAt, 'name, then description, then details');
+  assert.match(row, /<p class="m-0 text-ink-2 break-words" data-testid="repo-description">/, 'description is a block of its own');
+  // The left column stacks its lines vertically at every width (the row itself goes side-by-side with the links on md+).
+  assert.match(row, /<div class="flex-1 min-w-0 space-y-1\.5">/);
+
+  const badges = read('./features/repo/repo-badges.component.ts');
+  assert.match(badges, /readonly variant = input<'topbar' \| 'list'>\('topbar'\)/);
+  assert.match(badges, /@if \(variant\(\) === 'topbar'\) \{\s*<span [^>]*data-testid="repo-role-badge"/, 'role pill only in the top bar');
+  assert.match(badges, /variant\(\) === 'list' \? 'inline-flex' : 'hidden sm:inline-flex'/, 'CSR mirror pill always visible in the list');
 });

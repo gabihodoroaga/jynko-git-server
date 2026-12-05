@@ -33,6 +33,18 @@ export class AuthService {
     'reviewer@example.com'
   ];
 
+  /** GITS-32: saves the display name and updates the signed-in user in place. */
+  updateDisplayName(name: string): Observable<{ email: string; name: string }> {
+    return this.api.updateMyProfile(name).pipe(
+      tap((res) => {
+        const me = this.state.user();
+        if (me && me.email === res.email) {
+          this.state.user.set({ ...me, name: res.name });
+        }
+      })
+    );
+  }
+
   loadCurrentUser(): void {
     if (this.state.devSignedOut()) {
       this.state.loading.set(false);

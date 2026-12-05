@@ -5,11 +5,13 @@ import { RouterLink } from '@angular/router';
 import { ApiService } from '../../core/services/api.service';
 import { Repository } from '../../core/models/api.models';
 import { YokoIconComponent } from '../../shared/ui/yoko-icon.component';
+import { RepoBadgesComponent } from '../repo/repo-badges.component';
+import { visibleRepoDescription } from '../../shared/utils/repo-header';
 
 @Component({
   selector: 'app-dashboard',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink, YokoIconComponent],
+  imports: [CommonModule, FormsModule, RouterLink, YokoIconComponent, RepoBadgesComponent],
   template: `
     <div class="w-full bg-white">
       <!-- GITS-15: toolbar holds only the search box, the visibility filter and the New menu -->
@@ -98,28 +100,22 @@ import { YokoIconComponent } from '../../shared/ui/yoko-icon.component';
           @for (repo of filteredRepos(); track repo.id) {
             <li class="w-full flex flex-col md:flex-row md:items-center gap-x-4 gap-y-2 px-3 py-3 text-xs hover:bg-surface-sub transition" data-testid="repo-row">
               <div class="flex-1 min-w-0 space-y-1.5">
-                <!-- Line 1: name, badges and description -->
+                <!-- Line 1: name + the same visibility / "CSR mirror" pills as the repo page top bar (GITS-33) -->
                 <div class="flex items-center flex-wrap gap-x-2 gap-y-1 min-w-0" data-testid="repo-line-1">
                   <a [routerLink]="['/r', repo.owner, repo.name]"
                      class="text-sm font-semibold tracking-[-0.025em] text-accent-hover hover:underline break-all">
                     {{ repo.owner }}/{{ repo.name }}
                   </a>
-                  <span class="e-pill text-[11px] shrink-0"
-                        [class]="repo.visibility === 'internal' ? 'e-pill-accent' : 'e-pill-neutral'">
-                    {{ repo.visibility }}
-                  </span>
-                  @if (repo.csrRepoName) {
-                    <span class="e-pill e-pill-warn text-[11px] truncate max-w-full">
-                      CSR: {{ repo.csrProject }}/{{ repo.csrRepoName }}
-                      @if (repo.csrWriteThroughMirror) { (Write-Through) }
-                    </span>
-                  }
-                  @if (repo.description) {
-                    <span class="text-ink-2 break-words min-w-0">{{ repo.description }}</span>
-                  }
+                  <app-repo-badges [repository]="repo" variant="list"></app-repo-badges>
                 </div>
 
-                <!-- Line 2: details -->
+                <!-- Description: always on its own line (GITS-33); the auto-generated CSR import text is
+                     left out like on the repo page, its details are in the "CSR mirror" tooltip -->
+                @if (visibleRepoDescription(repo); as description) {
+                  <p class="m-0 text-ink-2 break-words" data-testid="repo-description">{{ description }}</p>
+                }
+
+                <!-- Details: always on their own line (GITS-33) -->
                 <div class="flex items-center flex-wrap gap-x-3.5 gap-y-0.5 text-ink-3" data-testid="repo-details">
                   <span>Default: <strong class="font-mono font-semibold text-ink-1">{{ shortBranch(repo.defaultBranch) }}</strong></span>
                   <span>Strategy: <strong class="font-mono font-semibold text-ink-1">{{ repo.defaultMergeStrategy }}</strong></span>
@@ -155,6 +151,8 @@ export class DashboardComponent implements OnInit {
   /** "New" dropdown (create / CSR Migration Hub), moved from the top bar in GITS-15. */
   readonly newMenuOpen = signal<boolean>(false);
   @ViewChild('newMenuTrigger') private newMenuTriggerRef?: ElementRef<HTMLButtonElement>;
+
+  readonly visibleRepoDescription = visibleRepoDescription;
 
   readonly repos = signal<Repository[]>([]);
   readonly loading = signal<boolean>(true);
