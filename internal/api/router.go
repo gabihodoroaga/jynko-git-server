@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/gabihodoroaga/jynko-git-server/internal/auth"
+	"github.com/gabihodoroaga/jynko-git-server/internal/cloudbuild"
 	"github.com/gabihodoroaga/jynko-git-server/internal/csr"
 	"github.com/gabihodoroaga/jynko-git-server/internal/gitserver"
 	"github.com/gabihodoroaga/jynko-git-server/internal/governance"
@@ -67,6 +68,7 @@ type RouterConfig struct {
 	SyncMgr            *store.SyncManager
 	PRSvc              *pr.Service
 	CSRSvc             *csr.Service
+	CloudBuildSvc      *cloudbuild.Service
 	GovEngine          *governance.Engine
 	Authn              *auth.Authenticator
 	GitHandler         http.Handler
@@ -342,6 +344,11 @@ func (s *Server) registerRoutes() {
 		v1.POST("/csr/import", s.handleImportCSRRepo)
 		v1.PUT("/repos/:owner/:repo/csr", s.handleConfigureCSRMirror)
 		v1.POST("/repos/:owner/:repo/csr/sync", s.handleSyncCSRMirrorNow)
+
+		// Cloud Build Integration (for non-CSR-mirror repositories)
+		v1.GET("/repos/:owner/:repo/cloudbuild", s.handleGetCloudBuild)
+		v1.PUT("/repos/:owner/:repo/cloudbuild", s.handleConfigureCloudBuild)
+		v1.POST("/repos/:owner/:repo/cloudbuild/trigger", s.handleTriggerCloudBuild)
 	}
 
 	// Serve Angular SPA static bundle & client-side route fallback to index.html
@@ -1761,6 +1768,66 @@ func (s *Server) handleSyncCSRMirrorNow(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, updated)
+}
+
+func (s *Server) handleGetCloudBuild(c *gin.Context) {
+	repo, _, _, ok := s.checkAccess(c, store.RoleRead)
+	if !ok {
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"cloudBuildEnabled":         repo.CloudBuildEnabled,
+		"cloudBuildRegion":          repo.CloudBuildRegion,
+		"cloudBuildBranchRegex":     repo.CloudBuildBranchRegex,
+		"cloudBuildConfigPath":      repo.CloudBuildConfigPath,
+		"cloudBuildServiceAccount":  repo.CloudBuildServiceAccount,
+		"cloudBuildLastTriggeredAt": repo.CloudBuildLastTriggeredAt,
+		"cloudBuildLastBuildId":     repo.CloudBuildLastBuildID,
+		"cloudBuildLastStatus":      repo.CloudBuildLastStatus,
+	})
+}
+
+func (s *Server) handleConfigureCloudBuild(c *gin.Context) {
+	_, repoID, _, ok := s.checkAccess(c, store.RoleAdmin)
+	if !ok {
+		return
+	}
+	if s.cfg.CloudBuildSvc == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Cloud Build integration is not configured"})
+		return
+	}
+	var req cloudbuild.ConfigureRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	updated, err := s.cfg.CloudBuildSvc.Configure(c.Request.Context(), repoID, req)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, updated)
+}
+
+func (s *Server) handleTriggerCloudBuild(c *gin.Context) {
+	_, repoID, email, ok := s.checkAccess(c, store.RoleWrite)
+	if !ok {
+		return
+	}
+	if s.cfg.CloudBuildSvc == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Cloud Build integration is not configured"})
+		return
+	}
+	var req struct {
+		Branch string `json:"branch"`
+	}
+	_ = c.ShouldBindJSON(&req)
+	buildID, err := s.cfg.CloudBuildSvc.TriggerBranch(c.Request.Context(), repoID, req.Branch, email)
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"buildId": buildID})
 }
 
 func (s *Server) listBranchItems(ctx context.Context, repoID, defaultBranch string) []BranchItem {

@@ -328,6 +328,62 @@ import { YokoIconComponent } from '../../../shared/ui/yoko-icon.component';
             </div>
           </form>
         </div>
+
+        <!-- Cloud Build (Non-CSR Repositories) -->
+        <div class="px-3 py-4">
+          <div class="flex items-center justify-between mb-3">
+            <div>
+              <h2 class="text-sm font-semibold text-ink-1">Cloud Build on push</h2>
+              <p class="text-xs text-ink-2">
+                Trigger Google Cloud Build directly on branch pushes using IAP-authenticated clone.
+              </p>
+            </div>
+            @if (r.cloudBuildLastStatus) {
+              <span class="e-pill e-pill-accent text-[11px]">
+                {{ r.cloudBuildLastStatus }}@if (r.cloudBuildLastBuildId) { ({{ r.cloudBuildLastBuildId }}) }
+              </span>
+            }
+          </div>
+          <form (ngSubmit)="saveCloudBuild()" class="space-y-3 text-xs">
+            <label class="flex items-center space-x-2 text-ink-2">
+              <input type="checkbox" name="cbEnabled" [(ngModel)]="r.cloudBuildEnabled" />
+              <span>Enable Cloud Build trigger on branch push</span>
+            </label>
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block font-medium text-ink-1 mb-1">Region</label>
+                <input type="text" name="cbRegion" [(ngModel)]="r.cloudBuildRegion" placeholder="europe-west3"
+                       class="e-input text-xs" />
+              </div>
+              <div>
+                <label class="block font-medium text-ink-1 mb-1">Config path</label>
+                <input type="text" name="cbConfig" [(ngModel)]="r.cloudBuildConfigPath" placeholder="cloudbuild.yaml"
+                       class="e-input font-mono text-xs" />
+              </div>
+              <div>
+                <label class="block font-medium text-ink-1 mb-1">Branch regex (optional)</label>
+                <input type="text" name="cbBranchRegex" [(ngModel)]="r.cloudBuildBranchRegex" placeholder="^(main|feat/.*)$"
+                       class="e-input font-mono text-xs" />
+              </div>
+              <div>
+                <label class="block font-medium text-ink-1 mb-1">Service account (optional)</label>
+                <input type="text" name="cbSA" [(ngModel)]="r.cloudBuildServiceAccount" placeholder="jynko-git-build@project.iam.gserviceaccount.com"
+                       class="e-input font-mono text-xs" />
+              </div>
+            </div>
+            <div class="flex items-center space-x-2">
+              <button type="submit" class="e-btn e-btn-primary text-xs">
+                Save Cloud Build config
+              </button>
+              @if (r.cloudBuildEnabled) {
+                <button type="button" (click)="triggerCloudBuildNow()" class="e-btn e-btn-outline text-xs">
+                  <app-yoko-icon name="repeat" [size]="16"></app-yoko-icon>
+                  <span>Run build now</span>
+                </button>
+              }
+            </div>
+          </form>
+        </div>
       </div>
     }
   `
@@ -648,6 +704,39 @@ export class RepoSettingsComponent implements OnInit {
         this.flashStatus('CSR mirror synchronized.');
       },
       error: (err) => this.errorBanner.set(err?.error?.error || 'CSR sync failed')
+    });
+  }
+
+  saveCloudBuild(): void {
+    const r = this.repo();
+    if (!r) {
+      return;
+    }
+    this.api
+      .configureCloudBuild(this.owner(), this.repoName(), {
+        cloudBuildEnabled: !!r.cloudBuildEnabled,
+        cloudBuildRegion: r.cloudBuildRegion || '',
+        cloudBuildBranchRegex: r.cloudBuildBranchRegex || '',
+        cloudBuildConfigPath: r.cloudBuildConfigPath || '',
+        cloudBuildServiceAccount: r.cloudBuildServiceAccount || ''
+      })
+      .subscribe({
+        next: (updated) => {
+          this.repo.set(updated);
+          this.ctx.loadRepository(this.owner(), this.repoName());
+          this.flashStatus('Cloud Build trigger settings updated.');
+        },
+        error: (err) => this.errorBanner.set(err?.error?.error || 'Failed to configure Cloud Build')
+      });
+  }
+
+  triggerCloudBuildNow(): void {
+    this.api.triggerCloudBuild(this.owner(), this.repoName()).subscribe({
+      next: (res) => {
+        this.flashStatus(`Cloud Build triggered (${res.buildId || 'submitted'}).`);
+        this.loadSettings();
+      },
+      error: (err) => this.errorBanner.set(err?.error?.error || 'Failed to trigger Cloud Build')
     });
   }
 }

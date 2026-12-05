@@ -12,6 +12,7 @@ import (
 
 	"github.com/gabihodoroaga/jynko-git-server/internal/api"
 	"github.com/gabihodoroaga/jynko-git-server/internal/auth"
+	"github.com/gabihodoroaga/jynko-git-server/internal/cloudbuild"
 	"github.com/gabihodoroaga/jynko-git-server/internal/config"
 	"github.com/gabihodoroaga/jynko-git-server/internal/csr"
 	"github.com/gabihodoroaga/jynko-git-server/internal/gitserver"
@@ -155,6 +156,13 @@ func main() {
 	govEngine := governance.NewEngine(metaStore, nil)
 	csrSvc := csr.NewService(metaStore, syncMgr, nil, nil)
 	prSvc := pr.NewService(metaStore, syncMgr, govEngine)
+	cloudBuildSvc := cloudbuild.NewService(metaStore, syncMgr, cloudbuild.Options{
+		GCPProjectID:          cfg.GCPProjectID,
+		DefaultRegion:         cfg.CloudBuildRegion,
+		DefaultServiceAccount: cfg.CloudBuildServiceAccount,
+		BaseURL:               cfg.CloudBuildBaseURL,
+		IAPAudience:           cfg.CloudBuildIAPAudience,
+	}, nil)
 
 	gitHandler, err := gitserver.NewHTTPHandler(metaStore, syncMgr, authn, cfg.TmpReposDir)
 	if err != nil {
@@ -168,6 +176,7 @@ func main() {
 		bgCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		prSvc.SyncOpenPullRequestsOnPush(bgCtx, repo.ID, repoDir, pusherEmail, updates)
+		cloudBuildSvc.HandlePostReceive(bgCtx, repo, repoDir, pusherEmail, updates)
 		govEngine.DispatchWebhooksAsync(repo.ID, "push", pusherEmail, map[string]any{
 			"repository": repo,
 			"pusher":     pusherEmail,
@@ -184,6 +193,7 @@ func main() {
 		SyncMgr:            syncMgr,
 		PRSvc:              prSvc,
 		CSRSvc:             csrSvc,
+		CloudBuildSvc:      cloudBuildSvc,
 		GovEngine:          govEngine,
 		Authn:              authn,
 		GitHandler:         gitHandler,
