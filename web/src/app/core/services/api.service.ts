@@ -304,4 +304,24 @@ export class ApiService {
       {}
     );
   }
+
+  configureCloudBuild(owner: string, repo: string, payload: {
+    cloudBuildEnabled: boolean;
+    cloudBuildRegion: string;
+    cloudBuildBranchRegex: string;
+    cloudBuildConfigPath: string;
+    cloudBuildServiceAccount: string;
+  }): Observable<Repository> {
+    return this.http.put<Repository>(
+      `${this.baseUrl}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/cloudbuild`,
+      payload
+    );
+  }
+
+  triggerCloudBuild(owner: string, repo: string, branch = ''): Observable<{ buildId: string }> {
+    return this.http.post<{ buildId: string }>(
+      `${this.baseUrl}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/cloudbuild/trigger`,
+      { branch }
+    );
+  }
 }

@@ -619,3 +619,51 @@ Add `jynko` to your IDE's MCP configuration (`mcp_config.json`):
 | **Ingress Mode** | Default / All | `internal-and-cloud-load-balancing` |
 | **IAM Command Scoping** | `--resource-type=cloud-run` | `--resource-type=backend-services` |
 | **Best For** | Internal teams, dev/staging, fast zero-cost setup | Enterprise custom domain, multi-region routing |
+
+---
+
+## 9. Cloud Build Triggers for Non-CSR Repositories (Pattern A: Direct Cloud Run IAP)
+
+For repositories hosted natively on `jynko-git-server` (without a CSR write-through mirror), `jynko-git-server` can trigger Google Cloud Build directly on branch pushes and automatically inject an IAP-authenticated `git clone` step into the build.
+
+### 9.1 Grant IAM Permissions
+
+1. **Allow `jynko-git-server` (`RUNNER_SA`) to submit Cloud Build jobs and act as `BUILDER_SA`:**
+   ```bash
+   gcloud projects add-iam-policy-binding $PROJECT_ID \
+     --member="serviceAccount:${RUNNER_SA}@${PROJECT_ID}.iam.gserviceaccount.com" \
+     --role="roles/cloudbuild.builds.editor"
+
+   gcloud iam service-accounts add-iam-policy-binding \
+     "${BUILDER_SA}@${PROJECT_ID}.iam.gserviceaccount.com" \
+     --member="serviceAccount:${RUNNER_SA}@${PROJECT_ID}.iam.gserviceaccount.com" \
+     --role="roles/iam.serviceAccountUser"
+   ```
+
+2. **Allow Cloud Build (`BUILDER_SA`) to pass Direct Cloud Run IAP (Pattern A):**
+   ```bash
+   gcloud beta iap web add-iam-policy-binding \
+     --member="serviceAccount:${BUILDER_SA}@${PROJECT_ID}.iam.gserviceaccount.com" \
+     --role="roles/iap.httpsResourceAccessor" \
+     --resource-type=cloud-run \
+     --service=${SERVICE_NAME} \
+     --region=${REGION}
+   ```
+
+### 9.2 Configure Cloud Run Environment Variables
+
+Set `CLOUDBUILD_BASE_URL` to your Cloud Run service URL (for Pattern A, this is also used as the OIDC token audience by default):
+```bash
+export SERVICE_URL=$(gcloud run services describe $SERVICE_NAME --region=$REGION --format='value(status.url)')
+
+gcloud run services update $SERVICE_NAME \
+  --region=$REGION \
+  --update-env-vars="CLOUDBUILD_REGION=${REGION},CLOUDBUILD_SERVICE_ACCOUNT=${BUILDER_SA}@${PROJECT_ID}.iam.gserviceaccount.com,CLOUDBUILD_BASE_URL=${SERVICE_URL}"
+```
+
+### 9.3 Enable on a Repository
+
+1. Add a `cloudbuild.yaml` to your repository.
+2. Open **Settings → Cloud Build on push** in the repository UI (or call `PUT /api/v1/repos/:owner/:repo/cloudbuild`), enable it, and save.
+3. Push any matching branch — `jynko-git-server` reads `cloudbuild.yaml` at the pushed commit, prepends an IAP-authenticated `jynko-clone` step using the GCE metadata server OIDC token, and submits the build to Cloud Build.
+

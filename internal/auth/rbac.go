@@ -53,6 +53,11 @@ func EffectiveRepoRole(ctx context.Context, meta store.MetadataStore, repo *stor
 	if repo.Visibility == store.VisibilityInternal && RoleRank(assignedRole) < RoleRank(store.RoleRead) {
 		assignedRole = store.RoleRead
 	}
+	if repo.CloudBuildEnabled && repo.CloudBuildServiceAccount != "" &&
+		strings.EqualFold(email, strings.TrimSpace(repo.CloudBuildServiceAccount)) &&
+		RoleRank(assignedRole) < RoleRank(store.RoleRead) {
+		assignedRole = store.RoleRead
+	}
 	return assignedRole, nil
 }
 

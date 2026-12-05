@@ -31,8 +31,12 @@ type Config struct {
 	LocalGCSDir         string
 	LocalMetadataFile   string
 	SPADistDir          string
-	LogLevel            string
-	EnableTracing       bool
+	LogLevel                 string
+	EnableTracing            bool
+	CloudBuildRegion         string
+	CloudBuildServiceAccount string
+	CloudBuildBaseURL        string
+	CloudBuildIAPAudience    string
 }
 
 // NormalizeEnvPrefix maps common environment names ("development", "staging", "production", "prod")
@@ -111,8 +115,12 @@ func LoadFromEnv() *Config {
 		LocalGCSDir:         localGCSDir,
 		LocalMetadataFile:   getEnv("LOCAL_METADATA_FILE", localGCSDir+"/metadata.json"),
 		SPADistDir:          getEnv("SPA_DIST_DIR", "./web/dist/web/browser"),
-		LogLevel:            getEnv("LOG_LEVEL", "INFO"),
-		EnableTracing:       getEnvBool("ENABLE_CLOUD_TRACE", false),
+		LogLevel:                 getEnv("LOG_LEVEL", "INFO"),
+		EnableTracing:            getEnvBool("ENABLE_CLOUD_TRACE", false),
+		CloudBuildRegion:         strings.TrimSpace(getEnv("CLOUDBUILD_REGION", "europe-west3")),
+		CloudBuildServiceAccount: strings.TrimSpace(getEnv("CLOUDBUILD_SERVICE_ACCOUNT", "")),
+		CloudBuildBaseURL:        strings.TrimRight(strings.TrimSpace(getEnv("CLOUDBUILD_BASE_URL", "")), "/"),
+		CloudBuildIAPAudience:    strings.TrimSpace(getEnv("CLOUDBUILD_IAP_AUDIENCE", "")),
 	}
 	if cfg.GCPProjectID == "" {
 		cfg.UseInMemoryStore = true

@@ -39,6 +39,14 @@ export interface Repository {
   csrWriteThroughMirror: boolean;
   csrLastSyncedAt?: string;
   csrLastSyncStatus?: string;
+  cloudBuildEnabled?: boolean;
+  cloudBuildRegion?: string;
+  cloudBuildBranchRegex?: string;
+  cloudBuildConfigPath?: string;
+  cloudBuildServiceAccount?: string;
+  cloudBuildLastTriggeredAt?: string;
+  cloudBuildLastBuildId?: string;
+  cloudBuildLastStatus?: string;
   createdAt: string;
   updatedAt: string;
 }

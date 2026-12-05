@@ -61,8 +61,16 @@ type Repository struct {
 	CSRProject             string    `firestore:"csrProject,omitempty" json:"csrProject,omitempty"`
 	CSRRepoName            string    `firestore:"csrRepoName,omitempty" json:"csrRepoName,omitempty"`
 	CSRWriteThroughMirror  bool      `firestore:"csrWriteThroughMirror" json:"csrWriteThroughMirror"`
-	CSRLastSyncedAt        time.Time `firestore:"csrLastSyncedAt,omitempty" json:"csrLastSyncedAt,omitempty"`
-	CSRLastSyncStatus      string    `firestore:"csrLastSyncStatus,omitempty" json:"csrLastSyncStatus,omitempty"`
+	CSRLastSyncedAt           time.Time `firestore:"csrLastSyncedAt,omitempty" json:"csrLastSyncedAt,omitempty"`
+	CSRLastSyncStatus         string    `firestore:"csrLastSyncStatus,omitempty" json:"csrLastSyncStatus,omitempty"`
+	CloudBuildEnabled         bool      `firestore:"cloudBuildEnabled" json:"cloudBuildEnabled"`
+	CloudBuildRegion          string    `firestore:"cloudBuildRegion,omitempty" json:"cloudBuildRegion,omitempty"`
+	CloudBuildBranchRegex     string    `firestore:"cloudBuildBranchRegex,omitempty" json:"cloudBuildBranchRegex,omitempty"`
+	CloudBuildConfigPath      string    `firestore:"cloudBuildConfigPath,omitempty" json:"cloudBuildConfigPath,omitempty"`
+	CloudBuildServiceAccount  string    `firestore:"cloudBuildServiceAccount,omitempty" json:"cloudBuildServiceAccount,omitempty"`
+	CloudBuildLastTriggeredAt time.Time `firestore:"cloudBuildLastTriggeredAt,omitempty" json:"cloudBuildLastTriggeredAt,omitempty"`
+	CloudBuildLastBuildID     string    `firestore:"cloudBuildLastBuildId,omitempty" json:"cloudBuildLastBuildId,omitempty"`
+	CloudBuildLastStatus      string    `firestore:"cloudBuildLastStatus,omitempty" json:"cloudBuildLastStatus,omitempty"`
 	LockHolder             string    `firestore:"lockHolder,omitempty" json:"lockHolder,omitempty"`
 	LockExpiresAt          time.Time `firestore:"lockExpiresAt,omitempty" json:"lockExpiresAt,omitempty"`
 	CreatedAt              time.Time `firestore:"createdAt" json:"createdAt"`
