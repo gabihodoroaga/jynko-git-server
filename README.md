@@ -1,21 +1,29 @@
-# jynko Git Server (`github.com/gabihodoroaga/jynko-git-server`)
+# Jynko Git Server (`jynko-git-server`)
 
-A cloud-native, serverless Git server, Pull Request & Code Review platform, Cloud Source Repositories (CSR) migration/write-through mirror hub, and built-in Model Context Protocol (`/mcp`) server designed for **Google Cloud Run**.
+A cloud-native Git server with pull requests, code review, Cloud Source Repositories (CSR) migration and mirroring, and a built-in Model Context Protocol (`/mcp`) server for AI agents. It runs as a single container on **Google Cloud Run** or **Google Kubernetes Engine (GKE)**, with Git data in Cloud Storage and metadata in Firestore.
 
 ---
 
-## Architecture Highlights
+## Main Features
 
-- **Backend (`cmd/server`, `internal/api`):** Golang **Gin** REST API (`/api/v1/*`), Smart HTTP Git transport (`/git/<owner>/<repo>.git`), and Streamable HTTP MCP server (`/mcp`).
-- **Frontend (`web/`):** Responsive **Angular 19** Single-Page Application (Standalone Components + Signals + Tailwind CSS clean white theme).
-- **Storage Engine (`internal/store`):**
-  - **Google Cloud Storage (GCS):** Stores immutable Git `.pack` and `.idx` files (`repos/<repoId>/packs/`), hydrated on demand into Cloud Run's in-memory `/tmp` (`tmpfs`) without GCS FUSE.
-  - **Cloud Firestore:** Stores atomic branch/tag references, distributed write leases, pull requests, inline diff comments, reviews, collaborators, branch protections, and webhooks under environment-prefixed root collections:
-    - Development: `jg-dev-repositories`
-    - Staging: `jg-stg-repositories`
-    - Production: `jg-prd-repositories`
-  - **Local Disk Persistence:** In local development mode, state is atomically persisted to `/tmp/git-cloud-gcs/metadata.json` (`NewFileBackedMemoryStore`) so repositories, branches, and PRs survive server restarts.
-- **Structured Logging (`internal/logging`):** Built on Go's `log/slog` (`slog.NewJSONHandler`) with native Google Cloud Logging fields (`severity`, `message`, `timestamp`, `httpRequest`, `logging.googleapis.com/sourceLocation`, `logging.googleapis.com/trace`).
+- **Git hosting over Smart HTTP:** clone, fetch and push at `/git/<owner>/<repo>.git`. Packfiles are stored in Google Cloud Storage and loaded on demand into a local `/tmp` cache, with distributed write leases so several instances can serve the same repository safely.
+- **Repositories & access control:** internal and private repositories, collaborators with read / write / admin roles, and Google Identity-Aware Proxy (IAP) or OIDC bearer-token sign-in.
+- **Code browser:** browse files by branch or tag, view commit history, and open any commit to see its full diff (file tree or list on the left, diff on the right).
+- **Pull requests & code review:** compare branches, open PRs, inline diff comments, reviews (approve / request changes), viewed-file tracking, and merge or squash merges with optional source branch deletion.
+- **Branch protection & governance:** protected branches (no force-push or deletion), `CODEOWNERS` approval checks, built-in push policies (branch name and commit message rules, max file size, secret scanning), signed HTTP pre-receive hooks, and HMAC-signed webhooks.
+- **Cloud Source Repositories:** import existing CSR repositories and keep an optional write-through mirror in sync.
+- **Cloud Build integration:** see and trigger Cloud Build runs for a repository.
+- **MCP server for AI agents (`/mcp`):** tools to list repositories, branches and files, read files, compare branches, and create, comment on, review and merge pull requests. Trusted agents can act on behalf of a person, so actions are shown under that person's name.
+- **`jynko` CLI:** Google sign-in (`jynko login`), an auto-refreshing Git remote helper (`git-remote-jynko`) and credential helper, and an MCP stdio proxy (`jynko mcp`) for AI IDEs and agents. It also works with GCE/GKE Workload Identity, without a browser login.
+- **Web UI:** responsive Angular single-page app served by the same container.
+- **Cloud-ready operations:** structured JSON logs with Google Cloud Logging fields, request tracing, `/healthz`, and a local file-backed mode for development.
+
+---
+
+## Deployment Targets
+
+- **Google Cloud Run (recommended):** serverless, scales to zero, and can be protected with Cloud Run's native IAP or an HTTPS load balancer with IAP. See [Deploying to Google Cloud Run](#deploying-to-google-cloud-run) and [`docs/GCP_DEPLOYMENT_AND_IAP_GUIDE.md`](docs/GCP_DEPLOYMENT_AND_IAP_GUIDE.md).
+- **Google Kubernetes Engine (GKE):** the same container image runs as a regular Deployment. See [Running on GKE](#running-on-google-kubernetes-engine-gke).
 
 ---
 
@@ -92,3 +100,15 @@ chmod +x scripts/deploy-cloudrun.sh
 gcloud builds submit --config=cloudbuild.yaml \
   --substitutions=_ENV_PREFIX=dev,_GCS_BUCKET=my-git-packs-dev,_REGION=europe-west3,_DESKTOP_CLIENT_ID=$DESKTOP_CLIENT_ID,_DESKTOP_CLIENT_SECRET=$DESKTOP_CLIENT_SECRET
 ```
+
+---
+
+## Running on Google Kubernetes Engine (GKE)
+
+The container built from the `Dockerfile` can also run on GKE. There is no Kubernetes manifest in this repository yet; a typical setup is:
+
+- **Image:** build and push the image to Artifact Registry (for example with `cloudbuild.yaml`) and run it as a `Deployment` listening on `PORT=8080`, with a `Service` in front of it.
+- **Identity:** use GKE Workload Identity, binding the Kubernetes service account to a Google service account with the same Firestore, GCS and (optional) CSR roles as the Cloud Run runtime account.
+- **Configuration:** set `GCP_PROJECT_ID`, `GCS_BUCKET`, `ENV_PREFIX` and the other variables from the table above as container environment variables. Never set `ALLOW_DEV_AUTH` on GKE.
+- **Sign-in:** expose the service through a GKE Ingress or Gateway with IAP enabled on the backend service, and set `IAP_AUDIENCE` to `/projects/<num>/global/backendServices/<id>`.
+- **Local cache:** mount an `emptyDir` (optionally `medium: Memory`) for `TMP_REPOS_DIR` and size `MAX_TMP_CACHE_MB` to fit it.
