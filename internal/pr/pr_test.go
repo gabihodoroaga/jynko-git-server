@@ -619,3 +619,91 @@ func TestMergeDoesNotDeleteProtectedSourceBranch(t *testing.T) {
 		t.Fatalf("unprotected source branch feature/x should have been auto-deleted; refs=%v", refs)
 	}
 }
+
+func TestPRMergeReadiness_RequirePassingBuild(t *testing.T) {
+	ctx := context.Background()
+	meta := store.NewMemoryStore()
+	obj, err := store.NewLocalObjectStorage(t.TempDir())
+	if err != nil {
+		t.Fatalf("NewLocalObjectStorage: %v", err)
+	}
+	syncMgr, err := store.NewSyncManager(meta, obj, t.TempDir(), 512, 50, 30*time.Second)
+	if err != nil {
+		t.Fatalf("NewSyncManager: %v", err)
+	}
+	govEngine := governance.NewEngine(meta, nil)
+	prSvc := NewService(meta, syncMgr, govEngine)
+
+	repoID := store.RepoID("acme", "build-gate")
+	repo := &store.Repository{
+		Owner:                "acme",
+		Name:                 "build-gate",
+		OwnerEmail:           "owner@company.com",
+		Visibility:           store.VisibilityPrivate,
+		DefaultBranch:        "refs/heads/main",
+		AllowMergeCommit:     true,
+		DefaultMergeStrategy: store.MergeStrategyMerge,
+	}
+	if err := meta.CreateRepository(ctx, repo); err != nil {
+		t.Fatalf("CreateRepository: %v", err)
+	}
+	if _, err := syncMgr.WithWriteLockAndFlush(ctx, repoID, "owner@company.com", func(repoDir string, _ *store.Repository) error {
+		commitFilesToBareRepo(t, repoDir, "main", map[string]string{"README.md": "v1\n"}, "init")
+		commitFilesToBareRepo(t, repoDir, "feature/x", map[string]string{"x.txt": "x\n"}, "feature change")
+		return nil
+	}); err != nil {
+		t.Fatalf("seed repo: %v", err)
+	}
+	if err := meta.UpsertBranchProtection(ctx, repoID, &store.BranchProtection{
+		ID:                  "main-rule",
+		Pattern:             "main",
+		RequirePassingBuild: true,
+	}); err != nil {
+		t.Fatalf("UpsertBranchProtection: %v", err)
+	}
+
+	created, err := prSvc.CreatePullRequest(ctx, CreatePRInput{
+		RepoID: repoID, AuthorEmail: "owner@company.com", Title: "feat: gated",
+		SourceBranch: "feature/x", TargetBranch: "main",
+	})
+	if err != nil {
+		t.Fatalf("CreatePullRequest: %v", err)
+	}
+
+	// 1. No build yet -> blocked
+	details, err := prSvc.GetPullRequestDetails(ctx, repoID, created.Number)
+	if err != nil {
+		t.Fatalf("GetPullRequestDetails: %v", err)
+	}
+	if details.Readiness.CanMerge || details.Readiness.BuildSatisfied {
+		t.Fatalf("expected PR to be blocked without passing build, got %+v", details.Readiness)
+	}
+
+	// 2. Build FAILURE -> still blocked
+	_ = meta.UpsertBuildRun(ctx, repoID, &store.BuildRun{
+		ID:        "b-fail",
+		CommitSHA: created.HeadSHA,
+		Branch:    "feature/x",
+		Status:    store.BuildStatusFailure,
+		LogURL:    "https://console.cloud.google.com/b-fail",
+		CreatedAt: time.Now().UTC(),
+	})
+	details, _ = prSvc.GetPullRequestDetails(ctx, repoID, created.Number)
+	if details.Readiness.CanMerge || details.Readiness.BuildStatus != store.BuildStatusFailure {
+		t.Fatalf("expected PR blocked on FAILURE, got %+v", details.Readiness)
+	}
+
+	// 3. Newer build SUCCESS -> mergeable
+	_ = meta.UpsertBuildRun(ctx, repoID, &store.BuildRun{
+		ID:        "b-pass",
+		CommitSHA: created.HeadSHA,
+		Branch:    "feature/x",
+		Status:    store.BuildStatusSuccess,
+		LogURL:    "https://console.cloud.google.com/b-pass",
+		CreatedAt: time.Now().UTC().Add(time.Second),
+	})
+	details, _ = prSvc.GetPullRequestDetails(ctx, repoID, created.Number)
+	if !details.Readiness.CanMerge || !details.Readiness.BuildSatisfied {
+		t.Fatalf("expected PR mergeable after SUCCESS build, got %+v", details.Readiness)
+	}
+}

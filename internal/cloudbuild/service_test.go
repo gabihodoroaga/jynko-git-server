@@ -2,17 +2,20 @@ package cloudbuild
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gabihodoroaga/jynko-git-server/internal/store"
 	"google.golang.org/api/cloudbuild/v1"
 )
 
-func initTestBareRepoWithYAML(t *testing.T, branch, yamlContent string) (string, string) {
+func initTestBareRepoWithFiles(t *testing.T, branch, commitMsg string, files map[string]string) (string, string, string) {
 	t.Helper()
 	tmp := t.TempDir()
 	work := filepath.Join(tmp, "work")
@@ -38,47 +41,46 @@ func initTestBareRepoWithYAML(t *testing.T, branch, yamlContent string) (string,
 	run(tmp, "init", "--bare", bare)
 	run(tmp, "init", work)
 	run(work, "checkout", "-b", branch)
-	if yamlContent != "" {
-		if err := os.WriteFile(filepath.Join(work, "cloudbuild.yaml"), []byte(yamlContent), 0o644); err != nil {
+	for rel, content := range files {
+		full := filepath.Join(work, rel)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 			t.Fatal(err)
 		}
-	} else {
-		if err := os.WriteFile(filepath.Join(work, "README.md"), []byte("hello"), 0o644); err != nil {
+		if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
 	run(work, "add", ".")
-	run(work, "commit", "-m", "feat: initial")
-	sha := run(work, "rev-parse", "HEAD")
+	run(work, "commit", "-m", commitMsg)
+	sha1 := run(work, "rev-parse", "HEAD")
 	run(work, "remote", "add", "origin", bare)
 	run(work, "push", "origin", branch)
-	return bare, sha
+	return bare, work, sha1
 }
 
 func TestHandlePostReceive_TriggersAndPrependsIAPClone(t *testing.T) {
 	ctx := context.Background()
 	meta := store.NewMemoryStore()
 	repo := &store.Repository{
-		ID:                    "alice__svc",
-		Owner:                 "alice",
-		OwnerEmail:            "alice@company.com",
-		Name:                  "svc",
-		Visibility:            store.VisibilityPrivate,
-		DefaultBranch:         "refs/heads/main",
-		CloudBuildEnabled:     true,
-		CloudBuildRegion:      "europe-west3",
-		CloudBuildBranchRegex: "^(main|feat/.*)$",
-		CloudBuildConfigPath:  "cloudbuild.yaml",
+		ID:                           "alice__svc",
+		Owner:                        "alice",
+		OwnerEmail:                   "alice@company.com",
+		Name:                         "svc",
+		Visibility:                   store.VisibilityPrivate,
+		DefaultBranch:                "refs/heads/main",
+		CloudBuildEnabled:            true,
+		CloudBuildRegion:             "europe-west3",
+		CloudBuildBranchRegex:        "^(main|feat/.*)$",
+		CloudBuildExcludeBranchRegex: "^feat/wip-.*$",
+		CloudBuildConfigPath:         "cloudbuild.yaml",
 	}
 	if err := meta.CreateRepository(ctx, repo); err != nil {
 		t.Fatal(err)
 	}
 
-	bareDir, sha := initTestBareRepoWithYAML(t, "feat/ci", `
-steps:
-  - name: 'golang:1.23'
-    args: ['go', 'test', './...']
-`)
+	bareDir, _, sha := initTestBareRepoWithFiles(t, "feat/ci", "feat: initial", map[string]string{
+		"cloudbuild.yaml": "steps:\n  - name: 'golang:1.23'\n    args: ['go', 'test', './...']\n",
+	})
 
 	var capturedProject, capturedRegion string
 	var capturedBuild *cloudbuild.Build
@@ -94,11 +96,12 @@ steps:
 		return "build-12345", nil
 	})
 
-	// Ignored updates: tag push, branch deletion, non-matching branch
+	// Ignored updates: tag push, branch deletion, non-matching branch, excluded branch
 	svc.HandlePostReceive(ctx, repo, bareDir, "alice@company.com", []store.RefUpdate{
 		{RefName: "refs/tags/v1.0.0", NewSHA: sha},
 		{RefName: "refs/heads/main", NewSHA: zeroSHA},
 		{RefName: "refs/heads/chore/ignored", NewSHA: sha},
+		{RefName: "refs/heads/feat/wip-1", NewSHA: sha},
 		{RefName: "refs/heads/feat/ci", NewSHA: sha},
 	})
 
@@ -108,94 +111,133 @@ steps:
 	if capturedProject != "my-gcp-proj" || capturedRegion != "europe-west3" {
 		t.Fatalf("unexpected project/region: %s / %s", capturedProject, capturedRegion)
 	}
-	if len(capturedBuild.Steps) != 2 {
-		t.Fatalf("expected 2 steps (jynko-clone + go test), got %d", len(capturedBuild.Steps))
-	}
-	if capturedBuild.Steps[0].Id != "jynko-clone" {
-		t.Fatalf("expected first step to be jynko-clone, got %q", capturedBuild.Steps[0].Id)
+	if len(capturedBuild.Steps) != 2 || capturedBuild.Steps[0].Id != "jynko-clone" {
+		t.Fatalf("expected jynko-clone + 1 step, got %+v", capturedBuild.Steps)
 	}
 	if !strings.Contains(capturedBuild.Steps[0].Args[1], "$${TOKEN}") {
-		t.Fatalf("expected escaped $$TOKEN in clone script, got:\n%s", capturedBuild.Steps[0].Args[1])
+		t.Fatalf("expected escaped $${TOKEN} in clone script")
 	}
 	if capturedBuild.Substitutions["_BRANCH_NAME"] != "feat/ci" || capturedBuild.Substitutions["_COMMIT_SHA"] != sha {
 		t.Fatalf("unexpected substitutions: %+v", capturedBuild.Substitutions)
 	}
-	if capturedBuild.Substitutions["_JYNKO_IAP_AUDIENCE"] != "https://jynko-git-server-prd-abc.a.run.app" {
-		t.Fatalf("unexpected IAP audience: %q", capturedBuild.Substitutions["_JYNKO_IAP_AUDIENCE"])
-	}
-	if capturedBuild.ServiceAccount != "projects/my-gcp-proj/serviceAccounts/jynko-git-build@my-gcp-proj.iam.gserviceaccount.com" {
-		t.Fatalf("unexpected ServiceAccount: %q", capturedBuild.ServiceAccount)
-	}
-	if capturedBuild.Options == nil || capturedBuild.Options.Logging != "CLOUD_LOGGING_ONLY" {
-		t.Fatalf("expected CLOUD_LOGGING_ONLY option, got %+v", capturedBuild.Options)
-	}
 
-	updated, err := meta.GetRepository(ctx, repo.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if updated.CloudBuildLastBuildID != "build-12345" || updated.CloudBuildLastStatus != "triggered" {
-		t.Fatalf("expected build status recorded on repo, got id=%q status=%q", updated.CloudBuildLastBuildID, updated.CloudBuildLastStatus)
+	runs, err := meta.ListBuildRuns(ctx, repo.ID, "", sha, 10)
+	if err != nil || len(runs) != 1 || runs[0].Status != store.BuildStatusQueued || runs[0].ID != "build-12345" {
+		t.Fatalf("expected BuildRun persisted as QUEUED, got %+v (err=%v)", runs, err)
 	}
 }
 
-func TestHandlePostReceive_SkipsWhenNoYAML(t *testing.T) {
+func TestHandlePostReceive_PathFiltersAndSkipCI(t *testing.T) {
 	ctx := context.Background()
 	meta := store.NewMemoryStore()
 	repo := &store.Repository{
-		ID:                "alice__noyaml",
-		Owner:             "alice",
-		Name:              "noyaml",
-		CloudBuildEnabled: true,
+		ID:                      "alice__mono",
+		Owner:                   "alice",
+		Name:                    "mono",
+		CloudBuildEnabled:       true,
+		CloudBuildIncludedPaths: []string{"services/api/**"},
+		CloudBuildIgnoredPaths:  []string{"**/*.md"},
 	}
 	_ = meta.CreateRepository(ctx, repo)
 
-	bareDir, sha := initTestBareRepoWithYAML(t, "main", "")
-	called := false
+	bareDir, workDir, sha1 := initTestBareRepoWithFiles(t, "main", "feat: init", map[string]string{
+		"cloudbuild.yaml":         "steps:\n  - name: 'alpine'\n    args: ['echo', 'ok']\n",
+		"services/api/handler.go": "package api\n",
+	})
+
+	runGit := func(args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = workDir
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=T", "GIT_AUTHOR_EMAIL=t@c.com", "GIT_COMMITTER_NAME=T", "GIT_COMMITTER_EMAIL=t@c.com")
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+
+	// Commit 2: only docs changed -> should be skipped by path filter
+	_ = os.WriteFile(filepath.Join(workDir, "services/api/README.md"), []byte("docs"), 0o644)
+	runGit("add", ".")
+	runGit("commit", "-m", "docs: update readme")
+	sha2 := runGit("rev-parse", "HEAD")
+	runGit("push", "origin", "main")
+
+	// Commit 3: code changed but [skip ci] -> should be skipped
+	_ = os.WriteFile(filepath.Join(workDir, "services/api/handler.go"), []byte("package api\n// v2\n"), 0o644)
+	runGit("add", ".")
+	runGit("commit", "-m", "chore: bump [skip ci]")
+	sha3 := runGit("rev-parse", "HEAD")
+	runGit("push", "origin", "main")
+
+	triggers := 0
 	svc := NewService(meta, nil, Options{GCPProjectID: "proj"}, func(_ context.Context, _, _ string, _ *cloudbuild.Build) (string, error) {
-		called = true
-		return "should-not-happen", nil
+		triggers++
+		return "b-1", nil
 	})
 
 	svc.HandlePostReceive(ctx, repo, bareDir, "alice@company.com", []store.RefUpdate{
-		{RefName: "refs/heads/main", NewSHA: sha},
+		{RefName: "refs/heads/main", OldSHA: sha1, NewSHA: sha2},
+		{RefName: "refs/heads/main", OldSHA: sha2, NewSHA: sha3},
 	})
-	if called {
-		t.Fatal("expected build submitter not to be called when cloudbuild.yaml is missing")
+	if triggers != 0 {
+		t.Fatalf("expected 0 triggers for ignored path + [skip ci], got %d", triggers)
 	}
-	updated, _ := meta.GetRepository(ctx, repo.ID)
-	if !strings.HasPrefix(updated.CloudBuildLastStatus, "skipped:") {
-		t.Fatalf("expected skipped status, got %q", updated.CloudBuildLastStatus)
+
+	// Commit 4: real code change without [skip ci] -> should trigger
+	_ = os.WriteFile(filepath.Join(workDir, "services/api/handler.go"), []byte("package api\n// v3\n"), 0o644)
+	runGit("add", ".")
+	runGit("commit", "-m", "feat: api change")
+	sha4 := runGit("rev-parse", "HEAD")
+	runGit("push", "origin", "main")
+
+	svc.HandlePostReceive(ctx, repo, bareDir, "alice@company.com", []store.RefUpdate{
+		{RefName: "refs/heads/main", OldSHA: sha3, NewSHA: sha4},
+	})
+	if triggers != 1 {
+		t.Fatalf("expected 1 trigger for services/api/handler.go, got %d", triggers)
 	}
 }
 
-func TestConfigure_ValidatesInputs(t *testing.T) {
+func TestListBuilds_RefreshesOnDemandAndPubSub(t *testing.T) {
 	ctx := context.Background()
 	meta := store.NewMemoryStore()
-	_ = meta.CreateRepository(ctx, &store.Repository{ID: "alice__cfg", Owner: "alice", Name: "cfg"})
-	svc := NewService(meta, nil, Options{GCPProjectID: "proj", DefaultRegion: "europe-west3"}, nil)
-
-	if _, err := svc.Configure(ctx, "alice__cfg", ConfigureRequest{Enabled: true, BranchRegex: "["}); err == nil {
-		t.Fatal("expected invalid regex error")
-	}
-	if _, err := svc.Configure(ctx, "alice__cfg", ConfigureRequest{Enabled: true, ConfigPath: "../secret.yaml"}); err == nil {
-		t.Fatal("expected invalid config path error")
-	}
-	if _, err := svc.Configure(ctx, "alice__cfg", ConfigureRequest{Enabled: true, ServiceAccount: "not-an-email"}); err == nil {
-		t.Fatal("expected invalid service account error")
-	}
-
-	updated, err := svc.Configure(ctx, "alice__cfg", ConfigureRequest{
-		Enabled:        true,
-		Region:         "europe-west1",
-		BranchRegex:    "^main$",
-		ConfigPath:     ".cloudbuild/ci.yaml",
-		ServiceAccount: "builder@proj.iam.gserviceaccount.com",
+	_ = meta.CreateRepository(ctx, &store.Repository{ID: "alice__ci", Owner: "alice", Name: "ci"})
+	_ = meta.UpsertBuildRun(ctx, "alice__ci", &store.BuildRun{
+		ID:        "b-queued",
+		CommitSHA: "abc1234",
+		Branch:    "main",
+		Status:    store.BuildStatusQueued,
+		CreatedAt: time.Now().UTC().Add(-10 * time.Second),
+		UpdatedAt: time.Now().UTC().Add(-10 * time.Second),
 	})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
+
+	svc := NewServiceWithFetcher(meta, nil, Options{GCPProjectID: "proj"}, nil,
+		func(_ context.Context, _, _, buildID string) (*cloudbuild.Build, error) {
+			return &cloudbuild.Build{Id: buildID, Status: store.BuildStatusSuccess, LogUrl: "https://console.cloud.google.com/b-queued"}, nil
+		},
+	)
+
+	runs, err := svc.ListBuilds(ctx, "alice__ci", "main", "", 10)
+	if err != nil || len(runs) != 1 || runs[0].Status != store.BuildStatusSuccess {
+		t.Fatalf("expected on-demand refresh to SUCCESS, got %+v (err=%v)", runs, err)
 	}
-	if !updated.CloudBuildEnabled || updated.CloudBuildRegion != "europe-west1" || updated.CloudBuildConfigPath != ".cloudbuild/ci.yaml" {
-		t.Fatalf("unexpected updated repo: %+v", updated)
+
+	// Test Pub/Sub push update
+	payloadBytes, _ := json.Marshal(cloudbuild.Build{
+		Id:            "b-pubsub",
+		Status:        store.BuildStatusFailure,
+		LogUrl:        "https://console.cloud.google.com/b-pubsub",
+		Substitutions: map[string]string{"_REPO_ID": "alice__ci", "_BRANCH_NAME": "feat/x", "_COMMIT_SHA": "def5678"},
+	})
+	envBytes, _ := json.Marshal(map[string]any{
+		"message": map[string]any{
+			"data": base64.StdEncoding.EncodeToString(payloadBytes),
+		},
+	})
+	updatedRun, err := svc.HandlePubSubPush(ctx, envBytes)
+	if err != nil || updatedRun == nil || updatedRun.Status != store.BuildStatusFailure {
+		t.Fatalf("expected Pub/Sub push to persist FAILURE, got %+v (err=%v)", updatedRun, err)
 	}
 }

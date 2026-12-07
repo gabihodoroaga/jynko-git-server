@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"mime"
 	"net/http"
@@ -349,6 +350,9 @@ func (s *Server) registerRoutes() {
 		v1.GET("/repos/:owner/:repo/cloudbuild", s.handleGetCloudBuild)
 		v1.PUT("/repos/:owner/:repo/cloudbuild", s.handleConfigureCloudBuild)
 		v1.POST("/repos/:owner/:repo/cloudbuild/trigger", s.handleTriggerCloudBuild)
+		v1.GET("/repos/:owner/:repo/builds", s.handleListCloudBuilds)
+		v1.GET("/repos/:owner/:repo/commits/:sha/status", s.handleGetCommitBuildStatus)
+		v1.POST("/integrations/cloudbuild/pubsub", s.handleCloudBuildPubSub)
 	}
 
 	// Serve Angular SPA static bundle & client-side route fallback to index.html
@@ -1776,14 +1780,18 @@ func (s *Server) handleGetCloudBuild(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{
-		"cloudBuildEnabled":         repo.CloudBuildEnabled,
-		"cloudBuildRegion":          repo.CloudBuildRegion,
-		"cloudBuildBranchRegex":     repo.CloudBuildBranchRegex,
-		"cloudBuildConfigPath":      repo.CloudBuildConfigPath,
-		"cloudBuildServiceAccount":  repo.CloudBuildServiceAccount,
-		"cloudBuildLastTriggeredAt": repo.CloudBuildLastTriggeredAt,
-		"cloudBuildLastBuildId":     repo.CloudBuildLastBuildID,
-		"cloudBuildLastStatus":      repo.CloudBuildLastStatus,
+		"cloudBuildEnabled":            repo.CloudBuildEnabled,
+		"cloudBuildRegion":             repo.CloudBuildRegion,
+		"cloudBuildBranchRegex":        repo.CloudBuildBranchRegex,
+		"cloudBuildExcludeBranchRegex": repo.CloudBuildExcludeBranchRegex,
+		"cloudBuildTagRegex":           repo.CloudBuildTagRegex,
+		"cloudBuildIncludedPaths":      repo.CloudBuildIncludedPaths,
+		"cloudBuildIgnoredPaths":       repo.CloudBuildIgnoredPaths,
+		"cloudBuildConfigPath":         repo.CloudBuildConfigPath,
+		"cloudBuildServiceAccount":     repo.CloudBuildServiceAccount,
+		"cloudBuildLastTriggeredAt":    repo.CloudBuildLastTriggeredAt,
+		"cloudBuildLastBuildId":        repo.CloudBuildLastBuildID,
+		"cloudBuildLastStatus":         repo.CloudBuildLastStatus,
 	})
 }
 
@@ -1828,6 +1836,100 @@ func (s *Server) handleTriggerCloudBuild(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"buildId": buildID})
+}
+
+func (s *Server) handleListCloudBuilds(c *gin.Context) {
+	_, repoID, _, ok := s.checkAccess(c, store.RoleRead)
+	if !ok {
+		return
+	}
+	branch := strings.TrimSpace(c.Query("branch"))
+	sha := strings.TrimSpace(c.Query("sha"))
+	limit := 20
+	if rawLimit := strings.TrimSpace(c.Query("limit")); rawLimit != "" {
+		if n, err := strconv.Atoi(rawLimit); err == nil && n > 0 && n <= 100 {
+			limit = n
+		}
+	}
+	var (
+		runs []*store.BuildRun
+		err  error
+	)
+	if s.cfg.CloudBuildSvc != nil {
+		runs, err = s.cfg.CloudBuildSvc.ListBuilds(c.Request.Context(), repoID, branch, sha, limit)
+	} else {
+		runs, err = s.cfg.Meta.ListBuildRuns(c.Request.Context(), repoID, branch, sha, limit)
+	}
+	if err != nil {
+		s.respondInternalError(c, "failed to list builds", err)
+		return
+	}
+	if runs == nil {
+		runs = []*store.BuildRun{}
+	}
+	c.JSON(http.StatusOK, gin.H{"builds": runs})
+}
+
+func (s *Server) handleGetCommitBuildStatus(c *gin.Context) {
+	_, repoID, _, ok := s.checkAccess(c, store.RoleRead)
+	if !ok {
+		return
+	}
+	sha := strings.TrimSpace(c.Param("sha"))
+	if sha == "" {
+		s.respondClientError(c, http.StatusBadRequest, "commit sha is required", nil)
+		return
+	}
+	var (
+		runs []*store.BuildRun
+		err  error
+	)
+	if s.cfg.CloudBuildSvc != nil {
+		runs, err = s.cfg.CloudBuildSvc.ListBuilds(c.Request.Context(), repoID, "", sha, 10)
+	} else {
+		runs, err = s.cfg.Meta.ListBuildRuns(c.Request.Context(), repoID, "", sha, 10)
+	}
+	if err != nil {
+		s.respondInternalError(c, "failed to get commit build status", err)
+		return
+	}
+	if runs == nil {
+		runs = []*store.BuildRun{}
+	}
+	var latest *store.BuildRun
+	status := ""
+	if len(runs) > 0 {
+		latest = runs[0]
+		status = latest.Status
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"sha":    sha,
+		"status": status,
+		"latest": latest,
+		"builds": runs,
+	})
+}
+
+func (s *Server) handleCloudBuildPubSub(c *gin.Context) {
+	if s.cfg.CloudBuildSvc == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Cloud Build integration is not configured"})
+		return
+	}
+	body, err := io.ReadAll(io.LimitReader(c.Request.Body, 1<<20))
+	if err != nil {
+		s.respondClientError(c, http.StatusBadRequest, "failed to read request body", err)
+		return
+	}
+	run, err := s.cfg.CloudBuildSvc.HandlePubSubPush(c.Request.Context(), body)
+	if err != nil {
+		s.respondClientError(c, http.StatusBadRequest, err.Error(), err)
+		return
+	}
+	if run == nil {
+		c.Status(http.StatusNoContent)
+		return
+	}
+	c.JSON(http.StatusOK, run)
 }
 
 func (s *Server) listBranchItems(ctx context.Context, repoID, defaultBranch string) []BranchItem {

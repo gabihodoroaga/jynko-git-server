@@ -22,8 +22,9 @@ type memorySnapshot struct {
 	Webhooks          map[string]map[string]*Webhook       `json:"webhooks"`
 	PullRequests      map[string]map[int]*PullRequest      `json:"pullRequests"`
 	PRReviews         map[string]map[int]map[string]*PRReview `json:"prReviews"`
-	PRComments        map[string]map[int][]*PRComment      `json:"prComments"`
-	UserProfiles      map[string]*UserProfile              `json:"userProfiles,omitempty"`
+	PRComments        map[string]map[int][]*PRComment         `json:"prComments"`
+	BuildRuns         map[string]map[string]*BuildRun         `json:"buildRuns,omitempty"`
+	UserProfiles      map[string]*UserProfile                 `json:"userProfiles,omitempty"`
 }
 
 // MemoryStore is a concurrency-safe, in-memory implementation of MetadataStore for testing and local dev,
@@ -40,6 +41,7 @@ type MemoryStore struct {
 	pullRequests      map[string]map[int]*PullRequest         // repoID -> number -> PullRequest
 	prReviews         map[string]map[int]map[string]*PRReview // repoID -> number -> email -> PRReview
 	prComments        map[string]map[int][]*PRComment         // repoID -> number -> []PRComment
+	buildRuns         map[string]map[string]*BuildRun         // repoID -> buildID -> BuildRun
 	userProfiles      map[string]*UserProfile                 // email -> UserProfile
 }
 
@@ -55,6 +57,7 @@ func NewMemoryStore() *MemoryStore {
 		pullRequests:      make(map[string]map[int]*PullRequest),
 		prReviews:         make(map[string]map[int]map[string]*PRReview),
 		prComments:        make(map[string]map[int][]*PRComment),
+		buildRuns:         make(map[string]map[string]*BuildRun),
 		userProfiles:      make(map[string]*UserProfile),
 	}
 }
@@ -727,6 +730,60 @@ func (m *MemoryStore) UpdateWebhookDelivery(_ context.Context, repoID, webhookID
 		}
 	}
 	return nil
+}
+
+func (m *MemoryStore) UpsertBuildRun(_ context.Context, repoID string, run *BuildRun) error {
+	if run == nil || run.ID == "" {
+		return fmt.Errorf("%w: build run id is required", ErrInvalidIdentifier)
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if m.buildRuns[repoID] == nil {
+		m.buildRuns[repoID] = make(map[string]*BuildRun)
+	}
+	cp := *run
+	cp.RepoID = repoID
+	m.buildRuns[repoID][cp.ID] = &cp
+	m.persistLocked()
+	return nil
+}
+
+func (m *MemoryStore) GetBuildRun(_ context.Context, repoID, buildID string) (*BuildRun, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	if runs, ok := m.buildRuns[repoID]; ok {
+		if r, ok := runs[buildID]; ok {
+			cp := *r
+			return &cp, nil
+		}
+	}
+	return nil, ErrNotFound
+}
+
+func (m *MemoryStore) ListBuildRuns(_ context.Context, repoID, branch, commitSHA string, limit int) ([]*BuildRun, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	var list []*BuildRun
+	for _, r := range m.buildRuns[repoID] {
+		if branch != "" && r.Branch != branch {
+			continue
+		}
+		if commitSHA != "" && r.CommitSHA != commitSHA {
+			continue
+		}
+		cp := *r
+		list = append(list, &cp)
+	}
+	sort.Slice(list, func(i, j int) bool {
+		return list[i].CreatedAt.After(list[j].CreatedAt)
+	})
+	if limit > 0 && len(list) > limit {
+		list = list[:limit]
+	}
+	return list, nil
 }
 
 func (m *MemoryStore) CreatePullRequest(_ context.Context, repoID string, pr *PullRequest) (*PullRequest, error) {

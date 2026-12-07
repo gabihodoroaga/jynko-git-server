@@ -40,6 +40,14 @@ const (
 	ReviewApproved         = "APPROVED"
 	ReviewChangesRequested = "CHANGES_REQUESTED"
 	ReviewCommented        = "COMMENTED"
+
+	BuildStatusQueued        = "QUEUED"
+	BuildStatusWorking       = "WORKING"
+	BuildStatusSuccess       = "SUCCESS"
+	BuildStatusFailure       = "FAILURE"
+	BuildStatusInternalError = "INTERNAL_ERROR"
+	BuildStatusTimeout       = "TIMEOUT"
+	BuildStatusCancelled     = "CANCELLED"
 )
 
 // Repository represents a repository metadata document in `repositories/{repoId}`.
@@ -63,11 +71,15 @@ type Repository struct {
 	CSRWriteThroughMirror  bool      `firestore:"csrWriteThroughMirror" json:"csrWriteThroughMirror"`
 	CSRLastSyncedAt           time.Time `firestore:"csrLastSyncedAt,omitempty" json:"csrLastSyncedAt,omitempty"`
 	CSRLastSyncStatus         string    `firestore:"csrLastSyncStatus,omitempty" json:"csrLastSyncStatus,omitempty"`
-	CloudBuildEnabled         bool      `firestore:"cloudBuildEnabled" json:"cloudBuildEnabled"`
-	CloudBuildRegion          string    `firestore:"cloudBuildRegion,omitempty" json:"cloudBuildRegion,omitempty"`
-	CloudBuildBranchRegex     string    `firestore:"cloudBuildBranchRegex,omitempty" json:"cloudBuildBranchRegex,omitempty"`
-	CloudBuildConfigPath      string    `firestore:"cloudBuildConfigPath,omitempty" json:"cloudBuildConfigPath,omitempty"`
-	CloudBuildServiceAccount  string    `firestore:"cloudBuildServiceAccount,omitempty" json:"cloudBuildServiceAccount,omitempty"`
+	CloudBuildEnabled            bool      `firestore:"cloudBuildEnabled" json:"cloudBuildEnabled"`
+	CloudBuildRegion             string    `firestore:"cloudBuildRegion,omitempty" json:"cloudBuildRegion,omitempty"`
+	CloudBuildBranchRegex        string    `firestore:"cloudBuildBranchRegex,omitempty" json:"cloudBuildBranchRegex,omitempty"`
+	CloudBuildExcludeBranchRegex string    `firestore:"cloudBuildExcludeBranchRegex,omitempty" json:"cloudBuildExcludeBranchRegex,omitempty"`
+	CloudBuildTagRegex           string    `firestore:"cloudBuildTagRegex,omitempty" json:"cloudBuildTagRegex,omitempty"`
+	CloudBuildIncludedPaths      []string  `firestore:"cloudBuildIncludedPaths,omitempty" json:"cloudBuildIncludedPaths,omitempty"`
+	CloudBuildIgnoredPaths       []string  `firestore:"cloudBuildIgnoredPaths,omitempty" json:"cloudBuildIgnoredPaths,omitempty"`
+	CloudBuildConfigPath         string    `firestore:"cloudBuildConfigPath,omitempty" json:"cloudBuildConfigPath,omitempty"`
+	CloudBuildServiceAccount     string    `firestore:"cloudBuildServiceAccount,omitempty" json:"cloudBuildServiceAccount,omitempty"`
 	CloudBuildLastTriggeredAt time.Time `firestore:"cloudBuildLastTriggeredAt,omitempty" json:"cloudBuildLastTriggeredAt,omitempty"`
 	CloudBuildLastBuildID     string    `firestore:"cloudBuildLastBuildId,omitempty" json:"cloudBuildLastBuildId,omitempty"`
 	CloudBuildLastStatus      string    `firestore:"cloudBuildLastStatus,omitempty" json:"cloudBuildLastStatus,omitempty"`
@@ -111,6 +123,22 @@ type BranchProtection struct {
 	RequiredApprovals   int    `firestore:"requiredApprovals" json:"requiredApprovals"`
 	RequireCodeOwners   bool   `firestore:"requireCodeOwners" json:"requireCodeOwners"`
 	DismissStaleReviews bool   `firestore:"dismissStaleReviews" json:"dismissStaleReviews"`
+	RequirePassingBuild bool   `firestore:"requirePassingBuild" json:"requirePassingBuild"`
+}
+
+// BuildRun represents a tracked Cloud Build execution in `repositories/{repoId}/builds/{id}`.
+type BuildRun struct {
+	ID          string    `firestore:"id" json:"id"`
+	RepoID      string    `firestore:"repoId" json:"repoId"`
+	CommitSHA   string    `firestore:"commitSha" json:"commitSha"`
+	Branch      string    `firestore:"branch" json:"branch"`
+	PusherEmail string    `firestore:"pusherEmail" json:"pusherEmail"`
+	Region      string    `firestore:"region" json:"region"`
+	Status      string    `firestore:"status" json:"status"`
+	LogURL      string    `firestore:"logUrl,omitempty" json:"logUrl,omitempty"`
+	CreatedAt   time.Time `firestore:"createdAt" json:"createdAt"`
+	UpdatedAt   time.Time `firestore:"updatedAt" json:"updatedAt"`
+	FinishedAt  time.Time `firestore:"finishedAt,omitempty" json:"finishedAt,omitempty"`
 }
 
 // HooksConfig represents built-in and synchronous HTTP pre-receive hook settings for a repository.
@@ -304,6 +332,11 @@ type MetadataStore interface {
 	DeleteWebhook(ctx context.Context, repoID, webhookID string) error
 	ListWebhooks(ctx context.Context, repoID string) ([]*Webhook, error)
 	UpdateWebhookDelivery(ctx context.Context, repoID, webhookID string, statusCode int, deliveredAt time.Time) error
+
+	// Cloud Build Runs
+	UpsertBuildRun(ctx context.Context, repoID string, run *BuildRun) error
+	GetBuildRun(ctx context.Context, repoID, buildID string) (*BuildRun, error)
+	ListBuildRuns(ctx context.Context, repoID, branch, commitSHA string, limit int) ([]*BuildRun, error)
 
 	// Pull Requests, Reviews & Comments
 	CreatePullRequest(ctx context.Context, repoID string, pr *PullRequest) (*PullRequest, error)

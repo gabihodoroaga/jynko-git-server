@@ -22,7 +22,8 @@ import {
   SetBranchProtectedResponse,
   HooksConfig,
   Webhook,
-  CSRRepoInfo
+  CSRRepoInfo,
+  BuildRun
 } from '../models/api.models';
 
 @Injectable({
@@ -325,6 +326,10 @@ export class ApiService {
     cloudBuildEnabled: boolean;
     cloudBuildRegion: string;
     cloudBuildBranchRegex: string;
+    cloudBuildExcludeBranchRegex: string;
+    cloudBuildTagRegex: string;
+    cloudBuildIncludedPaths: string[];
+    cloudBuildIgnoredPaths: string[];
     cloudBuildConfigPath: string;
     cloudBuildServiceAccount: string;
   }): Observable<Repository> {
@@ -338,6 +343,22 @@ export class ApiService {
     return this.http.post<{ buildId: string }>(
       `${this.baseUrl}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/cloudbuild/trigger`,
       { branch }
+    );
+  }
+
+  listBuilds(owner: string, repo: string, branch = '', sha = ''): Observable<{ builds: BuildRun[] }> {
+    let params = new HttpParams();
+    if (branch) params = params.set('branch', branch);
+    if (sha) params = params.set('sha', sha);
+    return this.http.get<{ builds: BuildRun[] }>(
+      `${this.baseUrl}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/builds`,
+      { params }
+    );
+  }
+
+  getCommitBuildStatus(owner: string, repo: string, sha: string): Observable<{ sha: string; status: string; latest?: BuildRun; builds: BuildRun[] }> {
+    return this.http.get<{ sha: string; status: string; latest?: BuildRun; builds: BuildRun[] }>(
+      `${this.baseUrl}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/commits/${encodeURIComponent(sha)}/status`
     );
   }
 }
