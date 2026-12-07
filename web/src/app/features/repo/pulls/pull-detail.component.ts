@@ -165,6 +165,22 @@ import {
                 </div>
                 <div class="mt-0.5">{{ d.readiness.codeOwnersSatisfied ? 'Satisfied' : 'Awaiting codeowner review' }}</div>
               </div>
+              @if (d.readiness.requirePassingBuild || d.readiness.buildStatus) {
+                <div class="p-3 rounded-md border"
+                     [class]="d.readiness.buildStatus === 'SUCCESS' ? 'bg-[#EBFBEE] border-[#C7EFCF] text-[#2B8A3E]' : (d.readiness.buildStatus === 'FAILURE' || d.readiness.buildStatus === 'INTERNAL_ERROR' || d.readiness.buildStatus === 'TIMEOUT' || d.readiness.buildStatus === 'CANCELLED') ? 'bg-[#FFF5F5] border-[#FAD1D1] text-[#C92A2A]' : 'bg-[#FFF9DB] border-[#F3DF99] text-[#8C5A00]'">
+                  <div class="font-semibold flex items-center gap-1.5">
+                    <app-yoko-icon [name]="d.readiness.buildStatus === 'SUCCESS' ? 'check' : (d.readiness.buildStatus === 'FAILURE' || d.readiness.buildStatus === 'INTERNAL_ERROR' || d.readiness.buildStatus === 'TIMEOUT' || d.readiness.buildStatus === 'CANCELLED') ? 'warning' : 'clock'" [size]="15"></app-yoko-icon>
+                    <span>Cloud Build</span>
+                  </div>
+                  <div class="mt-0.5 flex items-center justify-between gap-2">
+                    <span>{{ d.readiness.buildStatus || 'Pending' }}</span>
+                    @if (d.readiness.buildLogUrl) {
+                      <a [href]="d.readiness.buildLogUrl" target="_blank" rel="noopener noreferrer"
+                         class="underline underline-offset-2 hover:no-underline">Logs</a>
+                    }
+                  </div>
+                </div>
+              }
             </div>
 
             @if (d.pullRequest.status === 'open' && d.readiness.hasConflicts) {

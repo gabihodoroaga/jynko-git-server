@@ -1,0 +1,91 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: jynko-git-server
+  namespace: jynko-git
+  labels:
+    app.kubernetes.io/name: jynko-git-server
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: jynko-git-server
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: jynko-git-server
+    spec:
+      serviceAccountName: jynko-git-server
+      nodeSelector:
+        kubernetes.io/arch: amd64
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: jynko-git-server
+          image: YOUR_REGION-docker.pkg.dev/YOUR_PROJECT_ID/jynko/jynko-git-server:latest
+          imagePullPolicy: Always
+          envFrom:
+            - configMapRef:
+                name: jynko-git-server-env
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 5
+            failureThreshold: 12
+            timeoutSeconds: 3
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+            failureThreshold: 3
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 15
+            failureThreshold: 3
+            timeoutSeconds: 3
+          resources:
+            requests:
+              cpu: 200m
+              memory: 512Mi
+            limits:
+              cpu: "1"
+              memory: 1536Mi
+          volumeMounts:
+            - name: tmp-repos
+              mountPath: /tmp/git-cloud-repos
+            - name: tmp-gcs
+              mountPath: /tmp/git-cloud-gcs
+      volumes:
+        - name: tmp-repos
+          emptyDir:
+            sizeLimit: 1Gi
+        - name: tmp-gcs
+          emptyDir:
+            sizeLimit: 1Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: jynko-git-server
+  namespace: jynko-git
+  labels:
+    app.kubernetes.io/name: jynko-git-server
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: jynko-git-server
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8080
+      protocol: TCP

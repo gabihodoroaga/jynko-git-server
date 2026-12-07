@@ -47,6 +47,10 @@ type MergeReadiness struct {
 	RequireCodeOwners   bool                            `json:"requireCodeOwners"`
 	CodeOwnersEval      governance.CodeOwnersEvaluation `json:"codeOwnersEval"`
 	CodeOwnersSatisfied bool                            `json:"codeOwnersSatisfied"`
+	RequirePassingBuild bool                            `json:"requirePassingBuild"`
+	BuildStatus         string                          `json:"buildStatus,omitempty"`
+	BuildLogURL         string                          `json:"buildLogUrl,omitempty"`
+	BuildSatisfied      bool                            `json:"buildSatisfied"`
 	CanMerge            bool                            `json:"canMerge"`
 	BlockedReasons      []string                        `json:"blockedReasons,omitempty"`
 
@@ -685,7 +689,20 @@ func (s *Service) evaluateMergeReadiness(ctx context.Context, repoID, repoDir st
 	if bp != nil {
 		readiness.RequiredApprovals = bp.RequiredApprovals
 		readiness.RequireCodeOwners = bp.RequireCodeOwners
+		readiness.RequirePassingBuild = bp.RequirePassingBuild
 		dismissStale = bp.DismissStaleReviews
+	}
+
+	if pr.HeadSHA != "" {
+		if runs, err := s.meta.ListBuildRuns(ctx, repoID, "", pr.HeadSHA, 1); err == nil && len(runs) > 0 && runs[0] != nil {
+			readiness.BuildStatus = runs[0].Status
+			readiness.BuildLogURL = runs[0].LogURL
+		}
+	}
+	if readiness.RequirePassingBuild {
+		readiness.BuildSatisfied = readiness.BuildStatus == store.BuildStatusSuccess
+	} else {
+		readiness.BuildSatisfied = true
 	}
 
 	// Only check live merge conflicts via `git merge-tree --write-tree` when the PR is still open.
@@ -773,6 +790,14 @@ func (s *Service) evaluateMergeReadiness(ctx context.Context, repoID, repoDir st
 				if !g.Satisfied {
 					readiness.BlockedReasons = append(readiness.BlockedReasons, fmt.Sprintf("Waiting for CODEOWNERS approval on %s (%s)", g.Pattern, strings.Join(g.Owners, ", ")))
 				}
+			}
+		}
+		if readiness.RequirePassingBuild && !readiness.BuildSatisfied {
+			switch readiness.BuildStatus {
+			case "", store.BuildStatusQueued, store.BuildStatusWorking:
+				readiness.BlockedReasons = append(readiness.BlockedReasons, "Waiting for Cloud Build check to pass")
+			default:
+				readiness.BlockedReasons = append(readiness.BlockedReasons, fmt.Sprintf("Cloud Build check failed (%s)", readiness.BuildStatus))
 			}
 		}
 	}

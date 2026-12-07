@@ -819,6 +819,73 @@ func (fs *FirestoreStore) UpdateWebhookDelivery(ctx context.Context, repoID, web
 	return nil
 }
 
+func (fs *FirestoreStore) UpsertBuildRun(ctx context.Context, repoID string, run *BuildRun) error {
+	if run == nil || run.ID == "" {
+		return fmt.Errorf("%w: build run id is required", ErrInvalidIdentifier)
+	}
+	cp := *run
+	cp.RepoID = repoID
+	_, err := fs.repoDoc(repoID).Collection("builds").Doc(cp.ID).Set(ctx, &cp)
+	if err != nil {
+		wrapped := fs.wrapError("UpsertBuildRun", repoID+"/"+cp.ID, err)
+		fs.logError(ctx, "UpsertBuildRun", wrapped, slog.String("repoId", repoID), slog.String("buildId", cp.ID))
+		return wrapped
+	}
+	return nil
+}
+
+func (fs *FirestoreStore) GetBuildRun(ctx context.Context, repoID, buildID string) (*BuildRun, error) {
+	doc, err := fs.repoDoc(repoID).Collection("builds").Doc(buildID).Get(ctx)
+	if err != nil {
+		wrapped := fs.wrapError("GetBuildRun", repoID+"/"+buildID, err)
+		fs.logError(ctx, "GetBuildRun", wrapped, slog.String("repoId", repoID), slog.String("buildId", buildID))
+		return nil, wrapped
+	}
+	var run BuildRun
+	if err := doc.DataTo(&run); err != nil {
+		wrapped := fs.wrapError("GetBuildRun:decode", repoID+"/"+buildID, err)
+		fs.logError(ctx, "GetBuildRun:decode", wrapped, slog.String("repoId", repoID), slog.String("buildId", buildID))
+		return nil, wrapped
+	}
+	return &run, nil
+}
+
+func (fs *FirestoreStore) ListBuildRuns(ctx context.Context, repoID, branch, commitSHA string, limit int) ([]*BuildRun, error) {
+	q := fs.repoDoc(repoID).Collection("builds").OrderBy("createdAt", firestore.Desc)
+	if branch != "" {
+		q = q.Where("branch", "==", branch)
+	}
+	if commitSHA != "" {
+		q = q.Where("commitSha", "==", commitSHA)
+	}
+	if limit > 0 {
+		q = q.Limit(limit)
+	}
+	iter := q.Documents(ctx)
+	defer iter.Stop()
+
+	var list []*BuildRun
+	for {
+		doc, err := iter.Next()
+		if errors.Is(err, iterator.Done) {
+			break
+		}
+		if err != nil {
+			wrapped := fs.wrapError("ListBuildRuns", repoID, err)
+			fs.logError(ctx, "ListBuildRuns:iter", wrapped, slog.String("repoId", repoID))
+			return nil, wrapped
+		}
+		var run BuildRun
+		if err := doc.DataTo(&run); err != nil {
+			wrapped := fs.wrapError("ListBuildRuns:decode", doc.Ref.ID, err)
+			fs.logError(ctx, "ListBuildRuns:decode", wrapped, slog.String("repoId", repoID), slog.String("docId", doc.Ref.ID))
+			return nil, wrapped
+		}
+		list = append(list, &run)
+	}
+	return list, nil
+}
+
 func (fs *FirestoreStore) CreatePullRequest(ctx context.Context, repoID string, pr *PullRequest) (*PullRequest, error) {
 	prsCol := fs.repoDoc(repoID).Collection("pull_requests")
 	var created *PullRequest
