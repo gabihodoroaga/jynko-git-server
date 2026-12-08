@@ -334,27 +334,25 @@ import { YokoIconComponent } from '../../../shared/ui/yoko-icon.component';
           </form>
         </div>
 
-        <!-- Cloud Build (Non-CSR Repositories) -->
-        <div class="px-3 py-4">
-          <div class="flex items-center justify-between mb-3">
-            <div>
-              <h2 class="text-sm font-semibold text-ink-1">Cloud Build on push</h2>
-              <p class="text-xs text-ink-2">
-                Trigger Google Cloud Build directly on branch pushes using IAP-authenticated clone.
-              </p>
-            </div>
+        <!-- 7. Cloud Build on push (GITS-36: same card, heading and spacing as the other settings) -->
+        <div class="bg-white lg:col-span-2 px-3 py-2 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <h2 class="text-sm font-semibold text-ink-1">7. Cloud Build on push</h2>
             @if (r.cloudBuildLastStatus) {
-              <span class="e-pill e-pill-accent text-[11px]">
-                {{ r.cloudBuildLastStatus }}@if (r.cloudBuildLastBuildId) { ({{ r.cloudBuildLastBuildId }}) }
+              <span class="e-pill e-pill-warn text-[11px] min-w-0 truncate">
+                Status: {{ r.cloudBuildLastStatus }}@if (r.cloudBuildLastBuildId) { ({{ r.cloudBuildLastBuildId }}) }
               </span>
             }
           </div>
+          <p class="text-xs text-ink-2">
+            Trigger Google Cloud Build directly on branch pushes using IAP-authenticated clone.
+          </p>
           <form (ngSubmit)="saveCloudBuild()" class="space-y-3 text-xs">
             <label class="flex items-center space-x-2 text-ink-2">
               <input type="checkbox" name="cbEnabled" [(ngModel)]="r.cloudBuildEnabled" />
               <span>Enable Cloud Build trigger on branch push</span>
             </label>
-            <div class="grid grid-cols-2 gap-3">
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               <div>
                 <label class="block font-medium text-ink-1 mb-1">Region</label>
                 <input type="text" name="cbRegion" [(ngModel)]="r.cloudBuildRegion" placeholder="europe-west3"
