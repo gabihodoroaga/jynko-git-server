@@ -44,6 +44,10 @@ export interface Repository {
   cloudBuildEnabled?: boolean;
   cloudBuildRegion?: string;
   cloudBuildBranchRegex?: string;
+  cloudBuildExcludeBranchRegex?: string;
+  cloudBuildTagRegex?: string;
+  cloudBuildIncludedPaths?: string[];
+  cloudBuildIgnoredPaths?: string[];
   cloudBuildConfigPath?: string;
   cloudBuildServiceAccount?: string;
   cloudBuildLastTriggeredAt?: string;
@@ -245,8 +249,26 @@ export interface MergeReadiness {
   requireCodeOwners: boolean;
   codeOwnersEval: CodeOwnersEvaluation;
   codeOwnersSatisfied: boolean;
+  requirePassingBuild?: boolean;
+  buildStatus?: string;
+  buildLogUrl?: string;
+  buildSatisfied?: boolean;
   canMerge: boolean;
   blockedReasons?: string[] | null;
+}
+
+export interface BuildRun {
+  id: string;
+  repoId: string;
+  commitSha: string;
+  branch: string;
+  pusherEmail: string;
+  region: string;
+  status: 'QUEUED' | 'WORKING' | 'SUCCESS' | 'FAILURE' | 'INTERNAL_ERROR' | 'TIMEOUT' | 'CANCELLED' | string;
+  logUrl?: string;
+  createdAt: string;
+  updatedAt: string;
+  finishedAt?: string;
 }
 
 export interface PRDetailsResponse {
@@ -310,6 +332,7 @@ export interface BranchProtection {
   requiredApprovals: number;
   requireCodeOwners: boolean;
   dismissStaleReviews: boolean;
+  requirePassingBuild?: boolean;
 }
 
 export interface SetBranchProtectedResponse {

@@ -53,6 +53,9 @@ func MatchBranchProtection(rules []*store.BranchProtection, refName string) *sto
 		if m.DismissStaleReviews {
 			combined.DismissStaleReviews = true
 		}
+		if m.RequirePassingBuild {
+			combined.RequirePassingBuild = true
+		}
 		if m.RequiredApprovals > combined.RequiredApprovals {
 			combined.RequiredApprovals = m.RequiredApprovals
 		}

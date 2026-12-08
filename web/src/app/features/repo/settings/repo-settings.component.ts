@@ -195,6 +195,10 @@ import { YokoIconComponent } from '../../../shared/ui/yoko-icon.component';
                 <input type="checkbox" name="dismissStale" [(ngModel)]="protForm.dismissStaleReviews" />
                 <span>Dismiss stale approvals</span>
               </label>
+              <label class="flex items-center space-x-2">
+                <input type="checkbox" name="requireBuild" [(ngModel)]="protForm.requirePassingBuild" />
+                <span>Require passing Cloud Build check</span>
+              </label>
             </div>
             <div class="flex items-center gap-3">
               <button type="submit" class="e-btn e-btn-primary text-xs">
@@ -216,6 +220,7 @@ import { YokoIconComponent } from '../../../shared/ui/yoko-icon.component';
                   <span class="text-ink-3 ml-2">
                     {{ bp.requiredApprovals }} approval(s)
                     {{ bp.requireCodeOwners ? '• CODEOWNERS' : '' }}
+                    {{ bp.requirePassingBuild ? '• Passing build' : '' }}
                     {{ bp.blockDirectPush ? '• No direct push' : '' }}
                     {{ bp.blockForcePush ? '• No force push' : '' }}
                     {{ bp.blockDeletion ? '• No deletion' : '' }}
@@ -366,8 +371,28 @@ import { YokoIconComponent } from '../../../shared/ui/yoko-icon.component';
                        class="e-input font-mono text-xs" />
               </div>
               <div>
+                <label class="block font-medium text-ink-1 mb-1">Exclude branch regex (optional)</label>
+                <input type="text" name="cbExcludeBranchRegex" [(ngModel)]="r.cloudBuildExcludeBranchRegex" placeholder="^feat/wip-.*$"
+                       class="e-input font-mono text-xs" />
+              </div>
+              <div>
+                <label class="block font-medium text-ink-1 mb-1">Tag regex (optional)</label>
+                <input type="text" name="cbTagRegex" [(ngModel)]="r.cloudBuildTagRegex" placeholder="^v[0-9]+\\.[0-9]+\\.[0-9]+$"
+                       class="e-input font-mono text-xs" />
+              </div>
+              <div>
                 <label class="block font-medium text-ink-1 mb-1">Service account (optional)</label>
                 <input type="text" name="cbSA" [(ngModel)]="r.cloudBuildServiceAccount" placeholder="jynko-git-build@project.iam.gserviceaccount.com"
+                       class="e-input font-mono text-xs" />
+              </div>
+              <div>
+                <label class="block font-medium text-ink-1 mb-1">Included paths (comma-separated, optional)</label>
+                <input type="text" name="cbIncludedPaths" [(ngModel)]="cbIncludedPathsText" placeholder="services/api/**, pkg/**"
+                       class="e-input font-mono text-xs" />
+              </div>
+              <div>
+                <label class="block font-medium text-ink-1 mb-1">Ignored paths (comma-separated, optional)</label>
+                <input type="text" name="cbIgnoredPaths" [(ngModel)]="cbIgnoredPathsText" placeholder="docs/**, **/*.md"
                        class="e-input font-mono text-xs" />
               </div>
             </div>
@@ -423,6 +448,8 @@ export class RepoSettingsComponent implements OnInit {
 
   newWebhookUrl = '';
   newWebhookSecret = '';
+  cbIncludedPathsText = '';
+  cbIgnoredPathsText = '';
 
   ngOnInit(): void {
     this.route.parent?.paramMap.subscribe((params) => {
@@ -441,6 +468,8 @@ export class RepoSettingsComponent implements OnInit {
     this.api.getSettingsBundle(owner, repo).subscribe({
       next: (res) => {
         this.repo.set(res.repository);
+        this.cbIncludedPathsText = (res.repository?.cloudBuildIncludedPaths || []).join(', ');
+        this.cbIgnoredPathsText = (res.repository?.cloudBuildIgnoredPaths || []).join(', ');
         const defShort = this.shortBranchName(res.repository?.defaultBranch);
         if (defShort && this.protForm.pattern === 'main') {
           this.protForm.pattern = defShort;
@@ -545,7 +574,8 @@ export class RepoSettingsComponent implements OnInit {
       blockDeletion: true,
       requiredApprovals: 1,
       requireCodeOwners: true,
-      dismissStaleReviews: true
+      dismissStaleReviews: true,
+      requirePassingBuild: false
     };
   }
 
@@ -717,17 +747,30 @@ export class RepoSettingsComponent implements OnInit {
         cloudBuildEnabled: !!r.cloudBuildEnabled,
         cloudBuildRegion: r.cloudBuildRegion || '',
         cloudBuildBranchRegex: r.cloudBuildBranchRegex || '',
+        cloudBuildExcludeBranchRegex: r.cloudBuildExcludeBranchRegex || '',
+        cloudBuildTagRegex: r.cloudBuildTagRegex || '',
+        cloudBuildIncludedPaths: this.parseCSV(this.cbIncludedPathsText),
+        cloudBuildIgnoredPaths: this.parseCSV(this.cbIgnoredPathsText),
         cloudBuildConfigPath: r.cloudBuildConfigPath || '',
         cloudBuildServiceAccount: r.cloudBuildServiceAccount || ''
       })
       .subscribe({
         next: (updated) => {
           this.repo.set(updated);
+          this.cbIncludedPathsText = (updated.cloudBuildIncludedPaths || []).join(', ');
+          this.cbIgnoredPathsText = (updated.cloudBuildIgnoredPaths || []).join(', ');
           this.ctx.loadRepository(this.owner(), this.repoName());
           this.flashStatus('Cloud Build trigger settings updated.');
         },
         error: (err) => this.errorBanner.set(err?.error?.error || 'Failed to configure Cloud Build')
       });
+  }
+
+  private parseCSV(raw: string): string[] {
+    return raw
+      .split(',')
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0);
   }
 
   triggerCloudBuildNow(): void {

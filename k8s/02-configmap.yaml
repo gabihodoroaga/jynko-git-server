@@ -1,0 +1,20 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: jynko-git-server-env
+  namespace: jynko-git
+data:
+  PORT: "8080"
+  GCP_PROJECT_ID: "YOUR_PROJECT_ID"
+  FIRESTORE_DATABASE: "(default)"
+  PROJECT_PREFIX: "jg"
+  ENV_PREFIX: "prd"
+  GCS_BUCKET: "YOUR_PROJECT_ID-jynko-git-packs"
+  IAP_AUDIENCE: "/projects/YOUR_PROJECT_NUMBER/global/backendServices/YOUR_BACKEND_SERVICE_ID"
+  ALLOWED_OIDC_AUDIENCES: "YOUR_PROGRAMMATIC_CLIENT_ID"
+  SPA_DIST_DIR: "/app/web/dist/web/browser"
+  TMP_REPOS_DIR: "/tmp/git-cloud-repos"
+  LOCAL_GCS_DIR: "/tmp/git-cloud-gcs"
+  MAX_TMP_CACHE_MB: "750"
+  PACK_COMPACTION_THRESHOLD: "10"
+  LOG_LEVEL: "INFO"
