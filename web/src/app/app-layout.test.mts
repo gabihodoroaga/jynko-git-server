@@ -421,3 +421,20 @@ test('GITS-33: home page rows use the repo page pills; description and details e
   assert.match(badges, /@if \(variant\(\) === 'topbar'\) \{\s*<span [^>]*data-testid="repo-role-badge"/, 'role pill only in the top bar');
   assert.match(badges, /variant\(\) === 'list' \? 'inline-flex' : 'hidden sm:inline-flex'/, 'CSR mirror pill always visible in the list');
 });
+
+test('GITS-36: Cloud Build on push uses the same section design as the other repo settings', () => {
+  const settings = read('./features/repo/settings/repo-settings.component.ts');
+  const start = settings.indexOf('<!-- 7. Cloud Build on push');
+  assert.ok(start > 0, 'Cloud Build section exists');
+  const section = settings.slice(start, settings.indexOf('</form>', start));
+  // Same white card, gutter and vertical rhythm as sections 1-6; spans both columns so the grid has no empty cell.
+  assert.match(section, /<div class="bg-white lg:col-span-2 px-3 py-2 space-y-2">/);
+  assert.doesNotMatch(section, /py-4|mb-3/, 'no one-off spacing');
+  // Numbered heading like the other sections, with the status pill on the heading row (as in the CSR mirror section).
+  assert.match(section, /<h2 class="text-sm font-semibold text-ink-1">7\. Cloud Build on push<\/h2>/);
+  assert.match(section, /<span class="e-pill e-pill-warn text-\[11px\][^"]*">\s*Status: \{\{ r\.cloudBuildLastStatus \}\}/);
+  assert.match(section, /<p class="text-xs text-ink-2">/);
+  // Form fields stack on mobile, like every other settings grid.
+  assert.match(section, /<form \(ngSubmit\)="saveCloudBuild\(\)" class="space-y-3 text-xs">/);
+  assert.match(section, /<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">/);
+});
