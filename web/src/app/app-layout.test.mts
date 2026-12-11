@@ -438,3 +438,14 @@ test('GITS-36: Cloud Build on push uses the same section design as the other rep
   assert.match(section, /<form \(ngSubmit\)="saveCloudBuild\(\)" class="space-y-3 text-xs">/);
   assert.match(section, /<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">/);
 });
+
+test('GITS-37: clone bar shows only "owner/repo.git"; tooltip and Copy use the full URL', () => {
+  const bar = read('./features/repo/repo-clone-bar.component.ts');
+  const code = bar.match(/<code\b[^>]*data-testid="repo-clone-url"[^>]*>([\s\S]*?)<\/code>/);
+  assert.ok(code, 'clone URL element exists');
+  assert.match(code[0], /\[title\]="cloneUrl\(owner\(\), repo\(\)\)"/, 'full URL is the tooltip');
+  assert.equal(code[1].trim(), '{{ clonePath(owner(), repo()) }}', 'only the project path is displayed');
+  assert.match(bar, /clonePath\(owner: string, repo: string\): string \{\s*return `\$\{owner\}\/\$\{repo\}\.git`;/);
+  assert.match(bar, /cloneUrl\(owner: string, repo: string\): string \{\s*return `\$\{this\.originUrl\(\)\}\/git\/\$\{this\.clonePath\(owner, repo\)\}`;/);
+  assert.match(bar, /async copyCloneUrl\([\s\S]*?copyToClipboard\(this\.cloneUrl\(owner, repo\)\)/, 'Copy copies the full URL');
+});
