@@ -17,10 +17,14 @@ type CopyKey = 'setup' | 'clone' | 'existing' | 'repoCfg' | 'install';
     <div class="flex items-center gap-2 min-w-0 max-w-full" data-testid="repo-clone-bar">
         <div class="flex items-center gap-1.5 min-w-0 bg-surface-sub border border-line rounded-md pl-2.5 pr-1 py-1 text-xs">
           <span class="text-ink-3 font-medium shrink-0">HTTP</span>
-          <code class="font-mono text-ink-1 select-all truncate min-w-0 max-w-[9rem] sm:max-w-[14rem] xl:max-w-[18rem]"
+          <!-- GITS-37: show only "owner/repo.git"; the full clone URL is the tooltip and what Copy copies -->
+          <code class="font-mono text-ink-1 truncate min-w-0 max-w-[9rem] sm:max-w-[14rem] xl:max-w-[18rem]"
                 [title]="cloneUrl(owner(), repo())"
-                data-testid="repo-clone-url">{{ cloneUrl(owner(), repo()) }}</code>
+                [attr.aria-label]="'Clone URL ' + cloneUrl(owner(), repo())"
+                data-testid="repo-clone-url">{{ clonePath(owner(), repo()) }}</code>
           <button type="button" (click)="copyCloneUrl(owner(), repo())"
+                  [title]="'Copy ' + cloneUrl(owner(), repo())"
+                  data-testid="repo-clone-copy"
                   class="e-btn-row min-h-6 px-2 py-0.5 text-[11px] shrink-0">
             <app-yoko-icon [name]="copied() ? 'check' : 'copy'" [size]="14"></app-yoko-icon>
             <span>{{ copied() ? 'Copied' : 'Copy' }}</span>
@@ -217,8 +221,13 @@ export class RepoCloneBarComponent {
     }
   }
 
+  /** GITS-37: short display form of the clone URL ("owner/repo.git"), without the server base address. */
+  clonePath(owner: string, repo: string): string {
+    return `${owner}/${repo}.git`;
+  }
+
   cloneUrl(owner: string, repo: string): string {
-    return `${this.originUrl()}/git/${owner}/${repo}.git`;
+    return `${this.originUrl()}/git/${this.clonePath(owner, repo)}`;
   }
 
   downloadUrl(baseUrl: string): string {
