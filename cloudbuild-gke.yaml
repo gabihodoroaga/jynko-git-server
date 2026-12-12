@@ -2,17 +2,20 @@
 steps:
   - name: 'gcr.io/cloud-builders/docker'
     id: 'build-image'
+    entrypoint: 'bash'
     env: ['DOCKER_BUILDKIT=1']
     args:
-      - 'build'
-      - '--platform=linux/amd64'
-      - '--build-arg'
-      - 'COMMIT_SHA=${SHORT_SHA}'
-      - '-t'
-      - '${_REGISTRY}/jynko-git-server:${SHORT_SHA}'
-      - '-t'
-      - '${_REGISTRY}/jynko-git-server:latest'
-      - '.'
+      - '-euo'
+      - 'pipefail'
+      - '-c'
+      - |
+        TAG="${SHORT_SHA:-manual}"
+        docker build \
+          --platform=linux/amd64 \
+          --build-arg "COMMIT_SHA=$${TAG}" \
+          -t "${_REGISTRY}/jynko-git-server:$${TAG}" \
+          -t "${_REGISTRY}/jynko-git-server:latest" \
+          .
 
   - name: 'gcr.io/cloud-builders/docker'
     id: 'push-image'
@@ -30,10 +33,11 @@ steps:
       - 'pipefail'
       - '-c'
       - |
+        TAG="${SHORT_SHA:-manual}"
         gcloud container clusters get-credentials "${_CLUSTER_NAME}" --zone="${_CLUSTER_ZONE}" --project="${PROJECT_ID}"
         kubectl apply -f k8s/
         kubectl set image deployment/jynko-git-server \
-          jynko-git-server="${_REGISTRY}/jynko-git-server:${SHORT_SHA}" \
+          jynko-git-server="${_REGISTRY}/jynko-git-server:$${TAG}" \
           -n jynko-git
         kubectl rollout status deployment/jynko-git-server -n jynko-git --timeout=180s
     waitFor: ['push-image']
