@@ -1,5 +1,5 @@
-# Stage 1: Build Angular SPA (runs natively on host arch to avoid QEMU npm crashes)
-FROM --platform=$BUILDPLATFORM node:22-alpine AS web-builder
+# Stage 1: Build Angular SPA
+FROM node:22-alpine AS web-builder
 WORKDIR /web
 COPY web/package*.json ./
 RUN npm ci
@@ -11,8 +11,7 @@ RUN APP_VERSION=$(tr -d '[:space:]' < /VERSION) && \
     npm run build
 
 # Stage 2: Build static Go server & cross-platform CLI binaries
-FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS go-builder
-ARG TARGETARCH
+FROM golang:1.27-alpine AS go-builder
 RUN apk add --no-cache git ca-certificates
 WORKDIR /src
 COPY go.mod go.sum ./
@@ -24,7 +23,7 @@ ARG COMMIT_SHA="dev"
 RUN APP_VERSION=$(tr -d '[:space:]' < VERSION) && \
     BUILD_TIME=$(date -u +"%Y-%m-%dT%H:%M:%SZ") && \
     VER_LDFLAGS="-X github.com/gabihodoroaga/jynko-git-server/internal/version.Version=${APP_VERSION} -X github.com/gabihodoroaga/jynko-git-server/internal/version.Commit=${COMMIT_SHA} -X github.com/gabihodoroaga/jynko-git-server/internal/version.BuildTime=${BUILD_TIME}" && \
-    CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH:-amd64} go build -trimpath -ldflags="-s -w ${VER_LDFLAGS}" -o /out/jynko-git-server ./cmd/server
+    CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w ${VER_LDFLAGS}" -o /out/jynko-git-server ./cmd/server
 
 # Build cross-platform jynko CLI binaries in parallel (OAuth credentials & version injected at build time)
 ARG DESKTOP_CLIENT_ID=""
