@@ -11,7 +11,7 @@ spec:
       namespace: default
       sectionName: https
   hostnames:
-    - git.example.com
+    - git.YOUR_DOMAIN
   rules:
     - matches:
         - path:
