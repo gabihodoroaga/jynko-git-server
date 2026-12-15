@@ -28,15 +28,24 @@ RUN APP_VERSION=$(tr -d '[:space:]' < VERSION) && \
 # Build cross-platform jynko CLI binaries in parallel (OAuth credentials & version injected at build time)
 ARG DESKTOP_CLIENT_ID=""
 ARG DESKTOP_CLIENT_SECRET=""
-RUN mkdir -p /out/downloads && \
-    APP_VERSION=$(tr -d '[:space:]' < VERSION) && \
-    BUILD_TIME=$(date -u +"%Y-%m-%dT%H:%M:%SZ") && \
-    LDFLAGS="-s -w -X github.com/gabihodoroaga/jynko-git-server/internal/version.Version=${APP_VERSION} -X github.com/gabihodoroaga/jynko-git-server/internal/version.Commit=${COMMIT_SHA} -X github.com/gabihodoroaga/jynko-git-server/internal/version.BuildTime=${BUILD_TIME} -X github.com/gabihodoroaga/jynko-git-server/internal/desktopauth.DefaultClientID=${DESKTOP_CLIENT_ID} -X github.com/gabihodoroaga/jynko-git-server/internal/desktopauth.DefaultClientSecret=${DESKTOP_CLIENT_SECRET}" && \
+RUN set -eu; \
+    mkdir -p /out/downloads; \
+    APP_VERSION=$(tr -d '[:space:]' < VERSION); \
+    BUILD_TIME=$(date -u +"%Y-%m-%dT%H:%M:%SZ"); \
+    LDFLAGS="-s -w -X github.com/gabihodoroaga/jynko-git-server/internal/version.Version=${APP_VERSION} -X github.com/gabihodoroaga/jynko-git-server/internal/version.Commit=${COMMIT_SHA} -X github.com/gabihodoroaga/jynko-git-server/internal/version.BuildTime=${BUILD_TIME} -X github.com/gabihodoroaga/jynko-git-server/internal/desktopauth.DefaultClientID=${DESKTOP_CLIENT_ID} -X github.com/gabihodoroaga/jynko-git-server/internal/desktopauth.DefaultClientSecret=${DESKTOP_CLIENT_SECRET}"; \
     CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags="${LDFLAGS}" -o /out/downloads/jynko-darwin-arm64 ./cmd/jynko & p1=$!; \
     CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build -trimpath -ldflags="${LDFLAGS}" -o /out/downloads/jynko-darwin-amd64 ./cmd/jynko & p2=$!; \
     CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="${LDFLAGS}" -o /out/downloads/jynko-windows-amd64.exe ./cmd/jynko & p3=$!; \
     CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="${LDFLAGS}" -o /out/downloads/jynko-linux-amd64 ./cmd/jynko & p4=$!; \
-    wait "$p1" "$p2" "$p3" "$p4"
+    wait "$p1" && wait "$p2" && wait "$p3" && wait "$p4"; \
+    if [ "$(go env GOOS)/$(go env GOARCH)" = "linux/amd64" ] && [ -n "${COMMIT_SHA}" ] && [ "${COMMIT_SHA}" != "dev" ]; then \
+        EXPECTED_COMMIT=$(printf '%.12s' "${COMMIT_SHA}"); \
+        VERSION_OUT=$(/out/downloads/jynko-linux-amd64 version); \
+        case "${VERSION_OUT}" in \
+            *"${EXPECTED_COMMIT}"*) ;; \
+            *) echo "ERROR: jynko-linux-amd64 version output '${VERSION_OUT}' missing expected commit '${EXPECTED_COMMIT}'" >&2; exit 1 ;; \
+        esac; \
+    fi
 
 # Stage 3: Minimal Cloud Run runtime image with native git + ca-certificates + Angular SPA bundle
 FROM alpine:3.20
