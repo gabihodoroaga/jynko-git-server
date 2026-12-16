@@ -185,16 +185,6 @@ import { DisplayNameDialogComponent } from './shared/components/display-name-dia
             </button>
           }
 
-          <!-- Install PWA Button (Desktop / Tablet) -->
-          @if (pwa.canInstall()) {
-            <button type="button"
-                    (click)="installApp()"
-                    class="hidden sm:inline-flex items-center space-x-1.5 min-h-8 px-3 py-1 rounded-md bg-accent-wash hover:bg-[#DFE7FF] text-accent-hover border border-accent-line font-medium transition cursor-pointer">
-              <app-yoko-icon name="download" [size]="16"></app-yoko-icon>
-              <span>Install app</span>
-            </button>
-          }
-
           <!-- User Account Menu (Desktop & Tablet) -->
           @if (user(); as me) {
             <button #accountTrigger
@@ -690,6 +680,30 @@ import { DisplayNameDialogComponent } from './shared/components/display-name-dia
                     [class.bg-[#8C5A00]]="pwa.isOffline()"></span>
               <span>{{ pwa.isOnline() ? 'Connected' : 'Offline' }}</span>
             </span>
+          </div>
+
+          <div class="flex items-center justify-between p-2.5 rounded-md bg-surface-sub border border-line-soft">
+            <span class="text-ink-2 font-medium">Service worker</span>
+            <div class="flex items-center space-x-2">
+              <span class="font-semibold"
+                    [class.text-[#2B8A3E]]="pwa.swEnabled()"
+                    [class.text-ink-2]="!pwa.swEnabled()">
+                {{ pwa.swEnabled() ? 'Active' : 'Disabled' }}
+              </span>
+              @if (pwa.swEnabled()) {
+                <button type="button"
+                        (click)="pwa.disableServiceWorker()"
+                        class="e-btn-row text-[11px]">
+                  Disable
+                </button>
+              } @else {
+                <button type="button"
+                        (click)="pwa.enableServiceWorker()"
+                        class="e-btn-row text-[11px]">
+                  Enable
+                </button>
+              }
+            </div>
           </div>
         </div>
 
