@@ -691,6 +691,30 @@ import { DisplayNameDialogComponent } from './shared/components/display-name-dia
               <span>{{ pwa.isOnline() ? 'Connected' : 'Offline' }}</span>
             </span>
           </div>
+
+          <div class="flex items-center justify-between p-2.5 rounded-md bg-surface-sub border border-line-soft">
+            <span class="text-ink-2 font-medium">Service worker</span>
+            <div class="flex items-center space-x-2">
+              <span class="font-semibold"
+                    [class.text-[#2B8A3E]]="pwa.swEnabled()"
+                    [class.text-ink-2]="!pwa.swEnabled()">
+                {{ pwa.swEnabled() ? 'Active' : 'Disabled' }}
+              </span>
+              @if (pwa.swEnabled()) {
+                <button type="button"
+                        (click)="pwa.disableServiceWorker()"
+                        class="e-btn-row text-[11px]">
+                  Disable
+                </button>
+              } @else {
+                <button type="button"
+                        (click)="pwa.enableServiceWorker()"
+                        class="e-btn-row text-[11px]">
+                  Enable
+                </button>
+              }
+            </div>
+          </div>
         </div>
 
         @if (pwa.canInstall()) {
