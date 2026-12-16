@@ -185,16 +185,6 @@ import { DisplayNameDialogComponent } from './shared/components/display-name-dia
             </button>
           }
 
-          <!-- Install PWA Button (Desktop / Tablet) -->
-          @if (pwa.canInstall()) {
-            <button type="button"
-                    (click)="installApp()"
-                    class="hidden sm:inline-flex items-center space-x-1.5 min-h-8 px-3 py-1 rounded-md bg-accent-wash hover:bg-[#DFE7FF] text-accent-hover border border-accent-line font-medium transition cursor-pointer">
-              <app-yoko-icon name="download" [size]="16"></app-yoko-icon>
-              <span>Install app</span>
-            </button>
-          }
-
           <!-- User Account Menu (Desktop & Tablet) -->
           @if (user(); as me) {
             <button #accountTrigger
