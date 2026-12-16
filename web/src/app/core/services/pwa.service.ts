@@ -11,6 +11,7 @@ export interface BeforeInstallPromptEvent extends Event {
 }
 
 const VERSION_POLL_INTERVAL_MS = 60_000;
+const SW_OPT_IN_KEY = 'jynko_git_sw_enabled';
 
 @Injectable({
   providedIn: 'root'
@@ -24,6 +25,7 @@ export class PwaService {
   readonly canInstall = signal<boolean>(false);
   readonly isInstalled = signal<boolean>(false);
   readonly isStandalone = signal<boolean>(false);
+  readonly swEnabled = signal<boolean>(false);
   readonly isOnline = signal<boolean>(typeof navigator !== 'undefined' ? navigator.onLine : true);
 
   // Version & update tracking signals
@@ -97,7 +99,9 @@ export class PwaService {
       }
     });
 
-    this.registerServiceWorker();
+    if (window.localStorage?.getItem(SW_OPT_IN_KEY) === 'true') {
+      this.registerServiceWorker();
+    }
     void this.checkForUpdates(false);
 
     this.pollTimer = setInterval(() => {
@@ -107,13 +111,40 @@ export class PwaService {
     }, VERSION_POLL_INTERVAL_MS);
   }
 
+  enableServiceWorker(): void {
+    if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
+    try {
+      window.localStorage?.setItem(SW_OPT_IN_KEY, 'true');
+    } catch {
+      // ignore storage errors
+    }
+    this.registerServiceWorker();
+  }
+
+  async disableServiceWorker(): Promise<void> {
+    if (typeof window === 'undefined') return;
+    try {
+      window.localStorage?.removeItem(SW_OPT_IN_KEY);
+      if ('serviceWorker' in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map((r) => r.unregister()));
+      }
+    } catch {
+      // ignore unregister errors
+    }
+    this.swRegistration = null;
+    this.swEnabled.set(false);
+    this.swUpdateReady.set(false);
+  }
+
   private registerServiceWorker(): void {
     if (!('serviceWorker' in navigator)) return;
 
-    window.addEventListener('load', () => {
+    const doRegister = () => {
       navigator.serviceWorker.register('/sw.js', { scope: '/' })
         .then((registration) => {
           this.swRegistration = registration;
+          this.swEnabled.set(true);
 
           if (registration.waiting && navigator.serviceWorker.controller) {
             this.markSwUpdateReady();
@@ -133,7 +164,13 @@ export class PwaService {
         .catch((err) => {
           console.warn('[PWA] Service Worker registration failed:', err);
         });
-    });
+    };
+
+    if (document.readyState === 'complete') {
+      doRegister();
+    } else {
+      window.addEventListener('load', doRegister, { once: true });
+    }
   }
 
   private markSwUpdateReady(): void {
